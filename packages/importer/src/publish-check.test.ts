@@ -10,7 +10,14 @@ import { describe, expect, it } from "vitest";
 
 import { account, importRun, site, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
-import type { BlobStore, StoredObject } from "@flagstage/storage";
+import {
+  commitSourceTree,
+  readSourceFiles,
+  readSourceManifest,
+  snapshotPrefix,
+  type BlobStore,
+  type StoredObject
+} from "@flagstage/storage";
 
 import { addBaseline } from "./baseline";
 import { approveImport, extractSharedBlocks, scaffoldSite, storeImport } from "./index";
@@ -123,6 +130,24 @@ function imported(pages: Array<{ path: string; html: string }>): ImportResult {
   };
 }
 
+/** Replace `index.html` in a stored snapshot, the way a hand-edited source would differ. */
+async function rewritePage(store: BlobStore, siteId: string, snapshotId: string, html: string) {
+  const storagePrefix = snapshotPrefix(siteId, snapshotId);
+  const files = await readSourceFiles(store, storagePrefix);
+  files.set("index.html", encoder.encode(html));
+  await commitSourceTree(store, {
+    siteId,
+    storagePrefix,
+    parent: await readSourceManifest(store, storagePrefix),
+    files
+  });
+}
+
+async function readPage(store: BlobStore, siteId: string, snapshotId: string): Promise<string> {
+  const files = await readSourceFiles(store, snapshotPrefix(siteId, snapshotId));
+  return decoder.decode(files.get("index.html"));
+}
+
 describe("publish checks on go-live", () => {
   it("covers a crawled page that the build replaces with a generated listing", () => {
     const page = { path: "news/index.html", html: "<h1>News</h1><p>Card 01</p>" };
@@ -193,8 +218,6 @@ describe("publish checks on go-live", () => {
       importRunId: "run-1",
       result
     });
-    const prefix = `snapshots/site-1/${stored.snapshotId}/`;
-    const sourceKey = `${prefix}src/index.html`;
     const hostMap = join(mkdtempSync(join(tmpdir(), "publish-check-map-")), "hostmap.json");
 
     const intact = await approveImport({
@@ -214,14 +237,12 @@ describe("publish checks on go-live", () => {
       .update(site)
       .set({ currentSnapshotId: null, status: "preview" })
       .where(eq(site.id, "site-1"));
-    const body = decoder.decode(store.files.get(sourceKey)?.body);
-    await store.put(
-      sourceKey,
-      encoder.encode(
-        body
-          .replace(`<p>${PARAGRAPH}</p>`, "")
-          .replace('<img src="/img/heron.jpg" alt="Heron">', "")
-      )
+    const body = await readPage(store, "site-1", stored.snapshotId);
+    await rewritePage(
+      store,
+      "site-1",
+      stored.snapshotId,
+      body.replace(`<p>${PARAGRAPH}</p>`, "").replace('<img src="/img/heron.jpg" alt="Heron">', "")
     );
     const blocked = await approveImport({
       db,
@@ -248,7 +269,7 @@ describe("publish checks on go-live", () => {
       ]
     });
 
-    await store.put(sourceKey, encoder.encode(body));
+    await rewritePage(store, "site-1", stored.snapshotId, body);
     const live = await approveImport({
       db,
       store,
@@ -260,13 +281,11 @@ describe("publish checks on go-live", () => {
     expect(live.ok).toBe(true);
     expect(live.checks.missing).toEqual([]);
 
-    await store.put(
-      sourceKey,
-      encoder.encode(
-        body
-          .replace(`<p>${PARAGRAPH}</p>`, "")
-          .replace('<img src="/img/heron.jpg" alt="Heron">', "")
-      )
+    await rewritePage(
+      store,
+      "site-1",
+      stored.snapshotId,
+      body.replace(`<p>${PARAGRAPH}</p>`, "").replace('<img src="/img/heron.jpg" alt="Heron">', "")
     );
     const warned = await approveImport({
       db,
@@ -326,7 +345,6 @@ describe("publish checks on go-live", () => {
       importRunId: "run-legacy",
       result: imported([{ path: "index.html", html: bad }])
     });
-    const sourceKey = `snapshots/site-legacy/${stored.snapshotId}/src/index.html`;
     const noted = await db.select().from(importRun).where(eq(importRun.id, "run-legacy"));
     expect(legacyOf(noted[0]?.fidelityReport)).toEqual(LEGACY_HITS);
     const published = await approveImport({
@@ -350,7 +368,7 @@ describe("publish checks on go-live", () => {
     expect(reportText).not.toContain("other.co.uk");
     expect(reportText).not.toContain("publishChecks");
 
-    await store.put(sourceKey, encoder.encode(clean));
+    await rewritePage(store, "site-legacy", stored.snapshotId, clean);
     const clearedRun = await approveImport({
       db,
       store,

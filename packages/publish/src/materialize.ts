@@ -12,40 +12,20 @@ import {
 } from "@flagstage/sitebuild";
 import {
   contentTypeForKey,
+  ensureSourceLayout,
+  forEachSourceFile,
+  mapLimit,
   manifestKey,
   outputPrefix,
-  sourcePrefix,
   type BlobStore
 } from "@flagstage/storage";
+
+export { ensureSourceLayout };
 
 const text = new TextDecoder();
 
 /** How many snapshot objects a publish reads from storage at once. */
 export const SNAPSHOT_DOWNLOAD_CONCURRENCY = 8;
-
-/**
- * Copy a legacy snapshot (files at the prefix root) into `src/`.
- * A second call is a no-op once any source file exists. Legacy objects stay
- * where they are, so a hostname still pointed at the old prefix keeps working.
- */
-export async function ensureSourceLayout(store: BlobStore, storagePrefix: string): Promise<void> {
-  const normalized = storagePrefix.endsWith("/") ? storagePrefix : `${storagePrefix}/`;
-  const source = sourcePrefix(normalized);
-  const listed = await store.list(normalized);
-  if (listed.some((item) => item.key.startsWith(source) && item.key.length > source.length)) return;
-  for (const item of listed) {
-    const relative = item.key.slice(normalized.length);
-    if (!relative || relative.endsWith("/")) continue;
-    if (
-      relative.startsWith("src/") ||
-      relative.startsWith("out/") ||
-      relative.startsWith(".flagstage/")
-    ) {
-      continue;
-    }
-    await store.copy(item.key, `${source}${relative}`);
-  }
-}
 
 export async function readManifest(
   store: BlobStore,
@@ -78,7 +58,6 @@ export async function materializeOutput(input: {
   const storagePrefix = input.storagePrefix.endsWith("/")
     ? input.storagePrefix
     : `${input.storagePrefix}/`;
-  await ensureSourceLayout(input.store, storagePrefix);
   const previous = input.previousStoragePrefix
     ? await readManifest(input.store, input.previousStoragePrefix)
     : null;
@@ -90,7 +69,7 @@ export async function materializeOutput(input: {
   const outputDir = join(root, "out");
   try {
     mkdirSync(sourceDir, { recursive: true });
-    await download(input.store, sourcePrefix(storagePrefix), sourceDir);
+    await downloadSource(input.store, storagePrefix, sourceDir);
     const result = buildSite({
       sourceDir,
       outputDir,
@@ -158,7 +137,7 @@ export async function reviewStoredPublish(input: {
   const outputDir = join(root, "out");
   try {
     mkdirSync(sourceDir, { recursive: true });
-    await download(input.store, sourcePrefix(storagePrefix), sourceDir);
+    await downloadSource(input.store, storagePrefix, sourceDir);
     const current = await readManifest(input.store, storagePrefix);
     const previousManifest = input.previousStoragePrefix
       ? await readManifest(input.store, input.previousStoragePrefix)
@@ -222,6 +201,15 @@ function isHtmlKey(key: string): boolean {
   return lower.endsWith(".html") || lower.endsWith(".htm");
 }
 
+async function downloadSource(store: BlobStore, storagePrefix: string, dir: string): Promise<void> {
+  await forEachSourceFile(store, storagePrefix, (relative, body) => {
+    if (!isSafeRelative(relative)) return;
+    const abs = join(dir, relative);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, body);
+  });
+}
+
 async function download(store: BlobStore, prefix: string, dir: string): Promise<void> {
   const files = (await store.list(prefix)).flatMap((item) => {
     const relative = item.key.slice(prefix.length);
@@ -234,25 +222,6 @@ async function download(store: BlobStore, prefix: string, dir: string): Promise<
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, object.body);
   });
-}
-
-async function mapLimit<T>(
-  items: readonly T[],
-  limit: number,
-  run: (item: T) => Promise<void>
-): Promise<void> {
-  if (items.length === 0 || limit < 1) return;
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
-    while (cursor < items.length) {
-      const index = cursor;
-      cursor += 1;
-      const item = items[index];
-      if (item === undefined) return;
-      await run(item);
-    }
-  });
-  await Promise.all(workers);
 }
 
 function isSafeRelative(relative: string): boolean {

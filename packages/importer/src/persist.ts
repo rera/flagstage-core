@@ -6,7 +6,7 @@ import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
 import { materializeOutput, notePublishChecks, writeHostMap } from "@flagstage/publish";
 import type { PublishChecks } from "@flagstage/sitebuild";
-import { outputPrefix, snapshotPrefix, sourcePrefix, type BlobStore } from "@flagstage/storage";
+import { commitSourceTree, outputPrefix, snapshotPrefix, type BlobStore } from "@flagstage/storage";
 
 import { legacyFormPosts, type LegacyFormPost } from "./forms";
 import type { ImportResult } from "./types";
@@ -22,12 +22,16 @@ export async function storeImport(input: {
 }): Promise<{ snapshotId: string }> {
   const snapshotId = randomUUID();
   const prefix = snapshotPrefix(input.siteId, snapshotId);
-  const files = [...input.result.pages, ...input.result.assets];
-  let bytes = 0;
-  for (const file of files) {
-    await input.store.put(`${sourcePrefix(prefix)}${file.path}`, file.body, file.contentType);
-    bytes += file.body.byteLength;
+  const files = new Map<string, Uint8Array>();
+  for (const file of [...input.result.pages, ...input.result.assets]) {
+    files.set(file.path, file.body);
   }
+  const stored = await commitSourceTree(input.store, {
+    siteId: input.siteId,
+    storagePrefix: prefix,
+    parent: null,
+    files
+  });
   await materializeOutput({ store: input.store, storagePrefix: prefix });
   const sites = await input.db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
   const legacy = await legacyPostsInOutput(
@@ -45,8 +49,8 @@ export async function storeImport(input: {
     siteId: input.siteId,
     kind: "import",
     storagePrefix: prefix,
-    fileCount: files.length,
-    bytes,
+    fileCount: stored.fileCount,
+    bytes: stored.bytes,
     createdAt: now
   });
   for (const redirect of input.result.redirects) {

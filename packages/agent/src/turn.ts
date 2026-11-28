@@ -17,7 +17,6 @@ import {
 import {
   armSchedule,
   confirmSchedule,
-  ensureSourceLayout,
   insertSchedule,
   materializeOutput,
   notePublishChecks,
@@ -27,7 +26,14 @@ import {
   writeHostMap,
   type PublishChecks
 } from "@flagstage/publish";
-import { outputPrefix, snapshotPrefix, sourcePrefix, type BlobStore } from "@flagstage/storage";
+import {
+  commitSourceTree,
+  outputPrefix,
+  readSourceFiles,
+  readSourceManifest,
+  snapshotPrefix,
+  type BlobStore
+} from "@flagstage/storage";
 
 import { injectAnalytics } from "@flagstage/analytics";
 
@@ -117,23 +123,6 @@ async function notify(db: Database, threadId: string) {
   }
 }
 
-async function readSnapshot(
-  store: BlobStore,
-  storagePrefix: string
-): Promise<Map<string, Uint8Array>> {
-  await ensureSourceLayout(store, storagePrefix);
-  const prefix = sourcePrefix(storagePrefix);
-  const files = new Map<string, Uint8Array>();
-  for (const item of await store.list(prefix)) {
-    const relative = item.key.slice(prefix.length);
-    if (!relative || relative.endsWith("/")) continue;
-    const object = await store.get(item.key);
-    if (!object) continue;
-    files.set(relative, object.body);
-  }
-  return files;
-}
-
 async function loadAccountSkills(db: Database, accountId: string | undefined): Promise<string> {
   if (!accountId) return "";
   const rows = await db.select().from(accountSkill).where(eq(accountSkill.accountId, accountId));
@@ -155,17 +144,18 @@ async function writeSnapshot(input: {
 }): Promise<string> {
   const snapshotId = randomUUID();
   const prefix = snapshotPrefix(input.siteId, snapshotId);
-  let bytes = 0;
-  for (const [path, body] of input.files) {
-    const type = path.endsWith(".html") ? "text/html; charset=utf-8" : "application/octet-stream";
-    await input.store.put(`${sourcePrefix(prefix)}${path}`, body, type);
-    bytes += body.byteLength;
-  }
   const parents = await input.db
     .select()
     .from(snapshot)
     .where(eq(snapshot.id, input.parentSnapshotId))
     .limit(1);
+  const parentPrefix = parents[0]?.storagePrefix;
+  const stored = await commitSourceTree(input.store, {
+    siteId: input.siteId,
+    storagePrefix: prefix,
+    parent: parentPrefix ? await readSourceManifest(input.store, parentPrefix) : null,
+    files: input.files
+  });
   await materializeOutput({
     store: input.store,
     storagePrefix: prefix,
@@ -177,8 +167,8 @@ async function writeSnapshot(input: {
     parentSnapshotId: input.parentSnapshotId,
     kind: "edit",
     storagePrefix: prefix,
-    fileCount: input.files.size,
-    bytes,
+    fileCount: stored.fileCount,
+    bytes: stored.bytes,
     createdBy: input.createdBy
   });
   return snapshotId;
@@ -206,7 +196,7 @@ export async function commitSiteFiles(input: {
   const snaps = await input.db.select().from(snapshot).where(eq(snapshot.id, baseId)).limit(1);
   const prefix = snaps[0]?.storagePrefix;
   if (!prefix) throw new Error("Draft snapshot is missing.");
-  const files = await readSnapshot(input.store, prefix);
+  const files = await readSourceFiles(input.store, prefix);
   for (const [path, body] of input.updates) {
     if (path.split("/").some((part) => part === ".." || part === "")) {
       throw new Error("Unsafe skill path.");
@@ -237,7 +227,7 @@ export async function readSiteFiles(
   const snaps = await db.select().from(snapshot).where(eq(snapshot.id, baseId)).limit(1);
   const prefix = snaps[0]?.storagePrefix;
   if (!prefix) return null;
-  return readSnapshot(store, prefix);
+  return readSourceFiles(store, prefix);
 }
 
 export async function postMessage(input: {
@@ -365,7 +355,7 @@ export async function postMessage(input: {
     .where(eq(site.id, input.siteId));
   try {
     const session = await loadSession(input.store, input.siteId);
-    const baseFiles = await readSnapshot(input.store, prefix);
+    const baseFiles = await readSourceFiles(input.store, prefix);
     let files = baseFiles;
     let request = input.body;
     if (session === "corrupt") {
@@ -572,7 +562,7 @@ export async function approveChange(input: {
     const prefix = snaps[0]?.storagePrefix;
     if (!prefix) return { ok: false, reason: "Live snapshot is missing." };
     if (!input.runner) return { ok: false, reason: "No editor is configured." };
-    const sourceFiles = await readSnapshot(input.store, prefix);
+    const sourceFiles = await readSourceFiles(input.store, prefix);
     const editSettings = await getEditSettings(input.db);
     const accountSkills = await loadAccountSkills(input.db, sites[0]?.accountId);
     const outcome = await editWithinHandLimit({

@@ -1,16 +1,41 @@
 export { cacheControlForKey, contentTypeForKey } from "./content-type";
 export { FsBlobStore } from "./fs-store";
+export { mapLimit } from "./limit";
+export { CountingBlobStore, MemoryBlobStore } from "./memory-store";
+export type { OperationCounts } from "./memory-store";
 export {
+  blobKey,
+  blobPrefix,
   importPrefix,
   manifestKey,
   mediaPrefix,
   outputPrefix,
   snapshotPrefix,
+  sourceManifestKey,
   sourcePrefix
 } from "./paths";
 export { publicPrefixFor, resolveRequestPath } from "./resolve";
 export type { ResolveResult } from "./resolve";
 export { S3BlobStore } from "./s3-store";
+export {
+  SOURCE_CONCURRENCY,
+  commitSourceTree,
+  ensureSourceLayout,
+  forEachSourceFile,
+  hashBytes,
+  isSafeSourcePath,
+  openSource,
+  parseSourceManifest,
+  readSourceFiles,
+  readSourceManifest
+} from "./source";
+export type {
+  OpenSource,
+  SourceCommit,
+  SourceEntry,
+  SourceFileRef,
+  SourceManifest
+} from "./source";
 export type { BlobStore, StorageDriver, StoredObject } from "./types";
 
 import type { Config } from "@flagstage/config";
