@@ -17,18 +17,21 @@ import {
 import {
   armSchedule,
   confirmSchedule,
+  ensureOutput,
   insertSchedule,
   materializeOutput,
   notePublishChecks,
   parseSchedulePhrase,
   recordPublish,
+  reviewStoredPublish,
   swapLive,
+  syncLive,
   writeHostMap,
+  type LiveSync,
   type PublishChecks
 } from "@flagstage/publish";
 import {
   commitSourceTree,
-  outputPrefix,
   readSourceFiles,
   readSourceManifest,
   snapshotPrefix,
@@ -158,8 +161,9 @@ async function writeSnapshot(input: {
   });
   await materializeOutput({
     store: input.store,
+    siteId: input.siteId,
     storagePrefix: prefix,
-    previousStoragePrefix: parents[0]?.storagePrefix
+    previousStoragePrefix: parentPrefix
   });
   await input.db.insert(snapshot).values({
     id: snapshotId,
@@ -537,8 +541,8 @@ export async function approveChange(input: {
       ok: true;
       snapshotId: string;
       publicPrefix: string;
-      storagePrefix: string;
-      fromPrefix: string | null;
+      /** What the live sync wrote and deleted, for the caller's cache invalidation. */
+      live: LiveSync;
       checks: PublishChecks;
     }
   | { ok: false; reason: string }
@@ -556,7 +560,9 @@ export async function approveChange(input: {
   const live = sites[0]?.currentSnapshotId ?? null;
   let nextId = request.resultSnapshotId;
   let rebuiltLog: unknown;
-  if (live !== request.sourceSnapshotId) {
+  // The pointer already moved and the live files did not follow, so this is a retry that only syncs.
+  const swappedBefore = live === request.resultSnapshotId;
+  if (!swappedBefore && live !== request.sourceSnapshotId) {
     if (!live) return { ok: false, reason: "There is no live snapshot to rebuild from." };
     const snaps = await input.db.select().from(snapshot).where(eq(snapshot.id, live)).limit(1);
     const prefix = snaps[0]?.storagePrefix;
@@ -610,27 +616,33 @@ export async function approveChange(input: {
     ? await input.db.select().from(snapshot).where(eq(snapshot.id, live)).limit(1)
     : [];
   const fromPrefix = liveRows[0]?.storagePrefix ?? null;
-  const built = await materializeOutput({
+  await ensureOutput({
+    store: input.store,
+    siteId: request.siteId,
+    storagePrefix,
+    previousStoragePrefix: fromPrefix
+  });
+  const checks = await reviewStoredPublish({
     store: input.store,
     storagePrefix,
     previousStoragePrefix: fromPrefix,
-    review: "later"
+    mode: "later"
   });
-  const checks = built.checks ?? { blocked: false, drift: [], missing: [], ms: 0 };
-  await notePublishChecks(input.db, request.siteId, checks);
-  const expected = live;
-  const publicPrefix = outputPrefix(storagePrefix);
-  const swapped = await swapLive(input.db, request.siteId, expected, nextId);
-  if (!swapped)
-    return { ok: false, reason: "The live site changed again. Refresh and try once more." };
-  await recordPublish({
-    db: input.db,
-    siteId: request.siteId,
-    fromSnapshotId: expected,
-    toSnapshotId: nextId,
-    actorUserId: input.actorUserId,
-    kind: "publish"
-  });
+  if (!swappedBefore) {
+    await notePublishChecks(input.db, request.siteId, checks);
+    const swapped = await swapLive(input.db, request.siteId, live, nextId);
+    if (!swapped)
+      return { ok: false, reason: "The live site changed again. Refresh and try once more." };
+    await recordPublish({
+      db: input.db,
+      siteId: request.siteId,
+      fromSnapshotId: live,
+      toSnapshotId: nextId,
+      actorUserId: input.actorUserId,
+      kind: "publish"
+    });
+  }
+  const syncedLive = await syncLive(input.store, { siteId: request.siteId, storagePrefix });
   await input.db
     .update(changeRequest)
     .set({
@@ -645,9 +657,15 @@ export async function approveChange(input: {
     .set({ status: "expired" })
     .where(eq(previewSession.changeRequestId, request.id));
   if (input.host && input.hostMapPath) {
-    writeHostMap(input.hostMapPath, input.host, publicPrefix);
+    writeHostMap(input.hostMapPath, input.host, syncedLive.publicPrefix);
   }
-  return { ok: true, snapshotId: nextId, publicPrefix, storagePrefix, fromPrefix, checks };
+  return {
+    ok: true,
+    snapshotId: nextId,
+    publicPrefix: syncedLive.publicPrefix,
+    live: syncedLive,
+    checks
+  };
 }
 
 export function htmlOf(files: Map<string, Uint8Array>, suffix = "index.html"): string {

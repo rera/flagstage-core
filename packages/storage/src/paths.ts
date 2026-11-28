@@ -43,6 +43,25 @@ export function sourceManifestKey(storagePrefix: string): string {
   return `${prefixDir(storagePrefix)}.flagstage/source.json`;
 }
 
+/**
+ * The tree CloudFront serves for a site. It is the same prefix for every
+ * publish and rollback: a publish changes only the files that differ, so the
+ * cache key of a page that did not change does not move.
+ */
+export function livePrefix(siteId: string): string {
+  return `live/${siteId}/`;
+}
+
+/** What the live tree holds, so the next publish can write only the difference. Outside the served prefix. */
+export function liveStateKey(siteId: string): string {
+  return `live-state/${siteId}.json`;
+}
+
+/** Keys a live update may have half-applied. Present only while an update runs or after one failed. */
+export function livePendingKey(siteId: string): string {
+  return `live-state/${siteId}.pending.json`;
+}
+
 /** Build manifest for one snapshot. Not part of the public tree. */
 export function manifestKey(storagePrefix: string): string {
   return `${prefixDir(storagePrefix)}.flagstage/manifest.json`;

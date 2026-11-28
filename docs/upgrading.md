@@ -27,8 +27,17 @@ From the version that stores a snapshot's source as a manifest, an edit, a skill
 1. While `./deploy.sh` runs, the old web task and the new chat function can both be up for a few minutes. Ask editors not to chat, save skills, or import until `/api/ready` on the new version returns 200. If an edit made during the deploy dropped pages, undo it. Its parent snapshot is unchanged.
 2. Do not redeploy an earlier image once this version has written snapshots. Restore the backup instead, the same as after a migration.
 
+## Publishing to a stable live prefix
+
+A published site is served from `live/<site id>/` in the bucket instead of a new `snapshots/.../out/` prefix for each publish. Two things to do when you upgrade to the version that adds it:
+
+1. Update the CloudFormation stack (`./deploy.sh`) before anyone publishes. The viewer-response function in the template learns the `/live/` prefix. Without it, files under `live/` are served without the content type and cache headers that function sets.
+2. Nothing else is needed. The first publish after the upgrade writes the whole site into the live prefix, points the hostname at it, and does not invalidate the CDN, because nothing was cached under the new prefix. That one publish is the only one whose cost follows the size of the site. Until a site is published again, its hostname keeps serving the prefix it already had.
+
+Publishing to the same prefix is not atomic: while a large publish runs, a visitor can get a mix of old and new files. Files that pages depend on are written before the pages, and removals come last.
+
 ## Rolling back
 
-Redeploy the previous image only if that image's schema matches the database. If the new version ran a migration, restore the backup instead of starting the old image against the new schema. Published snapshots are files in the bucket or `FS_STORAGE_DIR`. Restoring the database without those files, or the files without the database, leaves sites pointing at missing snapshots.
+Redeploy the previous image only if that image's schema matches the database. If the new version ran a migration, restore the backup instead of starting the old image against the new schema. Published snapshots are files in the bucket or `FS_STORAGE_DIR`, and the live tree is a copy of one of them. Restoring the database without those files, or the files without the database, leaves sites pointing at missing snapshots.
 
 There is no phone-home and no automatic upgrade.

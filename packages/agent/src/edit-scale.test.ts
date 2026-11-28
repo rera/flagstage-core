@@ -12,12 +12,12 @@ import { describe, expect, it } from "vitest";
 import { injectAnalytics } from "@flagstage/analytics";
 import { account, changeRequest, site, snapshot, user, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
-import { materializeOutput, rollbackTo } from "@flagstage/publish";
+import { materializeOutput, rollbackTo, syncLive } from "@flagstage/publish";
 import {
   CountingBlobStore,
   MemoryBlobStore,
   commitSourceTree,
-  publicPrefixFor,
+  livePrefix,
   readSourceFiles,
   snapshotPrefix,
   sourceManifestKey,
@@ -127,7 +127,8 @@ async function seedManifest(db: Database, mem: MemoryBlobStore, pages: number) {
     parent: null,
     files: siteFiles(pages)
   });
-  await materializeOutput({ store: mem, storagePrefix: prefix });
+  await materializeOutput({ store: mem, siteId: SITE, storagePrefix: prefix });
+  await syncLive(mem, { siteId: SITE, storagePrefix: prefix });
   await goLive(db, id, prefix, committed.fileCount, committed.bytes);
   return { id, prefix };
 }
@@ -138,7 +139,8 @@ async function seedLegacy(db: Database, mem: MemoryBlobStore, pages: number) {
   const prefix = snapshotPrefix(SITE, id);
   const files = siteFiles(pages);
   for (const [path, body] of files) await mem.put(`${sourcePrefix(prefix)}${path}`, body);
-  await materializeOutput({ store: mem, storagePrefix: prefix });
+  await materializeOutput({ store: mem, siteId: SITE, storagePrefix: prefix });
+  await syncLive(mem, { siteId: SITE, storagePrefix: prefix });
   await goLive(db, id, prefix, files.size, 0);
   return { id, prefix };
 }
@@ -147,6 +149,10 @@ type Measured = {
   edit: CountingBlobStore["counts"];
   editPuts: string[];
   publish: CountingBlobStore["counts"];
+  publishCopies: string[];
+  publishDeletes: string[];
+  publicPrefix: string;
+  changed: string[];
   draftId: string;
 };
 
@@ -183,16 +189,26 @@ async function editAndPublish(
     runner: editor
   });
   expect(published.ok).toBe(true);
-  return { edit, editPuts, publish: { ...store.counts }, draftId };
+  return {
+    edit,
+    editPuts,
+    publish: { ...store.counts },
+    publishCopies: [...store.copies],
+    publishDeletes: [...store.deletes],
+    publicPrefix: published.ok ? published.publicPrefix : "",
+    changed: published.ok ? published.live.changed : [],
+    draftId
+  };
 }
 
 const SIZES = process.env.FLAGSTAGE_BENCH_PAGES
   ? [Number(process.env.FLAGSTAGE_BENCH_PAGES)]
   : [20, 80];
 
-describe("a one-page edit stores what changed", () => {
-  it("writes one source blob and one manifest however big the site is", async () => {
+describe("a one-page edit and publish touch what changed", () => {
+  it("stores one page and publishes one file however big the site is", async () => {
     const seen: Array<{ pages: number; edit: Measured["edit"]; publish: Measured["publish"] }> = [];
+    const publishes: Array<Measured["publish"]> = [];
     for (const pages of SIZES) {
       const client = new PGlite();
       try {
@@ -201,25 +217,59 @@ describe("a one-page edit stores what changed", () => {
         const store = new CountingBlobStore(mem);
         await seedManifest(db, mem, pages);
         const measured = await editAndPublish(db, store, "warmer");
-        const sourceWrites = measured.editPuts.filter(
-          (key) => key.includes("/src/") || key.startsWith(`blobs/${SITE}/`)
-        );
-        expect(sourceWrites).toHaveLength(1);
-        expect(measured.editPuts.filter((key) => key.startsWith(`blobs/${SITE}/`))).toHaveLength(1);
+
+        const blobWrites = measured.editPuts.filter((key) => key.startsWith(`blobs/${SITE}/`));
+        expect(blobWrites).toHaveLength(2);
+        expect(measured.editPuts.some((key) => key.includes("/src/"))).toBe(false);
+        expect(measured.editPuts.some((key) => key.includes("/out/"))).toBe(false);
         expect(
           measured.editPuts.filter((key) => key.endsWith(sourceManifestKey("").slice(1)))
         ).toHaveLength(1);
+        expect(measured.edit.copy).toBe(0);
+
+        expect(measured.changed).toEqual([TARGET]);
+        expect(measured.publishCopies).toEqual([`${livePrefix(SITE)}${TARGET}`]);
+        expect(measured.publish.copy).toBe(1);
+        expect(measured.publish.get).toBeLessThanOrEqual(16);
+        expect(measured.publish.list).toBe(0);
+        publishes.push(measured.publish);
         seen.push({ pages, edit: measured.edit, publish: measured.publish });
       } finally {
         await client.close();
       }
     }
+    const [small, large] = publishes;
+    expect(large?.get).toBe(small?.get);
+    expect(large?.put).toBe(small?.put);
+    expect(large?.copy).toBe(small?.copy);
     if (process.env.FLAGSTAGE_BENCH_REPORT) {
       console.info(JSON.stringify(seen));
     }
   }, 120_000);
 
-  it("keeps the previous snapshot intact, so rolling back is a pointer swap", async () => {
+  it("serves from the same prefix after every publish, so unchanged pages keep their cache keys", async () => {
+    const client = new PGlite();
+    try {
+      const db = await database(client);
+      const mem = new MemoryBlobStore();
+      const store = new CountingBlobStore(mem);
+      await seedManifest(db, mem, 12);
+      const first = await editAndPublish(db, store, "first");
+      const second = await editAndPublish(db, store, "second");
+      expect(first.publicPrefix).toBe(livePrefix(SITE));
+      expect(second.publicPrefix).toBe(livePrefix(SITE));
+      expect(second.publishCopies).toEqual([`${livePrefix(SITE)}${TARGET}`]);
+      const home = decoder.decode((await mem.get(`${livePrefix(SITE)}index.html`))?.body);
+      expect(home).toContain("<h1>Home</h1>");
+      const target = decoder.decode((await mem.get(`${livePrefix(SITE)}${TARGET}`))?.body);
+      expect(target).toContain("first");
+      expect(target).toContain("second");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("keeps the previous snapshot intact, so rolling back restores its files", async () => {
     const client = new PGlite();
     try {
       const db = await database(client);
@@ -231,6 +281,9 @@ describe("a one-page edit stores what changed", () => {
       const draftRows = await db.select().from(snapshot).where(eq(snapshot.id, measured.draftId));
       const edited = await readSourceFiles(mem, draftRows[0]?.storagePrefix ?? "");
       expect(decoder.decode(edited.get(TARGET))).toContain("warmer");
+      expect(decoder.decode((await mem.get(`${livePrefix(SITE)}${TARGET}`))?.body)).toContain(
+        "warmer"
+      );
       const after = await readSourceFiles(mem, live.prefix);
       expect([...after.keys()]).toEqual([...before.keys()]);
       expect(decoder.decode(after.get(TARGET))).not.toContain("warmer");
@@ -242,8 +295,11 @@ describe("a one-page edit stores what changed", () => {
         actorUserId: "user-1"
       });
       expect(rolled.ok).toBe(true);
-      const prefix = await publicPrefixFor(mem, live.prefix);
-      const page = await mem.get(`${prefix}${TARGET}`);
+      store.reset();
+      const synced = await syncLive(store, { siteId: SITE, storagePrefix: live.prefix });
+      expect(synced.changed).toEqual([TARGET]);
+      expect(store.counts.copy).toBe(1);
+      const page = await mem.get(`${livePrefix(SITE)}${TARGET}`);
       expect(decoder.decode(page?.body)).not.toContain("warmer");
       expect(decoder.decode(page?.body)).toContain("<header>Header</header>");
     } finally {
@@ -262,8 +318,10 @@ describe("a one-page edit stores what changed", () => {
       const blobPuts = first.editPuts.filter((key) => key.startsWith(`blobs/${SITE}/`));
       expect(blobPuts.length).toBeGreaterThan(10);
       expect(first.editPuts.some((key) => key.includes("/src/"))).toBe(false);
+      expect(first.changed).toEqual([TARGET]);
       const second = await editAndPublish(db, store, "second");
-      expect(second.editPuts.filter((key) => key.startsWith(`blobs/${SITE}/`))).toHaveLength(1);
+      expect(second.editPuts.filter((key) => key.startsWith(`blobs/${SITE}/`))).toHaveLength(2);
+      expect(second.publish.copy).toBe(1);
     } finally {
       await client.close();
     }

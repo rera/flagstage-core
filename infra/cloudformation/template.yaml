@@ -313,7 +313,7 @@ Resources:
       Name: !Sub "${Name}-viewer-request"
       AutoPublish: true
       FunctionConfig:
-        Comment: Rewrite the host onto the snapshot and return stored redirects
+        Comment: Rewrite the host onto its live prefix and return stored redirects
         Runtime: cloudfront-js-2.0
         KeyValueStoreAssociations:
           - KeyValueStoreARN: !GetAtt HostMap.Arn
@@ -497,7 +497,16 @@ Resources:
             wasm: "application/wasm"
           };
 
-          function snapshotRelative(uri) {
+          function publicRelative(uri) {
+            var live = "/live/";
+            if (uri.indexOf(live) === 0) {
+              var tail = uri.substring(live.length);
+              var cut = tail.indexOf("/");
+              if (cut === -1) {
+                return "";
+              }
+              return tail.substring(cut + 1);
+            }
             var marker = "/snapshots/";
             var at = uri.indexOf(marker);
             if (at === -1) {
@@ -539,7 +548,7 @@ Resources:
               return response;
             }
             var request = event.request || {};
-            var relative = snapshotRelative(request.uri || "");
+            var relative = publicRelative(request.uri || "");
             if (!relative) {
               return response;
             }

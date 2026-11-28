@@ -25,10 +25,13 @@ export class MemoryBlobStore implements BlobStore {
     this.objects.delete(key);
   }
 
-  async copy(fromKey: string, toKey: string): Promise<void> {
+  async copy(fromKey: string, toKey: string, options?: { contentType?: string }): Promise<void> {
     const object = this.objects.get(fromKey);
     if (!object) throw new Error(`Missing ${fromKey}`);
-    this.objects.set(toKey, { body: object.body, contentType: object.contentType });
+    this.objects.set(toKey, {
+      body: object.body,
+      contentType: options?.contentType ?? object.contentType
+    });
   }
 }
 
@@ -104,10 +107,10 @@ export class CountingBlobStore implements BlobStore {
     return this.track(() => this.inner.delete(key));
   }
 
-  copy(fromKey: string, toKey: string): Promise<void> {
+  copy(fromKey: string, toKey: string, options?: { contentType?: string }): Promise<void> {
     this.counts.copy += 1;
     this.copies.push(toKey);
-    return this.track(() => this.inner.copy(fromKey, toKey));
+    return this.track(() => this.inner.copy(fromKey, toKey, options));
   }
 }
 

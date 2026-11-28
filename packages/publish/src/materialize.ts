@@ -11,18 +11,23 @@ import {
   type PublishChecks
 } from "@flagstage/sitebuild";
 import {
-  contentTypeForKey,
+  blobKey,
+  blobPrefix,
   ensureSourceLayout,
   forEachSourceFile,
-  mapLimit,
   manifestKey,
-  outputPrefix,
-  type BlobStore
+  mapLimit,
+  openSource,
+  outputObjectKey,
+  readOutputManifest,
+  readSourceManifest,
+  type BlobStore,
+  type OutputManifest
 } from "@flagstage/storage";
 
 export { ensureSourceLayout };
 
-const text = new TextDecoder();
+const encoder = new TextEncoder();
 
 /** How many snapshot objects a publish reads from storage at once. */
 export const SNAPSHOT_DOWNLOAD_CONCURRENCY = 8;
@@ -31,38 +36,44 @@ export async function readManifest(
   store: BlobStore,
   storagePrefix: string
 ): Promise<BuildManifest | null> {
-  const object = await store.get(manifestKey(storagePrefix));
-  if (!object) return null;
-  return parseManifest(object.body);
+  const manifest = await readOutputManifest(store, storagePrefix);
+  return manifest ? { files: manifest.files } : null;
 }
 
 /**
- * Build `src/` into `out/` and upload the diff.
- * Changed keys are written. Unchanged keys are copied from the previous
- * snapshot's `out/`. Removed keys are deleted from this snapshot's `out/`
- * only, so the previous snapshot stays intact for a pointer-swap rollback.
- * A plain HTML site is a byte copy. Running this again is safe.
+ * Build `src/` into public files and store what is new.
+ *
+ * Output bytes live in the site's blob pool, keyed by hash. A page that needs
+ * no stitching has the same bytes as its source, so it is already stored. A
+ * built file is uploaded only when no snapshot the build was compared with
+ * (the source, the previous output, or this snapshot's earlier build) lists
+ * its hash. Nothing is copied or deleted: the output manifest names the files
+ * and the previous snapshot is untouched, so a rollback needs no storage work.
+ *
+ * Running this again is safe.
  */
 export async function materializeOutput(input: {
   store: BlobStore;
+  siteId: string;
   storagePrefix: string;
-  /** Snapshot whose manifest and `out/` supply the unchanged-file copies. */
+  /** Snapshot whose output manifest the new build is diffed against. */
   previousStoragePrefix?: string | null;
-  /**
-   * `import` blocks the caller when the build drops imported content.
-   * `later` reports drift and large losses and still uploads.
-   * Omit it for a preview build.
-   */
-  review?: "import" | "later";
-}): Promise<{ manifest: BuildManifest; diff: BuildDiff; checks: PublishChecks | null }> {
-  const storagePrefix = input.storagePrefix.endsWith("/")
-    ? input.storagePrefix
-    : `${input.storagePrefix}/`;
+}): Promise<{ manifest: BuildManifest; diff: BuildDiff }> {
+  const storagePrefix = normalize(input.storagePrefix);
+  const pool = blobPrefix(input.siteId);
   const previous = input.previousStoragePrefix
-    ? await readManifest(input.store, input.previousStoragePrefix)
+    ? await readOutputManifest(input.store, input.previousStoragePrefix)
     : null;
-  const previousOutput =
-    previous && input.previousStoragePrefix ? outputPrefix(input.previousStoragePrefix) : undefined;
+
+  const stored = new Set<string>();
+  const sourceManifest = await readSourceManifest(input.store, storagePrefix);
+  if (sourceManifest?.blobs === pool) {
+    for (const entry of Object.values(sourceManifest.files)) stored.add(entry.hash);
+  }
+  for (const known of [previous, await readOutputManifest(input.store, storagePrefix)]) {
+    if (known?.blobs !== pool) continue;
+    for (const hash of Object.values(known.files)) stored.add(hash);
+  }
 
   const root = mkdtempSync(join(tmpdir(), "flagstage-publish-"));
   const sourceDir = join(root, "src");
@@ -73,55 +84,57 @@ export async function materializeOutput(input: {
     const result = buildSite({
       sourceDir,
       outputDir,
-      previous: previous ?? undefined
+      previous: previous ? { files: previous.files } : undefined
     });
-    let checks: PublishChecks | null = null;
-    if (input.review) {
-      const previousDir =
-        input.review === "later" && previousOutput
-          ? await downloadPreviousHtml(input.store, previousOutput, result.diff, root)
-          : undefined;
-      checks = reviewPublish({
-        sourceDir,
-        outputDir,
-        previousDir,
-        diff: result.diff,
-        mode: input.review
-      });
+    const uploads = new Map<string, string>();
+    for (const [key, hash] of Object.entries(result.manifest.files)) {
+      if (!stored.has(hash) && !uploads.has(hash)) uploads.set(hash, key);
     }
-    const dest = outputPrefix(storagePrefix);
-    for (const key of result.diff.changed) {
-      await input.store.put(dest + key, readFileSync(join(outputDir, key)), contentTypeForKey(key));
-    }
-    for (const key of result.diff.unchanged) {
-      const body = () => readFileSync(join(outputDir, key));
-      if (!previousOutput) {
-        await input.store.put(dest + key, body(), contentTypeForKey(key));
-        continue;
-      }
-      try {
-        await input.store.copy(previousOutput + key, dest + key);
-      } catch {
-        await input.store.put(dest + key, body(), contentTypeForKey(key));
-      }
-    }
-    for (const key of result.diff.removed) {
-      await input.store.delete(dest + key);
-    }
+    await mapLimit([...uploads], SNAPSHOT_DOWNLOAD_CONCURRENCY, async ([hash, key]) => {
+      await input.store.put(
+        blobKey(pool, hash),
+        readFileSync(join(outputDir, key)),
+        "application/octet-stream"
+      );
+    });
+    const manifest: OutputManifest = { files: result.manifest.files, blobs: pool };
     await input.store.put(
       manifestKey(storagePrefix),
-      new TextEncoder().encode(JSON.stringify(result.manifest)),
+      encoder.encode(JSON.stringify(manifest)),
       "application/json"
     );
-    return { manifest: result.manifest, diff: result.diff, checks };
+    return { manifest: result.manifest, diff: result.diff };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
 
 /**
- * Run the publish checks against trees already stored for a snapshot.
- * Scheduled go-live does not build again, so it reviews the stored files.
+ * The output manifest of a snapshot, building it first when it has none.
+ * Snapshots from before builds keep their files at the prefix root.
+ */
+export async function ensureOutput(input: {
+  store: BlobStore;
+  siteId: string;
+  storagePrefix: string;
+  previousStoragePrefix?: string | null;
+}): Promise<OutputManifest> {
+  const existing = await readOutputManifest(input.store, input.storagePrefix);
+  if (existing) return existing;
+  await materializeOutput(input);
+  const built = await readOutputManifest(input.store, input.storagePrefix);
+  if (!built) throw new Error("The snapshot could not be built.");
+  return built;
+}
+
+/**
+ * Run the publish checks against the trees already stored for a snapshot.
+ *
+ * The first publish of an import (`import`) reads everything: it compares the
+ * whole site with what was crawled. A later publish reads only what differs
+ * from `previousStoragePrefix`: the changed and removed pages, the includes
+ * they may use, and the import's drift and coverage files. Pages that did not
+ * change are not read, so the cost follows the edit and not the site.
  */
 export async function reviewStoredPublish(input: {
   store: BlobStore;
@@ -129,71 +142,120 @@ export async function reviewStoredPublish(input: {
   previousStoragePrefix?: string | null;
   mode: "import" | "later";
 }): Promise<PublishChecks> {
-  const storagePrefix = input.storagePrefix.endsWith("/")
-    ? input.storagePrefix
-    : `${input.storagePrefix}/`;
+  const storagePrefix = normalize(input.storagePrefix);
+  const current = await readOutputManifest(input.store, storagePrefix);
+  if (!current) throw new Error("The snapshot has not been built.");
+  const previousPrefix = input.previousStoragePrefix
+    ? normalize(input.previousStoragePrefix)
+    : null;
+  const previous = previousPrefix ? await readOutputManifest(input.store, previousPrefix) : null;
+  const diff = previous
+    ? diffManifests({ files: previous.files }, { files: current.files })
+    : undefined;
   const root = mkdtempSync(join(tmpdir(), "flagstage-review-"));
   const sourceDir = join(root, "src");
   const outputDir = join(root, "out");
   try {
     mkdirSync(sourceDir, { recursive: true });
-    await downloadSource(input.store, storagePrefix, sourceDir);
-    const current = await readManifest(input.store, storagePrefix);
-    const previousManifest = input.previousStoragePrefix
-      ? await readManifest(input.store, input.previousStoragePrefix)
-      : null;
-    const diff = previousManifest && current ? diffManifests(previousManifest, current) : undefined;
-    if (input.mode === "later" && diff) {
-      mkdirSync(outputDir, { recursive: true });
-      const dest = outputPrefix(storagePrefix);
-      for (const key of diff.changed.filter(isHtmlKey)) {
-        const object = await input.store.get(dest + key);
-        if (!object) continue;
-        const abs = join(outputDir, key);
-        mkdirSync(dirname(abs), { recursive: true });
-        writeFileSync(abs, object.body);
-      }
-    } else {
-      await download(input.store, outputPrefix(storagePrefix), outputDir);
+    mkdirSync(outputDir, { recursive: true });
+    const scope =
+      input.mode === "later" && previous && previousPrefix && diff
+        ? await changedPages(input.store, storagePrefix, previousPrefix, diff)
+        : null;
+    if (scope && previous && previousPrefix && diff) {
+      await downloadSource(
+        input.store,
+        storagePrefix,
+        sourceDir,
+        (path) => isReviewSupport(path) || scope.has(path)
+      );
+      await downloadOutput(
+        input.store,
+        storagePrefix,
+        current,
+        diff.changed.filter(isHtmlKey),
+        outputDir
+      );
+      const previousDir = join(root, "prev");
+      mkdirSync(previousDir, { recursive: true });
+      await downloadOutput(
+        input.store,
+        previousPrefix,
+        previous,
+        [...diff.changed, ...diff.removed].filter(isHtmlKey),
+        previousDir
+      );
+      return reviewPublish({
+        sourceDir,
+        outputDir,
+        previousDir,
+        diff,
+        mode: "later",
+        driftPages: scope
+      });
     }
-    const previousDir =
-      input.mode === "later" && input.previousStoragePrefix && diff
-        ? await downloadPreviousHtml(
-            input.store,
-            outputPrefix(input.previousStoragePrefix),
-            diff,
-            root
-          )
-        : undefined;
-    return reviewPublish({
-      sourceDir,
-      outputDir,
-      previousDir,
-      diff,
-      mode: input.mode
-    });
+    await downloadSource(input.store, storagePrefix, sourceDir);
+    await downloadOutput(
+      input.store,
+      storagePrefix,
+      current,
+      Object.keys(current.files),
+      outputDir
+    );
+    let previousDir: string | undefined;
+    if (input.mode === "later" && previous && previousPrefix && diff) {
+      previousDir = join(root, "prev");
+      mkdirSync(previousDir, { recursive: true });
+      await downloadOutput(
+        input.store,
+        previousPrefix,
+        previous,
+        [...diff.changed, ...diff.removed].filter(isHtmlKey),
+        previousDir
+      );
+    }
+    return reviewPublish({ sourceDir, outputDir, previousDir, diff, mode: input.mode });
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
 }
 
-async function downloadPreviousHtml(
+/**
+ * HTML pages a later review has to look at: pages whose built output differs,
+ * and pages whose source differs even when the output does not, such as an
+ * include line replaced by identical inline markup. Null when the source of
+ * either snapshot has no manifest, which means every page has to be read.
+ */
+async function changedPages(
   store: BlobStore,
-  previousOutput: string,
-  diff: BuildDiff,
-  root: string
-): Promise<string> {
-  const dir = join(root, "prev");
-  mkdirSync(dir, { recursive: true });
-  const keys = [...diff.changed, ...diff.removed].filter(isHtmlKey);
-  await mapLimit(keys, SNAPSHOT_DOWNLOAD_CONCURRENCY, async (key) => {
-    const object = await store.get(previousOutput + key);
-    if (!object) return;
-    const abs = join(dir, key);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, object.body);
-  });
-  return dir;
+  storagePrefix: string,
+  previousPrefix: string,
+  diff: BuildDiff
+): Promise<Set<string> | null> {
+  const [now, before] = await Promise.all([
+    readSourceManifest(store, storagePrefix),
+    readSourceManifest(store, previousPrefix)
+  ]);
+  if (!now || !before) return null;
+  const pages = new Set<string>([...diff.changed, ...diff.removed].filter(isHtmlKey));
+  for (const [path, entry] of Object.entries(now.files)) {
+    if (before.files[path]?.hash !== entry.hash && isHtmlKey(path)) pages.add(path);
+  }
+  for (const path of Object.keys(before.files)) {
+    if (!now.files[path] && isHtmlKey(path)) pages.add(path);
+  }
+  return pages;
+}
+
+/** Files every review reads, whatever changed: includes and the import's checks. */
+function isReviewSupport(path: string): boolean {
+  return (
+    path.startsWith("_inc/") ||
+    path === ".flagstage/drift.json" ||
+    path === ".flagstage/baseline.json" ||
+    path === ".flagstage/covered.json" ||
+    path === ".flagstage/listings.json"
+  );
 }
 
 function isHtmlKey(key: string): boolean {
@@ -201,52 +263,55 @@ function isHtmlKey(key: string): boolean {
   return lower.endsWith(".html") || lower.endsWith(".htm");
 }
 
-async function downloadSource(store: BlobStore, storagePrefix: string, dir: string): Promise<void> {
-  await forEachSourceFile(store, storagePrefix, (relative, body) => {
-    if (!isSafeRelative(relative)) return;
-    const abs = join(dir, relative);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, body);
-  });
-}
-
-async function download(store: BlobStore, prefix: string, dir: string): Promise<void> {
-  const files = (await store.list(prefix)).flatMap((item) => {
-    const relative = item.key.slice(prefix.length);
-    return isSafeRelative(relative) ? [{ key: item.key, relative }] : [];
-  });
-  await mapLimit(files, SNAPSHOT_DOWNLOAD_CONCURRENCY, async (file) => {
-    const object = await store.get(file.key);
-    if (!object) return;
-    const abs = join(dir, file.relative);
-    mkdirSync(dirname(abs), { recursive: true });
-    writeFileSync(abs, object.body);
-  });
-}
-
 function isSafeRelative(relative: string): boolean {
   if (!relative || relative.endsWith("/")) return false;
   return !relative.split("/").some((part) => part === "" || part === "." || part === "..");
 }
 
-function parseManifest(body: Uint8Array): BuildManifest | null {
-  try {
-    const parsed = JSON.parse(text.decode(body)) as { files?: unknown };
-    if (
-      !parsed ||
-      typeof parsed.files !== "object" ||
-      parsed.files === null ||
-      Array.isArray(parsed.files)
-    ) {
-      return null;
-    }
-    const files: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed.files)) {
-      if (typeof value !== "string") return null;
-      files[key] = value;
-    }
-    return { files };
-  } catch {
-    return null;
+function normalize(prefix: string): string {
+  return prefix.endsWith("/") ? prefix : `${prefix}/`;
+}
+
+async function downloadSource(
+  store: BlobStore,
+  storagePrefix: string,
+  dir: string,
+  keep?: (path: string) => boolean
+): Promise<void> {
+  const write = (relative: string, body: Uint8Array) => {
+    if (!isSafeRelative(relative)) return;
+    const abs = join(dir, relative);
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, body);
+  };
+  if (!keep) {
+    await forEachSourceFile(store, storagePrefix, write);
+    return;
   }
+  const source = await openSource(store, storagePrefix);
+  const wanted = [...source.refs.keys()].filter(keep);
+  await mapLimit(wanted, SNAPSHOT_DOWNLOAD_CONCURRENCY, async (path) => {
+    const object = await source.get(path);
+    if (object) write(path, object.body);
+  });
+}
+
+async function downloadOutput(
+  store: BlobStore,
+  storagePrefix: string,
+  manifest: OutputManifest,
+  keys: readonly string[],
+  dir: string
+): Promise<void> {
+  await mapLimit(
+    keys.filter((key) => isSafeRelative(key)),
+    SNAPSHOT_DOWNLOAD_CONCURRENCY,
+    async (key) => {
+      const object = await store.get(outputObjectKey(storagePrefix, manifest, key));
+      if (!object) return;
+      const abs = join(dir, key);
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, object.body);
+    }
+  );
 }

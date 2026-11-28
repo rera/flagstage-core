@@ -4,9 +4,23 @@ import { eq } from "drizzle-orm";
 
 import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
-import { materializeOutput, notePublishChecks, writeHostMap } from "@flagstage/publish";
+import {
+  materializeOutput,
+  notePublishChecks,
+  reviewStoredPublish,
+  syncLive,
+  writeHostMap,
+  type LiveSync
+} from "@flagstage/publish";
 import type { PublishChecks } from "@flagstage/sitebuild";
-import { commitSourceTree, outputPrefix, snapshotPrefix, type BlobStore } from "@flagstage/storage";
+import {
+  commitSourceTree,
+  livePrefix,
+  readOutputFile,
+  readOutputManifest,
+  snapshotPrefix,
+  type BlobStore
+} from "@flagstage/storage";
 
 import { legacyFormPosts, type LegacyFormPost } from "./forms";
 import type { ImportResult } from "./types";
@@ -32,13 +46,9 @@ export async function storeImport(input: {
     parent: null,
     files
   });
-  await materializeOutput({ store: input.store, storagePrefix: prefix });
+  await materializeOutput({ store: input.store, siteId: input.siteId, storagePrefix: prefix });
   const sites = await input.db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
-  const legacy = await legacyPostsInOutput(
-    input.store,
-    outputPrefix(prefix),
-    sites[0]?.sourceUrl ?? null
-  );
+  const legacy = await legacyPostsInOutput(input.store, prefix, sites[0]?.sourceUrl ?? null);
   const report =
     legacy.length === 0
       ? input.result.report
@@ -100,7 +110,7 @@ export async function approveImport(input: {
   snapshotId: string;
   host?: string;
   hostMapPath?: string;
-}): Promise<{ ok: boolean; publicPrefix: string; checks: PublishChecks }> {
+}): Promise<{ ok: boolean; publicPrefix: string; live?: LiveSync; checks: PublishChecks }> {
   const snaps = await input.db
     .select()
     .from(snapshot)
@@ -113,33 +123,39 @@ export async function approveImport(input: {
   const previous = previousId
     ? await input.db.select().from(snapshot).where(eq(snapshot.id, previousId)).limit(1)
     : [];
-  const built = await materializeOutput({
+  await materializeOutput({
+    store: input.store,
+    siteId: input.siteId,
+    storagePrefix,
+    previousStoragePrefix: previous[0]?.storagePrefix
+  });
+  const checks = await reviewStoredPublish({
     store: input.store,
     storagePrefix,
     previousStoragePrefix: previous[0]?.storagePrefix,
-    review: previousId ? "later" : "import"
+    mode: previousId ? "later" : "import"
   });
-  const checks = built.checks ?? { blocked: false, drift: [], missing: [], ms: 0 };
-  const publicPrefix = outputPrefix(storagePrefix);
-  const legacy = await legacyPostsInOutput(input.store, publicPrefix, sites[0]?.sourceUrl ?? null);
+  const legacy = await legacyPostsInOutput(input.store, storagePrefix, sites[0]?.sourceUrl ?? null);
   if (checks.blocked) {
     await notePublishChecks(input.db, input.siteId, checks);
     await writeLegacyForms(input.db, input.siteId, legacy);
-    return { ok: false, publicPrefix, checks };
+    return { ok: false, publicPrefix: livePrefix(input.siteId), checks };
   }
   await input.db
     .update(site)
     .set({ currentSnapshotId: input.snapshotId, status: "live" })
     .where(eq(site.id, input.siteId));
-  if (input.host && input.hostMapPath) writeHostMap(input.hostMapPath, input.host, publicPrefix);
+  const live = await syncLive(input.store, { siteId: input.siteId, storagePrefix });
+  if (input.host && input.hostMapPath)
+    writeHostMap(input.hostMapPath, input.host, live.publicPrefix);
   await notePublishChecks(input.db, input.siteId, checks);
   await writeLegacyForms(input.db, input.siteId, legacy);
-  return { ok: true, publicPrefix, checks };
+  return { ok: true, publicPrefix: live.publicPrefix, live, checks };
 }
 
 async function legacyPostsInOutput(
   store: BlobStore,
-  publicPrefix: string,
+  storagePrefix: string,
   sourceUrl: string | null
 ): Promise<LegacyFormPost[]> {
   if (!sourceUrl) return [];
@@ -149,11 +165,12 @@ async function legacyPostsInOutput(
   } catch {
     return [];
   }
+  const manifest = await readOutputManifest(store, storagePrefix);
+  if (!manifest) return [];
   const hits: LegacyFormPost[] = [];
-  for (const item of await store.list(publicPrefix)) {
-    const rel = item.key.startsWith(publicPrefix) ? item.key.slice(publicPrefix.length) : "";
+  for (const rel of Object.keys(manifest.files).sort()) {
     if (!isPublicHtml(rel)) continue;
-    const object = await store.get(item.key);
+    const object = await readOutputFile(store, storagePrefix, manifest, rel);
     if (!object) continue;
     hits.push(...legacyFormPosts(TEXT.decode(object.body), rel, origin));
   }

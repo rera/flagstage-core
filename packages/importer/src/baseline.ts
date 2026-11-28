@@ -1,10 +1,12 @@
 import {
   BASELINE_PATH,
+  COVERED_PATH,
   coverBaseline,
   inventoryPages,
   isContentPage,
   listingMatcher,
-  serializeBaseline
+  serializeBaseline,
+  serializeCovered
 } from "@flagstage/sitebuild";
 
 import type { CapturedFile, ImportResult, RedirectRule } from "./types";
@@ -51,14 +53,24 @@ export function addBaseline<T extends { pages: CapturedFile[]; redirects: Redire
     .map((page) => page.path)
     .filter((path) => !kept.has(path) || generated(path));
   const baseline = coverBaseline(inventoryPages(originals), removed, result.redirects);
-  const file: CapturedFile = {
-    path: BASELINE_PATH,
-    body: encoder.encode(serializeBaseline(baseline)),
-    contentType: "application/json"
-  };
+  const files: CapturedFile[] = [
+    {
+      path: BASELINE_PATH,
+      body: encoder.encode(serializeBaseline(baseline)),
+      contentType: "application/json"
+    },
+    {
+      path: COVERED_PATH,
+      body: encoder.encode(serializeCovered(baseline)),
+      contentType: "application/json"
+    }
+  ];
   return {
     ...result,
-    pages: [...result.pages.filter((item) => item.path !== BASELINE_PATH), file]
+    pages: [
+      ...result.pages.filter((item) => item.path !== BASELINE_PATH && item.path !== COVERED_PATH),
+      ...files
+    ]
   };
 }
 

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,7 +9,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 
-import { account, importRun, site, type Database } from "@flagstage/db";
+import { account, importRun, site, snapshot, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 import {
   commitSourceTree,
@@ -143,6 +144,37 @@ async function rewritePage(store: BlobStore, siteId: string, snapshotId: string,
   });
 }
 
+/** A later snapshot of the site whose `index.html` is `html`, as an edit would write it. */
+async function editedSnapshot(
+  db: Database,
+  store: BlobStore,
+  siteId: string,
+  parentId: string,
+  html: string
+): Promise<string> {
+  const id = randomUUID();
+  const storagePrefix = snapshotPrefix(siteId, id);
+  const parentPrefix = snapshotPrefix(siteId, parentId);
+  const files = await readSourceFiles(store, parentPrefix);
+  files.set("index.html", encoder.encode(html));
+  const committed = await commitSourceTree(store, {
+    siteId,
+    storagePrefix,
+    parent: await readSourceManifest(store, parentPrefix),
+    files
+  });
+  await db.insert(snapshot).values({
+    id,
+    siteId,
+    parentSnapshotId: parentId,
+    kind: "edit",
+    storagePrefix,
+    fileCount: committed.fileCount,
+    bytes: committed.bytes
+  });
+  return id;
+}
+
 async function readPage(store: BlobStore, siteId: string, snapshotId: string): Promise<string> {
   const files = await readSourceFiles(store, snapshotPrefix(siteId, snapshotId));
   return decoder.decode(files.get("index.html"));
@@ -174,6 +206,10 @@ describe("publish checks on go-live", () => {
       decoder.decode(result.pages.find((file) => file.path.endsWith("baseline.json"))?.body)
     ) as { covered: Array<{ path: string; by: string }> };
     expect(baseline.covered).toEqual([{ path: "news/index.html", by: "listing" }]);
+    const covered = JSON.parse(
+      decoder.decode(result.pages.find((file) => file.path.endsWith("covered.json"))?.body)
+    ) as { paths: string[] };
+    expect(covered.paths).toEqual(["news/index.html"]);
   });
 
   it("blocks the first publish when content is missing, then warns and publishes on a later edit", async () => {
@@ -281,7 +317,8 @@ describe("publish checks on go-live", () => {
     expect(live.ok).toBe(true);
     expect(live.checks.missing).toEqual([]);
 
-    await rewritePage(
+    const edited = await editedSnapshot(
+      db,
       store,
       "site-1",
       stored.snapshotId,
@@ -291,7 +328,7 @@ describe("publish checks on go-live", () => {
       db,
       store,
       siteId: "site-1",
-      snapshotId: stored.snapshotId,
+      snapshotId: edited,
       host: "parks.localhost",
       hostMapPath: hostMap
     });
@@ -302,7 +339,7 @@ describe("publish checks on go-live", () => {
       { page: "index.html", kind: "image", detail: "missing image /img/heron.jpg" }
     ]);
     const afterWarn = await db.select().from(site).where(eq(site.id, "site-1"));
-    expect(afterWarn[0]?.currentSnapshotId).toBe(stored.snapshotId);
+    expect(afterWarn[0]?.currentSnapshotId).toBe(edited);
     expect(afterWarn[0]?.status).toBe("live");
     await client.close();
   });

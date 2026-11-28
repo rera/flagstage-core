@@ -1,354 +1,325 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CountingBlobStore,
+  MemoryBlobStore,
+  blobPrefix,
+  commitSourceTree,
+  contentTypeForKey,
   manifestKey,
   outputPrefix,
+  readOutputFile,
+  readOutputManifest,
   sourcePrefix,
-  type BlobStore,
-  type StoredObject
+  type BlobStore
 } from "@flagstage/storage";
 
-import { invalidatePublishedKeys, invalidationPaths } from "./invalidate";
-import { SNAPSHOT_DOWNLOAD_CONCURRENCY, materializeOutput } from "./materialize";
+import { invalidateLive, invalidationPaths } from "./invalidate";
+import { ensureOutput, materializeOutput } from "./materialize";
 
 const text = new TextEncoder();
 const decode = new TextDecoder();
+const SITE = "site";
 
-function memoryStore(): BlobStore & { files: Map<string, StoredObject> } {
-  const files = new Map<string, StoredObject>();
-  return {
-    files,
-    async put(key, body, contentType) {
-      files.set(key, {
-        body: new Uint8Array(body),
-        contentType: contentType ?? "application/octet-stream"
-      });
-    },
-    async get(key) {
-      return files.get(key) ?? null;
-    },
-    async list(prefix) {
-      return [...files.keys()]
-        .filter((key) => key.startsWith(prefix))
-        .sort()
-        .map((key) => ({ key, size: files.get(key)?.body.byteLength ?? 0 }));
-    },
-    async delete(key) {
-      files.delete(key);
-    },
-    async copy(from, to) {
-      const object = files.get(from);
-      if (!object) throw new Error(`Missing ${from}`);
-      files.set(to, { body: new Uint8Array(object.body), contentType: object.contentType });
-    }
-  };
+function tree(entries: Record<string, string>): Map<string, Uint8Array> {
+  return new Map(Object.entries(entries).map(([path, body]) => [path, text.encode(body)]));
 }
 
-function watch(inner: BlobStore) {
-  const puts: string[] = [];
-  const copies: Array<{ from: string; to: string }> = [];
-  const deletes: string[] = [];
-  const store: BlobStore = {
-    async put(key, body, contentType) {
-      puts.push(key);
-      await inner.put(key, body, contentType);
-    },
-    async get(key) {
-      return inner.get(key);
-    },
-    async list(prefix) {
-      return inner.list(prefix);
-    },
-    async delete(key) {
-      deletes.push(key);
-      await inner.delete(key);
-    },
-    async copy(from, to) {
-      copies.push({ from, to });
-      await inner.copy(from, to);
-    }
-  };
-  return { store, puts, copies, deletes };
+async function snapshotOf(store: BlobStore, id: string, files: Record<string, string>) {
+  const storagePrefix = `snapshots/${SITE}/${id}/`;
+  await commitSourceTree(store, {
+    siteId: SITE,
+    storagePrefix,
+    parent: null,
+    files: tree(files)
+  });
+  return storagePrefix;
 }
 
-async function body(store: BlobStore, key: string): Promise<string> {
-  const object = await store.get(key);
+async function built(store: BlobStore, prefix: string, key: string): Promise<string> {
+  const manifest = await readOutputManifest(store, prefix);
+  if (!manifest) return "";
+  const object = await readOutputFile(store, prefix, manifest, key);
   return object ? decode.decode(object.body) : "";
 }
 
 describe("publish output", () => {
-  it("copies plain HTML into out and uploads every key the first time", async () => {
-    const store = memoryStore();
-    const prefix = "snapshots/site/first/";
-    const page = text.encode("<p>Plain</p>");
-    await store.put(`${sourcePrefix(prefix)}index.html`, page, "text/html; charset=utf-8");
-    await store.put(`${sourcePrefix(prefix)}assets/a.css`, text.encode("body{}"), "text/css");
-    const watched = watch(store);
-    const result = await materializeOutput({ store: watched.store, storagePrefix: prefix });
+  it("stores a plain page once, shared with its source, and writes no out/ tree", async () => {
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const prefix = await snapshotOf(store, "first", {
+      "index.html": "<p>Plain</p>",
+      "assets/a.css": "body{}"
+    });
+    store.reset();
+    const result = await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
     expect(result.diff.changed).toEqual(["assets/a.css", "index.html"]);
     expect(result.diff.unchanged).toEqual([]);
     expect(result.diff.removed).toEqual([]);
-    expect(watched.copies).toEqual([]);
-    expect(watched.deletes).toEqual([]);
-    expect(await body(store, `${outputPrefix(prefix)}index.html`)).toBe("<p>Plain</p>");
-    const out = await store.get(`${outputPrefix(prefix)}index.html`);
+    expect(store.puts).toEqual([manifestKey(prefix)]);
+    expect(store.counts.copy).toBe(0);
+    expect(store.counts.delete).toBe(0);
+    const manifest = await readOutputManifest(store, prefix);
+    expect(manifest?.blobs).toBe(blobPrefix(SITE));
+    const out = await readOutputFile(store, prefix, manifest ?? { files: {} }, "index.html");
     expect(out?.contentType).toContain("text/html");
-    expect(Buffer.compare(out?.body ?? new Uint8Array(), page)).toBe(0);
+    expect(decode.decode(out?.body)).toBe("<p>Plain</p>");
+    expect(await store.list(outputPrefix(prefix))).toEqual([]);
   });
 
-  it("stitches an include into out and does not publish the fragment", async () => {
-    const store = memoryStore();
-    const prefix = "snapshots/site/include/";
-    await store.put(
-      `${sourcePrefix(prefix)}index.html`,
-      text.encode('<!--#include virtual="/_inc/header.html" -->\n<p>Body</p>')
-    );
-    await store.put(
-      `${sourcePrefix(prefix)}_inc/header.html`,
-      text.encode("<header>Park header</header>")
-    );
-    await materializeOutput({ store, storagePrefix: prefix });
-    const page = await body(store, `${outputPrefix(prefix)}index.html`);
+  it("stitches an include into the output and does not publish the fragment", async () => {
+    const store = new MemoryBlobStore();
+    const prefix = await snapshotOf(store, "include", {
+      "index.html": '<!--#include virtual="/_inc/header.html" -->\n<p>Body</p>',
+      "_inc/header.html": "<header>Park header</header>"
+    });
+    await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
+    const page = await built(store, prefix, "index.html");
     expect(page).toContain("Park header");
     expect(page).toContain("<p>Body</p>");
     expect(page).not.toContain("<!--#include");
-    expect(await store.get(`${outputPrefix(prefix)}_inc/header.html`)).toBeNull();
-    expect(await body(store, `${sourcePrefix(prefix)}index.html`)).toContain("<!--#include");
+    const manifest = await readOutputManifest(store, prefix);
+    expect(Object.keys(manifest?.files ?? {})).toEqual(["index.html"]);
   });
 
-  it("puts changed keys, copies unchanged keys, and deletes removed keys", async () => {
-    const store = memoryStore();
-    const previous = "snapshots/site/prev/";
-    const next = "snapshots/site/next/";
-    await store.put(`${sourcePrefix(previous)}index.html`, text.encode("<p>v1</p>"));
-    await store.put(`${sourcePrefix(previous)}about/index.html`, text.encode("<p>About</p>"));
-    await store.put(`${sourcePrefix(previous)}assets/a.css`, text.encode("body{}"));
-    await materializeOutput({ store, storagePrefix: previous });
-
-    await store.put(`${sourcePrefix(next)}index.html`, text.encode("<p>v2</p>"));
-    await store.put(`${sourcePrefix(next)}assets/a.css`, text.encode("body{}"));
-    const watched = watch(store);
+  it("uploads only built files the pool lacks, and copies and deletes nothing", async () => {
+    const base = new MemoryBlobStore();
+    const store = new CountingBlobStore(base);
+    const include = '<!--#include virtual="/_inc/header.html" -->';
+    const previous = await snapshotOf(store, "prev", {
+      "index.html": `${include}<p>v1</p>`,
+      "about/index.html": `${include}<p>About</p>`,
+      "assets/a.css": "body{}",
+      "_inc/header.html": "<header>One</header>"
+    });
+    await materializeOutput({ store, siteId: SITE, storagePrefix: previous });
+    const next = await snapshotOf(store, "next", {
+      "index.html": `${include}<p>v2</p>`,
+      "assets/a.css": "body{}",
+      "_inc/header.html": "<header>One</header>"
+    });
+    store.reset();
     const result = await materializeOutput({
-      store: watched.store,
+      store,
+      siteId: SITE,
       storagePrefix: next,
       previousStoragePrefix: previous
     });
     expect(result.diff.changed).toEqual(["index.html"]);
     expect(result.diff.unchanged).toEqual(["assets/a.css"]);
     expect(result.diff.removed).toEqual(["about/index.html"]);
-    expect(watched.puts.filter((key) => !key.endsWith("manifest.json"))).toEqual([
-      `${outputPrefix(next)}index.html`
-    ]);
-    expect(watched.copies).toEqual([
-      {
-        from: `${outputPrefix(previous)}assets/a.css`,
-        to: `${outputPrefix(next)}assets/a.css`
-      }
-    ]);
-    expect(watched.deletes).toEqual([`${outputPrefix(next)}about/index.html`]);
-    expect(await body(store, `${outputPrefix(next)}index.html`)).toBe("<p>v2</p>");
-    expect(await body(store, `${outputPrefix(next)}assets/a.css`)).toBe("body{}");
-    expect(await store.get(`${outputPrefix(next)}about/index.html`)).toBeNull();
-    expect(await body(store, `${outputPrefix(previous)}about/index.html`)).toBe("<p>About</p>");
+    expect(store.puts).toHaveLength(2);
+    expect(store.puts).toContain(manifestKey(next));
+    expect(store.counts.copy).toBe(0);
+    expect(store.counts.delete).toBe(0);
+    expect(await built(store, next, "index.html")).toContain("<p>v2</p>");
+    expect(await built(store, next, "assets/a.css")).toBe("body{}");
+    expect(await built(store, next, "about/index.html")).toBe("");
+    expect(await built(store, previous, "about/index.html")).toContain("<p>About</p>");
   });
 
-  it("uploads a missing unchanged object instead of failing the copy", async () => {
-    const store = memoryStore();
-    const previous = "snapshots/site/gap-prev/";
-    const next = "snapshots/site/gap-next/";
-    await store.put(`${sourcePrefix(previous)}assets/a.css`, text.encode("body{}"));
-    await materializeOutput({ store, storagePrefix: previous });
-    await store.delete(`${outputPrefix(previous)}assets/a.css`);
-    await store.put(`${sourcePrefix(next)}assets/a.css`, text.encode("body{}"));
-    const watched = watch(store);
+  it("does not upload again when the same snapshot is built twice", async () => {
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const prefix = await snapshotOf(store, "twice", {
+      "index.html": '<!--#include virtual="/_inc/header.html" --><p>Home</p>',
+      "_inc/header.html": "<header>H</header>"
+    });
+    await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
+    store.reset();
+    await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
+    expect(store.puts).toEqual([manifestKey(prefix)]);
+  });
+
+  it("uploads every built file the first time on top of a snapshot built before shared outputs", async () => {
+    const base = new MemoryBlobStore();
+    const store = new CountingBlobStore(base);
+    const include = '<!--#include virtual="/_inc/header.html" -->';
+    const previous = await snapshotOf(store, "old", {
+      "index.html": `${include}<p>v1</p>`,
+      "_inc/header.html": "<header>H</header>"
+    });
+    await base.put(
+      `${outputPrefix(previous)}index.html`,
+      text.encode("<header>H</header><p>v1</p>")
+    );
+    await base.put(
+      manifestKey(previous),
+      text.encode(JSON.stringify({ files: { "index.html": "0".repeat(64) } }))
+    );
+    const next = await snapshotOf(store, "new", {
+      "index.html": `${include}<p>v1</p>`,
+      "_inc/header.html": "<header>H</header>"
+    });
+    store.reset();
     await materializeOutput({
-      store: watched.store,
+      store,
+      siteId: SITE,
       storagePrefix: next,
       previousStoragePrefix: previous
     });
-    expect(watched.copies).toEqual([
-      {
-        from: `${outputPrefix(previous)}assets/a.css`,
-        to: `${outputPrefix(next)}assets/a.css`
-      }
-    ]);
-    expect(watched.puts).toContain(`${outputPrefix(next)}assets/a.css`);
-    expect(await body(store, `${outputPrefix(next)}assets/a.css`)).toBe("body{}");
+    expect(store.puts.filter((key) => key.startsWith(blobPrefix(SITE)))).toHaveLength(1);
+    expect(await built(store, next, "index.html")).toBe("<header>H</header><p>v1</p>");
   });
 
-  it("migrates a legacy snapshot once and leaves the original files in place", async () => {
-    const store = memoryStore();
-    const prefix = "snapshots/site/legacy/";
+  it("builds a snapshot stored with files at the prefix root and leaves those files in place", async () => {
+    const store = new MemoryBlobStore();
+    const prefix = `snapshots/${SITE}/legacy/`;
     await store.put(
       `${prefix}index.html`,
       text.encode("<p>Legacy</p>"),
       "text/html; charset=utf-8"
     );
-    await materializeOutput({ store, storagePrefix: prefix });
-    expect(await body(store, `${sourcePrefix(prefix)}index.html`)).toBe("<p>Legacy</p>");
-    expect(await body(store, `${outputPrefix(prefix)}index.html`)).toBe("<p>Legacy</p>");
-    expect(await body(store, `${prefix}index.html`)).toBe("<p>Legacy</p>");
+    await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
+    expect(decode.decode((await store.get(`${sourcePrefix(prefix)}index.html`))?.body)).toBe(
+      "<p>Legacy</p>"
+    );
+    expect(await built(store, prefix, "index.html")).toBe("<p>Legacy</p>");
+    expect(decode.decode((await store.get(`${prefix}index.html`))?.body)).toBe("<p>Legacy</p>");
     expect(await store.get(manifestKey(prefix))).toBeTruthy();
+  });
 
-    await store.put(`${sourcePrefix(prefix)}index.html`, text.encode("<p>Edited source</p>"));
-    const watched = watch(store);
-    const again = await materializeOutput({
-      store: watched.store,
-      storagePrefix: prefix,
-      previousStoragePrefix: prefix
+  it("builds only a snapshot that has no output yet", async () => {
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const prefix = await snapshotOf(store, "lazy", { "index.html": "<p>Home</p>" });
+    const first = await ensureOutput({ store, siteId: SITE, storagePrefix: prefix });
+    expect(Object.keys(first.files)).toEqual(["index.html"]);
+    store.reset();
+    const again = await ensureOutput({ store, siteId: SITE, storagePrefix: prefix });
+    expect(again).toEqual(first);
+    expect(store.counts.put).toBe(0);
+    expect(store.counts.list).toBe(0);
+  });
+
+  it("reads the content type of an output from its path", async () => {
+    const store = new MemoryBlobStore();
+    const prefix = await snapshotOf(store, "types", {
+      "index.html": "<p>Home</p>",
+      "assets/a.css": "body{}",
+      "img/logo.png": "png"
     });
-    expect(again.diff.changed).toEqual(["index.html"]);
-    expect(watched.copies.some((item) => item.from === `${prefix}index.html`)).toBe(false);
-    expect(await body(store, `${sourcePrefix(prefix)}index.html`)).toBe("<p>Edited source</p>");
-    expect(await body(store, `${outputPrefix(prefix)}index.html`)).toBe("<p>Edited source</p>");
-    expect(await body(store, `${prefix}index.html`)).toBe("<p>Legacy</p>");
+    await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
+    const manifest = (await readOutputManifest(store, prefix)) ?? { files: {} };
+    for (const key of ["index.html", "assets/a.css", "img/logo.png"]) {
+      const object = await readOutputFile(store, prefix, manifest, key);
+      expect(object?.contentType).toBe(contentTypeForKey(key));
+    }
+    expect(await readOutputFile(store, prefix, manifest, "nope.html")).toBeNull();
   });
 });
 
 describe("CDN invalidation", () => {
-  it("names changed and removed keys and skips unchanged ones", async () => {
-    const store = memoryStore();
-    const previous = "snapshots/site/inv-prev/";
-    const next = "snapshots/site/inv-next/";
-    await store.put(`${sourcePrefix(previous)}index.html`, text.encode("<p>v1</p>"));
-    await store.put(`${sourcePrefix(previous)}about/index.html`, text.encode("<p>About</p>"));
-    await store.put(`${sourcePrefix(previous)}assets/a.css`, text.encode("body{}"));
-    await materializeOutput({ store, storagePrefix: previous });
-    await store.put(`${sourcePrefix(next)}index.html`, text.encode("<p>v2</p>"));
-    await store.put(`${sourcePrefix(next)}assets/a.css`, text.encode("body{}"));
-    await materializeOutput({ store, storagePrefix: next, previousStoragePrefix: previous });
-
+  it("names changed and removed keys under the live prefix and skips unchanged ones", async () => {
     const sent: string[][] = [];
-    await invalidatePublishedKeys({
-      store,
+    await invalidateLive({
       distributionId: "EDIST",
-      fromPrefix: previous,
-      toPrefix: next,
+      sync: {
+        publicPrefix: "live/site/",
+        changed: ["index.html", "assets/new.css"],
+        removed: ["about/index.html"],
+        first: false,
+        populated: true
+      },
       send: async (input) => {
         sent.push(input.paths);
       }
     });
     const paths = sent.flat();
-    expect(paths.some((path) => path.endsWith("/out/index.html"))).toBe(true);
-    expect(paths.some((path) => path.endsWith("/out/about/index.html"))).toBe(true);
-    expect(paths.some((path) => path.includes("a.css"))).toBe(false);
+    expect(paths).toContain("/live/site/index.html");
+    expect(paths).toContain("/live/site/about/index.html");
+    expect(paths).toContain("/live/site/assets/new.css");
     expect(paths).toContain("/");
     expect(paths).toContain("/about/");
+    expect(paths.some((path) => path.includes("untouched"))).toBe(false);
+  });
 
-    sent.length = 0;
-    await invalidatePublishedKeys({
-      store,
-      fromPrefix: previous,
-      toPrefix: next,
-      send: async () => {
-        sent.push(["called"]);
-      }
+  it("sends nothing when nothing changed or no distribution is set", async () => {
+    const sent: string[][] = [];
+    const send = async (input: { paths: string[] }) => {
+      sent.push(input.paths);
+    };
+    await invalidateLive({
+      distributionId: "EDIST",
+      sync: { publicPrefix: "live/site/", changed: [], removed: [], first: false, populated: true },
+      send
+    });
+    await invalidateLive({
+      sync: {
+        publicPrefix: "live/site/",
+        changed: ["index.html"],
+        removed: [],
+        first: false,
+        populated: true
+      },
+      send
     });
     expect(sent).toEqual([]);
   });
 
+  it("skips the first write into an empty live prefix, where nothing is cached yet", async () => {
+    const sent: string[][] = [];
+    const send = async (input: { paths: string[] }) => {
+      sent.push(input.paths);
+    };
+    await invalidateLive({
+      distributionId: "EDIST",
+      sync: {
+        publicPrefix: "live/site/",
+        changed: ["index.html"],
+        removed: [],
+        first: true,
+        populated: false
+      },
+      send
+    });
+    expect(sent).toEqual([]);
+    await invalidateLive({
+      distributionId: "EDIST",
+      sync: {
+        publicPrefix: "live/site/",
+        changed: ["index.html"],
+        removed: [],
+        first: true,
+        populated: true
+      },
+      send
+    });
+    expect(sent.flat()).toContain("/live/site/index.html");
+  });
+
   it("builds visitor and origin paths for a key", () => {
-    expect(invalidationPaths("snapshots/site/snap/out/", ["news/index.html"])).toEqual([
+    expect(invalidationPaths("live/site/", ["news/index.html"])).toEqual([
+      "/live/site/news/index.html",
       "/news",
       "/news/",
-      "/news/index.html",
-      "/snapshots/site/snap/out/news/index.html"
+      "/news/index.html"
     ]);
   });
 
   it("uses per-file paths at 500 changed files and /* above that", () => {
-    const prefix = "snapshots/site/snap/out/";
+    const prefix = "live/site/";
     const atLimit = Array.from({ length: 500 }, (_, index) => `files/${index}.txt`);
     const over = [...atLimit, "files/500.txt"];
     const limited = invalidationPaths(prefix, atLimit);
     expect(limited).not.toContain("/*");
     expect(limited).toContain("/files/0.txt");
-    expect(limited).toContain("/snapshots/site/snap/out/files/499.txt");
+    expect(limited).toContain("/live/site/files/499.txt");
     expect(invalidationPaths(prefix, over)).toEqual(["/*"]);
   });
 
-  it("sends /* when the published snapshot changes more than 500 files", async () => {
-    const store = memoryStore();
-    const previous = "snapshots/site/wide-prev/";
-    const next = "snapshots/site/wide-next/";
-    const before: Record<string, string> = {};
-    const after: Record<string, string> = {};
-    for (let index = 0; index < 501; index += 1) {
-      before[`f${index}.txt`] = "a";
-      after[`f${index}.txt`] = "b";
-    }
-    await store.put(
-      manifestKey(previous),
-      text.encode(JSON.stringify({ files: before })),
-      "application/json"
-    );
-    await store.put(
-      manifestKey(next),
-      text.encode(JSON.stringify({ files: after })),
-      "application/json"
-    );
+  it("sends /* when a sync changes more than 500 files", async () => {
     const sent: string[][] = [];
-    await invalidatePublishedKeys({
-      store,
+    await invalidateLive({
       distributionId: "EDIST",
-      fromPrefix: previous,
-      toPrefix: next,
+      sync: {
+        publicPrefix: "live/site/",
+        changed: Array.from({ length: 501 }, (_, index) => `f${index}.txt`),
+        removed: [],
+        first: false,
+        populated: true
+      },
       send: async (input) => {
         sent.push(input.paths);
       }
     });
     expect(sent).toEqual([["/*"]]);
-  });
-});
-
-describe("snapshot download", () => {
-  it("reads snapshot files in parallel up to a fixed concurrency", async () => {
-    const store = memoryStore();
-    const prefix = "snapshots/site/parallel/";
-    const count = SNAPSHOT_DOWNLOAD_CONCURRENCY * 2;
-    for (let index = 0; index < count; index += 1) {
-      await store.put(`${sourcePrefix(prefix)}page-${index}.html`, text.encode(`<p>${index}</p>`));
-    }
-    let inFlight = 0;
-    let maxInFlight = 0;
-    let release = false;
-    const waiting: Array<() => void> = [];
-    const gated: BlobStore = {
-      put: (key, body, contentType) => store.put(key, body, contentType),
-      get: async (key) => {
-        if (!key.startsWith(sourcePrefix(prefix))) return store.get(key);
-        inFlight += 1;
-        maxInFlight = Math.max(maxInFlight, inFlight);
-        if (!release) await new Promise<void>((resolve) => waiting.push(resolve));
-        inFlight -= 1;
-        return store.get(key);
-      },
-      list: (listed) => store.list(listed),
-      delete: (key) => store.delete(key),
-      copy: (from, to) => store.copy(from, to)
-    };
-    const job = materializeOutput({ store: gated, storagePrefix: prefix });
-    try {
-      const start = Date.now();
-      while (waiting.length !== SNAPSHOT_DOWNLOAD_CONCURRENCY) {
-        if (Date.now() - start > 3000) {
-          throw new Error(
-            `expected ${SNAPSHOT_DOWNLOAD_CONCURRENCY} downloads in flight, saw ${waiting.length}`
-          );
-        }
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-      expect(maxInFlight).toBe(SNAPSHOT_DOWNLOAD_CONCURRENCY);
-    } finally {
-      release = true;
-      for (const resolve of waiting.splice(0)) resolve();
-    }
-    await job;
-    expect(maxInFlight).toBe(SNAPSHOT_DOWNLOAD_CONCURRENCY);
-    for (let index = 0; index < count; index += 1) {
-      expect(await body(store, `${outputPrefix(prefix)}page-${index}.html`)).toBe(
-        `<p>${index}</p>`
-      );
-    }
   });
 });
