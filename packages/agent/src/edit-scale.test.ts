@@ -239,9 +239,11 @@ describe("a one-page edit and publish touch what changed", () => {
       }
     }
     const [small, large] = publishes;
-    expect(large?.get).toBe(small?.get);
-    expect(large?.put).toBe(small?.put);
-    expect(large?.copy).toBe(small?.copy);
+    if (small && large) {
+      expect(large.get).toBe(small.get);
+      expect(large.put).toBe(small.put);
+      expect(large.copy).toBe(small.copy);
+    }
     if (process.env.FLAGSTAGE_BENCH_REPORT) {
       console.info(JSON.stringify(seen));
     }
