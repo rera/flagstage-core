@@ -12,10 +12,10 @@ import {
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
 import { SiteBuildError } from "./errors";
-import { renderListings } from "./listings";
+import { articleFrom, fsListingsSource, renderListingsFrom, type ListingArticle } from "./listings";
 import { diffManifests, manifestFrom, sha256 } from "./manifest";
-import { createStitcher } from "./stitch";
-import type { BuildDiff, BuildResult, BuildSiteOptions } from "./types";
+import { createStitcher, listIncludes } from "./stitch";
+import type { BuildDiff, BuildIndex, BuildResult, BuildSiteOptions } from "./types";
 
 /** Directory names omitted from public output, at any depth. */
 export const PRIVATE_DIRECTORIES = ["_inc", "_templates", ".flagstage"] as const;
@@ -71,24 +71,31 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
     const stitcher = createStitcher(source);
     const hashes = new Map<string, string>();
     const stitchedKeys = new Set<string>();
+    const includes: Record<string, string[]> = {};
     const wantsListings = existsSync(join(source, ".flagstage", "listings.json"));
-    const pages = wantsListings ? new Map<string, string>() : null;
+    const articles: Record<string, ListingArticle> = {};
     for (const rel of listFiles(source)) {
       const body = readSource(source, rel);
       let outputBody = body;
+      let text: string | null = null;
       if (body.includes(INCLUDE_MARK)) {
-        const text = stitcher.stitch(body.toString("utf8"), rel);
+        const raw = body.toString("utf8");
+        text = stitcher.stitch(raw, rel);
+        includes[rel] = listIncludes(raw, rel);
         outputBody = Buffer.from(text, "utf8");
         stitchedKeys.add(rel);
-        if (pages && isHtml(rel)) pages.set(rel, text);
-      } else if (pages && isHtml(rel)) {
-        pages.set(rel, body.toString("utf8"));
+      }
+      if (wantsListings && isHtml(rel)) {
+        const article = articleFrom(rel, text ?? body.toString("utf8"));
+        if (article) articles[rel] = article;
       }
       writeOutput(temp, rel, outputBody, made);
       hashes.set(rel, sha256(outputBody));
     }
-    if (pages) {
-      for (const file of renderListings(source, pages)) {
+    const listingKeys: string[] = [];
+    if (wantsListings) {
+      for (const file of renderListingsFrom(fsListingsSource(source), Object.values(articles))) {
+        listingKeys.push(file.rel);
         let text = file.html;
         if (text.includes("<!--#include")) {
           text = stitcher.stitch(text, file.rel);
@@ -102,16 +109,53 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
       }
     }
     const manifest = manifestFrom(hashes);
+    const index: BuildIndex = {
+      version: 1,
+      includes,
+      nested: nestedIncludes(source),
+      ...(wantsListings ? { articles } : {}),
+      listings: listingKeys.sort()
+    };
     const diff: BuildDiff = options.previous
       ? diffManifests(options.previous, manifest)
       : { changed: Object.keys(manifest.files).sort(), removed: [], unchanged: [] };
     rmSync(output, { recursive: true, force: true });
     renameSync(temp, output);
-    return { manifest, diff, files: hashes.size, stitched: stitchedKeys.size };
+    return { manifest, diff, files: hashes.size, stitched: stitchedKeys.size, index };
   } catch (error) {
     rmSync(temp, { recursive: true, force: true });
     throw error;
   }
+}
+
+/** The fragments each file under `_inc/` names directly, keyed by its `/_inc/...` path. */
+function nestedIncludes(source: string): Record<string, string[]> {
+  const nested: Record<string, string[]> = {};
+  const root = join(source, "_inc");
+  if (!existsSync(root)) return nested;
+  const stack = [root];
+  while (stack.length > 0) {
+    const dir = stack.pop();
+    if (dir === undefined) break;
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        stack.push(abs);
+        continue;
+      }
+      if (!entry.isFile()) continue;
+      const rel = toPosix(relative(source, abs));
+      const body = readSource(source, rel);
+      if (!body.includes(INCLUDE_MARK)) continue;
+      try {
+        nested[`/${rel}`] = listIncludes(body.toString("utf8"), rel);
+      } catch (error) {
+        // A fragment nothing includes does not fail a build, so it does not fail here either.
+        if (!(error instanceof SiteBuildError)) throw error;
+      }
+    }
+  }
+  return nested;
 }
 
 function existingSource(sourceDir: string): string {

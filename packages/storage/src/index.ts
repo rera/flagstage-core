@@ -6,6 +6,7 @@ export type { OperationCounts } from "./memory-store";
 export {
   blobKey,
   blobPrefix,
+  buildIndexKey,
   importPrefix,
   livePendingKey,
   livePrefix,
@@ -30,13 +31,16 @@ export type { ResolveResult } from "./resolve";
 export { S3BlobStore } from "./s3-store";
 export {
   SOURCE_CONCURRENCY,
+  commitSourceDelta,
   commitSourceTree,
   ensureSourceLayout,
   forEachSourceFile,
   hashBytes,
   isSafeSourcePath,
+  loadSourceManifest,
   openSource,
   parseSourceManifest,
+  sourceFromManifest,
   readSourceFiles,
   readSourceManifest
 } from "./source";

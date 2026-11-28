@@ -24,6 +24,8 @@ export type SourceManifest = {
   /** Blob prefix the hashes resolve under. Readers never need the site id. */
   blobs: string;
   files: Record<string, SourceEntry>;
+  /** Facts about the tree as a whole that a snapshot carries to the next one. */
+  meta?: Record<string, string>;
 };
 
 export type SourceCommit = {
@@ -73,7 +75,7 @@ export function parseSourceManifest(body: Uint8Array): SourceManifest | null {
     return null;
   }
   if (!raw || typeof raw !== "object") return null;
-  const record = raw as { version?: unknown; blobs?: unknown; files?: unknown };
+  const record = raw as { version?: unknown; blobs?: unknown; files?: unknown; meta?: unknown };
   if (record.version !== 1 || typeof record.blobs !== "string" || !record.blobs.endsWith("/")) {
     return null;
   }
@@ -88,7 +90,22 @@ export function parseSourceManifest(body: Uint8Array): SourceManifest | null {
     }
     files[path] = { hash: entry.hash, size: entry.size };
   }
-  return { version: 1, blobs: record.blobs, files };
+  const meta = parseMeta(record.meta);
+  if (meta === null) return null;
+  return meta
+    ? { version: 1, blobs: record.blobs, files, meta }
+    : { version: 1, blobs: record.blobs, files };
+}
+
+function parseMeta(value: unknown): Record<string, string> | undefined | null {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const meta: Record<string, string> = {};
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item !== "string") return null;
+    meta[key] = item;
+  }
+  return meta;
 }
 
 /**
@@ -107,7 +124,44 @@ export async function commitSourceTree(
     storagePrefix: string;
     parent: SourceManifest | null;
     files: ReadonlyMap<string, Uint8Array>;
+    meta?: Record<string, string>;
   }
+): Promise<SourceCommit> {
+  return commit(store, input, input.files, null);
+}
+
+/**
+ * Store a snapshot as its parent plus a set of changes. Only the upserted
+ * files are read and hashed, so the cost follows the edit and not the site.
+ * `meta` replaces the parent's when given and is carried over when not.
+ */
+export async function commitSourceDelta(
+  store: BlobStore,
+  input: {
+    siteId: string;
+    storagePrefix: string;
+    parent: SourceManifest;
+    upserts: ReadonlyMap<string, Uint8Array>;
+    removals?: Iterable<string>;
+    meta?: Record<string, string>;
+  }
+): Promise<SourceCommit> {
+  return commit(store, { ...input, meta: input.meta ?? input.parent.meta }, input.upserts, {
+    parent: input.parent,
+    removals: new Set(input.removals ?? [])
+  });
+}
+
+async function commit(
+  store: BlobStore,
+  input: {
+    siteId: string;
+    storagePrefix: string;
+    parent: SourceManifest | null;
+    meta?: Record<string, string>;
+  },
+  upserts: ReadonlyMap<string, Uint8Array>,
+  delta: { parent: SourceManifest; removals: ReadonlySet<string> } | null
 ): Promise<SourceCommit> {
   const blobs = blobPrefix(input.siteId);
   const stored = new Set<string>();
@@ -115,8 +169,13 @@ export async function commitSourceTree(
     for (const entry of Object.values(input.parent.files)) stored.add(entry.hash);
   }
   const files: Record<string, SourceEntry> = {};
+  if (delta) {
+    for (const [path, entry] of Object.entries(delta.parent.files)) {
+      if (!delta.removals.has(path)) files[path] = entry;
+    }
+  }
   const pending = new Map<string, Uint8Array>();
-  for (const [path, body] of input.files) {
+  for (const [path, body] of upserts) {
     if (!isSafeSourcePath(path)) throw new Error(`Unsafe snapshot path: ${path}`);
     const hash = hashBytes(body);
     files[path] = { hash, size: body.byteLength };
@@ -132,7 +191,12 @@ export async function commitSourceTree(
     const entry = files[path];
     if (entry) sorted[path] = entry;
   }
-  const manifest: SourceManifest = { version: 1, blobs, files: sorted };
+  const manifest: SourceManifest = {
+    version: 1,
+    blobs,
+    files: sorted,
+    ...(input.meta ? { meta: input.meta } : {})
+  };
   await store.put(
     sourceManifestKey(input.storagePrefix),
     encoder.encode(JSON.stringify(manifest)),
@@ -147,6 +211,45 @@ export async function commitSourceTree(
     uploaded: pending.size,
     uploadedBytes
   };
+}
+
+/**
+ * The manifest of a snapshot, writing one first for a snapshot stored as a
+ * `src/` tree. The tree is read once, its files become blobs, and the
+ * manifest is stored beside it, so the next call is a single read. The
+ * original `src/` objects are left where they are.
+ */
+export async function loadSourceManifest(
+  store: BlobStore,
+  input: { siteId: string; storagePrefix: string }
+): Promise<SourceManifest> {
+  const existing = await readSourceManifest(store, input.storagePrefix);
+  if (existing) return existing;
+  const source = await openSource(store, input.storagePrefix);
+  const blobs = blobPrefix(input.siteId);
+  const entries: Record<string, SourceEntry> = {};
+  const seen = new Set<string>();
+  await mapLimit([...source.refs.keys()], SOURCE_CONCURRENCY, async (path) => {
+    const object = await source.get(path);
+    if (!object) return;
+    const hash = hashBytes(object.body);
+    entries[path] = { hash, size: object.body.byteLength };
+    if (seen.has(hash)) return;
+    seen.add(hash);
+    await store.put(blobKey(blobs, hash), object.body, "application/octet-stream");
+  });
+  const files: Record<string, SourceEntry> = {};
+  for (const path of Object.keys(entries).sort()) {
+    const entry = entries[path];
+    if (entry) files[path] = entry;
+  }
+  const manifest: SourceManifest = { version: 1, blobs, files };
+  await store.put(
+    sourceManifestKey(input.storagePrefix),
+    encoder.encode(JSON.stringify(manifest)),
+    "application/json"
+  );
+  return manifest;
 }
 
 export type SourceFileRef = {
@@ -172,35 +275,42 @@ export type OpenSource = {
  */
 export async function openSource(store: BlobStore, storagePrefix: string): Promise<OpenSource> {
   const manifest = await readSourceManifest(store, storagePrefix);
+  if (manifest) return sourceFromManifest(store, manifest);
   const refs = new Map<string, SourceFileRef>();
-  if (manifest) {
-    for (const [path, entry] of Object.entries(manifest.files)) {
-      refs.set(path, {
-        path,
-        size: entry.size,
-        key: blobKey(manifest.blobs, entry.hash),
-        hash: entry.hash,
-        contentType: contentTypeForKey(path)
-      });
-    }
-  } else {
-    await ensureSourceLayout(store, storagePrefix);
-    const prefix = sourcePrefix(storagePrefix);
-    for (const item of await store.list(prefix)) {
-      const path = item.key.slice(prefix.length);
-      if (!path || path.endsWith("/") || !isSafeSourcePath(path)) continue;
-      refs.set(path, {
-        path,
-        size: item.size,
-        key: item.key,
-        contentType: contentTypeForKey(path)
-      });
-    }
-    // Every snapshot is written with source. None at all means its manifest or
-    // its whole prefix is gone, and reading that as an empty site would let the
-    // next edit store and publish a site with no files.
-    if (refs.size === 0) throw new Error(`Snapshot has no source: ${storagePrefix}`);
+  await ensureSourceLayout(store, storagePrefix);
+  const prefix = sourcePrefix(storagePrefix);
+  for (const item of await store.list(prefix)) {
+    const path = item.key.slice(prefix.length);
+    if (!path || path.endsWith("/") || !isSafeSourcePath(path)) continue;
+    refs.set(path, { path, size: item.size, key: item.key, contentType: contentTypeForKey(path) });
   }
+  // Every snapshot is written with source. None at all means its manifest or
+  // its whole prefix is gone, and reading that as an empty site would let the
+  // next edit store and publish a site with no files.
+  if (refs.size === 0) throw new Error(`Snapshot has no source: ${storagePrefix}`);
+  return openRefs(store, null, refs);
+}
+
+/** A manifest already in hand, opened without reading it again. */
+export function sourceFromManifest(store: BlobStore, manifest: SourceManifest): OpenSource {
+  const refs = new Map<string, SourceFileRef>();
+  for (const [path, entry] of Object.entries(manifest.files)) {
+    refs.set(path, {
+      path,
+      size: entry.size,
+      key: blobKey(manifest.blobs, entry.hash),
+      hash: entry.hash,
+      contentType: contentTypeForKey(path)
+    });
+  }
+  return openRefs(store, manifest, refs);
+}
+
+function openRefs(
+  store: BlobStore,
+  manifest: SourceManifest | null,
+  refs: Map<string, SourceFileRef>
+): OpenSource {
   return {
     manifest,
     refs,
@@ -235,11 +345,15 @@ export async function forEachSourceFile(
 
 export async function readSourceFiles(
   store: BlobStore,
-  storagePrefix: string
+  storagePrefix: string,
+  keep?: (path: string) => boolean
 ): Promise<Map<string, Uint8Array>> {
+  const source = await openSource(store, storagePrefix);
   const files = new Map<string, Uint8Array>();
-  await forEachSourceFile(store, storagePrefix, (path, body) => {
-    files.set(path, body);
+  const wanted = [...source.refs.keys()].filter((path) => !keep || keep(path));
+  await mapLimit(wanted, SOURCE_CONCURRENCY, async (path) => {
+    const object = await source.get(path);
+    if (object) files.set(path, object.body);
   });
   return new Map([...files].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 }

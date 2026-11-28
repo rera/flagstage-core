@@ -419,6 +419,9 @@ importers:
       '@flagstage/ai':
         specifier: workspace:*
         version: link:../ai
+      '@flagstage/analytics':
+        specifier: workspace:*
+        version: link:../analytics
       '@flagstage/config':
         specifier: workspace:*
         version: link:../config

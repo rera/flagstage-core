@@ -14,7 +14,9 @@ export {
   serializeCovered
 } from "./content";
 export type { Baseline, BaselinePage, PageInventory } from "./content";
+export { buildIncremental, isPublicPath } from "./incremental";
+export type { IncrementalOptions, IncrementalResult } from "./incremental";
 export { SiteBuildError } from "./errors";
 export type { SiteBuildErrorCode } from "./errors";
 export { diffManifests } from "./manifest";
-export type { BuildDiff, BuildManifest, BuildResult, BuildSiteOptions } from "./types";
+export type { BuildDiff, BuildIndex, BuildManifest, BuildResult, BuildSiteOptions } from "./types";

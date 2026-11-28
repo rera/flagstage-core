@@ -6,6 +6,7 @@ import {
   blobPrefix,
   commitSourceTree,
   contentTypeForKey,
+  buildIndexKey,
   manifestKey,
   outputPrefix,
   readOutputFile,
@@ -55,7 +56,7 @@ describe("publish output", () => {
     expect(result.diff.changed).toEqual(["assets/a.css", "index.html"]);
     expect(result.diff.unchanged).toEqual([]);
     expect(result.diff.removed).toEqual([]);
-    expect(store.puts).toEqual([manifestKey(prefix)]);
+    expect(store.puts).toEqual([buildIndexKey(prefix), manifestKey(prefix)]);
     expect(store.counts.copy).toBe(0);
     expect(store.counts.delete).toBe(0);
     const manifest = await readOutputManifest(store, prefix);
@@ -107,8 +108,9 @@ describe("publish output", () => {
     expect(result.diff.changed).toEqual(["index.html"]);
     expect(result.diff.unchanged).toEqual(["assets/a.css"]);
     expect(result.diff.removed).toEqual(["about/index.html"]);
-    expect(store.puts).toHaveLength(2);
+    expect(store.puts).toHaveLength(3);
     expect(store.puts).toContain(manifestKey(next));
+    expect(store.puts).toContain(buildIndexKey(next));
     expect(store.counts.copy).toBe(0);
     expect(store.counts.delete).toBe(0);
     expect(await built(store, next, "index.html")).toContain("<p>v2</p>");
@@ -126,7 +128,7 @@ describe("publish output", () => {
     await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
     store.reset();
     await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
-    expect(store.puts).toEqual([manifestKey(prefix)]);
+    expect(store.puts).toEqual([buildIndexKey(prefix), manifestKey(prefix)]);
   });
 
   it("uploads every built file the first time on top of a snapshot built before shared outputs", async () => {
@@ -203,6 +205,174 @@ describe("publish output", () => {
       expect(object?.contentType).toBe(contentTypeForKey(key));
     }
     expect(await readOutputFile(store, prefix, manifest, "nope.html")).toBeNull();
+  });
+});
+
+describe("incremental build", () => {
+  const include = '<!--#include virtual="/_inc/header.html" -->';
+
+  function pages(count: number, extra: Record<string, string> = {}): Record<string, string> {
+    const files: Record<string, string> = {
+      "_inc/header.html": "<header>H</header>",
+      "index.html": `${include}<p>Home</p>`
+    };
+    for (let index = 0; index < count; index += 1) {
+      files[`p/${index}/index.html`] = `${include}<p>Page ${index}</p>`;
+      files[`assets/a-${index}.png`] = `png ${index}`;
+    }
+    return { ...files, ...extra };
+  }
+
+  it("reads and writes what the edit reaches, however big the site is", async () => {
+    const reads: number[] = [];
+    for (const count of [10, 80]) {
+      const store = new CountingBlobStore(new MemoryBlobStore());
+      const before = await snapshotOf(store, "a", pages(count));
+      await materializeOutput({ store, siteId: SITE, storagePrefix: before });
+      const after = await snapshotOf(
+        store,
+        "b",
+        pages(count, { "p/3/index.html": `${include}<p>Reworded</p>` })
+      );
+      store.reset();
+      const result = await materializeOutput({
+        store,
+        siteId: SITE,
+        storagePrefix: after,
+        previousStoragePrefix: before
+      });
+      expect(result.incremental).toBe(true);
+      expect(result.diff.changed).toEqual(["p/3/index.html"]);
+      expect(store.counts.list).toBe(0);
+      expect(store.counts.copy).toBe(0);
+      expect(store.puts.filter((key) => key.startsWith(blobPrefix(SITE)))).toHaveLength(1);
+      expect(await built(store, after, "p/3/index.html")).toBe("<header>H</header><p>Reworded</p>");
+      reads.push(store.counts.get);
+    }
+    expect(reads[1]).toBe(reads[0]);
+    expect(reads[0]).toBeLessThan(12);
+  });
+
+  it("builds the same files a whole build does", async () => {
+    const store = new MemoryBlobStore();
+    const before = await snapshotOf(store, "a", pages(6));
+    await materializeOutput({ store, siteId: SITE, storagePrefix: before });
+    const files = pages(6, {
+      "_inc/header.html": "<header>Changed</header>",
+      "p/2/index.html": `${include}<p>Edited</p>`
+    });
+    delete files["p/4/index.html"];
+    const after = await snapshotOf(store, "b", files);
+    const incremental = await materializeOutput({
+      store,
+      siteId: SITE,
+      storagePrefix: after,
+      previousStoragePrefix: before
+    });
+    expect(incremental.incremental).toBe(true);
+    const whole = await snapshotOf(store, "c", files);
+    const wholeBuild = await materializeOutput({ store, siteId: SITE, storagePrefix: whole });
+    expect(wholeBuild.incremental).toBe(false);
+    expect(incremental.manifest.files).toEqual(wholeBuild.manifest.files);
+  });
+
+  it("builds the whole site when the previous build left no index", async () => {
+    const store = new MemoryBlobStore();
+    const before = await snapshotOf(store, "a", pages(4));
+    await materializeOutput({ store, siteId: SITE, storagePrefix: before });
+    await store.delete(buildIndexKey(before));
+    const after = await snapshotOf(
+      store,
+      "b",
+      pages(4, { "p/1/index.html": `${include}<p>New</p>` })
+    );
+    const result = await materializeOutput({
+      store,
+      siteId: SITE,
+      storagePrefix: after,
+      previousStoragePrefix: before
+    });
+    expect(result.incremental).toBe(false);
+    expect(result.diff.changed).toEqual(["p/1/index.html"]);
+    const next = await snapshotOf(
+      store,
+      "c",
+      pages(4, { "p/2/index.html": `${include}<p>Newer</p>` })
+    );
+    const again = await materializeOutput({
+      store,
+      siteId: SITE,
+      storagePrefix: next,
+      previousStoragePrefix: after
+    });
+    expect(again.incremental).toBe(true);
+  });
+
+  it("does not trust an index written for a different build", async () => {
+    const store = new MemoryBlobStore();
+    const before = await snapshotOf(store, "a", pages(4));
+    await materializeOutput({ store, siteId: SITE, storagePrefix: before });
+    const other = await snapshotOf(store, "other", pages(4, { "extra/index.html": "<p>x</p>" }));
+    await materializeOutput({ store, siteId: SITE, storagePrefix: other });
+    const stale = await store.get(buildIndexKey(other));
+    await store.put(buildIndexKey(before), stale?.body ?? new Uint8Array());
+    const after = await snapshotOf(
+      store,
+      "b",
+      pages(4, { "p/1/index.html": `${include}<p>New</p>` })
+    );
+    const result = await materializeOutput({
+      store,
+      siteId: SITE,
+      storagePrefix: after,
+      previousStoragePrefix: before
+    });
+    expect(result.incremental).toBe(false);
+  });
+
+  it("does not build incrementally from a source that was rewritten after its build", async () => {
+    const store = new MemoryBlobStore();
+    const before = await snapshotOf(store, "a", pages(4));
+    await materializeOutput({ store, siteId: SITE, storagePrefix: before });
+    await commitSourceTree(store, {
+      siteId: SITE,
+      storagePrefix: before,
+      parent: null,
+      files: new Map(
+        Object.entries(pages(4, { "p/0/index.html": `${include}<p>Rewritten</p>` })).map(
+          ([path, body]) => [path, text.encode(body)]
+        )
+      )
+    });
+    const after = await snapshotOf(
+      store,
+      "b",
+      pages(4, { "p/0/index.html": `${include}<p>Rewritten</p>` })
+    );
+    const result = await materializeOutput({
+      store,
+      siteId: SITE,
+      storagePrefix: after,
+      previousStoragePrefix: before
+    });
+    expect(result.incremental).toBe(false);
+  });
+
+  it("builds a snapshot whose parent was built before shared outputs the whole way", async () => {
+    const store = new MemoryBlobStore();
+    const previous = await snapshotOf(store, "old", pages(3));
+    await store.put(
+      manifestKey(previous),
+      text.encode(JSON.stringify({ files: { "index.html": "0".repeat(64) } }))
+    );
+    const next = await snapshotOf(store, "new", pages(3));
+    const result = await materializeOutput({
+      store,
+      siteId: SITE,
+      storagePrefix: next,
+      previousStoragePrefix: previous
+    });
+    expect(result.incremental).toBe(false);
   });
 });
 

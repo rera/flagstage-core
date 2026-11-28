@@ -62,6 +62,11 @@ export function livePendingKey(siteId: string): string {
   return `live-state/${siteId}.pending.json`;
 }
 
+/** What a build kept for the next one: include and listing facts. Not part of the public tree. */
+export function buildIndexKey(storagePrefix: string): string {
+  return `${prefixDir(storagePrefix)}.flagstage/build-index.json`;
+}
+
 /** Build manifest for one snapshot. Not part of the public tree. */
 export function manifestKey(storagePrefix: string): string {
   return `${prefixDir(storagePrefix)}.flagstage/manifest.json`;

@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest";
 import { CountingBlobStore, MemoryBlobStore } from "./memory-store";
 import { blobKey, blobPrefix, snapshotPrefix, sourceManifestKey, sourcePrefix } from "./paths";
 import {
+  commitSourceDelta,
   commitSourceTree,
   forEachSourceFile,
   hashBytes,
+  loadSourceManifest,
   openSource,
   parseSourceManifest,
   readSourceFiles,
@@ -313,5 +315,96 @@ describe("content-addressed source", () => {
     expect(seen).toBe(40);
     expect(store.peakInflight).toBeLessThanOrEqual(8);
     expect(store.counts.get).toBe(41);
+  });
+
+  it("commits a delta without reading the rest of the tree", async () => {
+    const inner = new MemoryBlobStore();
+    const store = new CountingBlobStore(inner);
+    const base = await commitSourceTree(store, {
+      siteId: SITE,
+      storagePrefix: snapshotPrefix(SITE, "a"),
+      parent: null,
+      files: tree({ "index.html": "one", "a.html": "a", "b.html": "b", "gone.html": "x" }),
+      meta: { analytics: "on" }
+    });
+    store.reset();
+    const next = await commitSourceDelta(store, {
+      siteId: SITE,
+      storagePrefix: snapshotPrefix(SITE, "b"),
+      parent: base.manifest,
+      upserts: tree({ "a.html": "a2", "new.html": "n", "b.html": "b" }),
+      removals: ["gone.html"]
+    });
+    expect(Object.keys(next.manifest.files)).toEqual([
+      "a.html",
+      "b.html",
+      "index.html",
+      "new.html"
+    ]);
+    expect(next.uploaded).toBe(2);
+    expect(store.counts.put).toBe(3);
+    expect(store.counts.get + store.counts.list + store.counts.copy).toBe(0);
+    expect(next.manifest.meta).toEqual({ analytics: "on" });
+    expect(next.fileCount).toBe(4);
+    expect(texts(await readSourceFiles(inner, snapshotPrefix(SITE, "b")))).toEqual({
+      "a.html": "a2",
+      "b.html": "b",
+      "index.html": "one",
+      "new.html": "n"
+    });
+    expect((await readSourceFiles(inner, snapshotPrefix(SITE, "a"))).size).toBe(4);
+    const replaced = await commitSourceDelta(store, {
+      siteId: SITE,
+      storagePrefix: snapshotPrefix(SITE, "c"),
+      parent: next.manifest,
+      upserts: new Map(),
+      meta: { analytics: "off" }
+    });
+    expect(replaced.manifest.meta).toEqual({ analytics: "off" });
+    expect(replaced.uploaded).toBe(0);
+  });
+
+  it("reads only the paths asked for", async () => {
+    const inner = new MemoryBlobStore();
+    const store = new CountingBlobStore(inner);
+    const prefix = snapshotPrefix(SITE, "a");
+    await commitSourceTree(store, {
+      siteId: SITE,
+      storagePrefix: prefix,
+      parent: null,
+      files: tree({ "a.html": "a", "b.html": "b", ".flagstage/skills/site/SKILL.md": "skill" })
+    });
+    store.reset();
+    const files = await readSourceFiles(store, prefix, (path) =>
+      path.startsWith(".flagstage/skills/")
+    );
+    expect([...files.keys()]).toEqual([".flagstage/skills/site/SKILL.md"]);
+    expect(store.counts.get).toBe(2);
+  });
+
+  it("writes a manifest for a snapshot stored as a src/ tree, once", async () => {
+    const inner = new MemoryBlobStore();
+    const store = new CountingBlobStore(inner);
+    const legacy = snapshotPrefix(SITE, "legacy");
+    await inner.put(`${sourcePrefix(legacy)}index.html`, encoder.encode("home"));
+    await inner.put(`${sourcePrefix(legacy)}a.html`, encoder.encode("home"));
+    await inner.put(`${sourcePrefix(legacy)}b.html`, encoder.encode("b"));
+    const first = await loadSourceManifest(store, { siteId: SITE, storagePrefix: legacy });
+    expect(Object.keys(first.files)).toEqual(["a.html", "b.html", "index.html"]);
+    expect(store.counts.put).toBe(3);
+    expect(store.puts.filter((key) => key.startsWith(blobPrefix(SITE)))).toHaveLength(2);
+    store.reset();
+    const again = await loadSourceManifest(store, { siteId: SITE, storagePrefix: legacy });
+    expect(again).toEqual(first);
+    expect(store.counts.get).toBe(1);
+    expect(store.counts.put).toBe(0);
+    expect(decoder.decode((await inner.get(`${sourcePrefix(legacy)}index.html`))?.body)).toBe(
+      "home"
+    );
+    expect(texts(await readSourceFiles(inner, legacy))).toEqual({
+      "a.html": "home",
+      "b.html": "b",
+      "index.html": "home"
+    });
   });
 });

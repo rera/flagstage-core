@@ -31,29 +31,28 @@ import {
   type PublishChecks
 } from "@flagstage/publish";
 import {
-  commitSourceTree,
+  commitSourceDelta,
+  hashBytes,
+  loadSourceManifest,
+  mapLimit,
   readSourceFiles,
-  readSourceManifest,
+  SOURCE_CONCURRENCY,
   snapshotPrefix,
-  type BlobStore
+  type BlobStore,
+  type SourceManifest
 } from "@flagstage/storage";
 
-import { injectAnalytics } from "@flagstage/analytics";
+import { analyticsStamp, isBeaconPage, withAnalytics } from "@flagstage/analytics";
 
 import { maybeAlertBudget } from "./budget";
 import { formatAccountSkills } from "./prompt";
 import { checkTrust } from "./runner";
 import { customerReply } from "./site-tools/guard";
-import { editWithinHandLimit } from "./site-tools/retry";
+import { editWithinHandLimit, type GuardedEdit } from "./site-tools/retry";
 import type { AgentRunner } from "./subprocess";
+import { selectStaged, stageFiles, workspaceSource, type WorkspaceSource } from "./workspace";
 
 const LOCK_MS = 15 * 60 * 1000;
-
-function isPrivateSource(path: string): boolean {
-  return path
-    .split("/")
-    .some((part) => part === "_inc" || part === "_templates" || part === ".flagstage");
-}
 
 function sessionPrefix(siteId: string): string {
   return `sites/${siteId}/session/`;
@@ -104,20 +103,6 @@ async function saveSession(store: BlobStore, siteId: string, files: Map<string, 
 const text = new TextDecoder();
 const encoder = new TextEncoder();
 
-function withAnalytics(
-  files: Map<string, Uint8Array>,
-  enabled: boolean,
-  appOrigin: string,
-  siteId: string
-) {
-  const next = new Map(files);
-  for (const [path, body] of files) {
-    if (!path.endsWith(".html") || isPrivateSource(path)) continue;
-    next.set(path, encoder.encode(injectAnalytics(text.decode(body), appOrigin, siteId, enabled)));
-  }
-  return next;
-}
-
 async function notify(db: Database, threadId: string) {
   try {
     await db.execute(sql`select pg_notify('flagstage_chat', ${threadId})`);
@@ -137,12 +122,21 @@ async function loadAccountSkills(db: Database, accountId: string | undefined): P
   );
 }
 
+/** What an edit changed, against the snapshot it started from. */
+type Changes = {
+  upserts: Map<string, Uint8Array>;
+  removals: string[];
+  /** Replaces the parent's facts about the tree when set. */
+  meta?: Record<string, string>;
+};
+
 async function writeSnapshot(input: {
   db: Database;
   store: BlobStore;
   siteId: string;
   parentSnapshotId: string;
-  files: Map<string, Uint8Array>;
+  parentManifest: SourceManifest;
+  changes: Changes;
   createdBy?: string;
 }): Promise<string> {
   const snapshotId = randomUUID();
@@ -153,11 +147,13 @@ async function writeSnapshot(input: {
     .where(eq(snapshot.id, input.parentSnapshotId))
     .limit(1);
   const parentPrefix = parents[0]?.storagePrefix;
-  const stored = await commitSourceTree(input.store, {
+  const stored = await commitSourceDelta(input.store, {
     siteId: input.siteId,
     storagePrefix: prefix,
-    parent: parentPrefix ? await readSourceManifest(input.store, parentPrefix) : null,
-    files: input.files
+    parent: input.parentManifest,
+    upserts: input.changes.upserts,
+    removals: input.changes.removals,
+    meta: input.changes.meta
   });
   await materializeOutput({
     store: input.store,
@@ -176,6 +172,73 @@ async function writeSnapshot(input: {
     createdBy: input.createdBy
   });
   return snapshotId;
+}
+
+/**
+ * What an edit changed. A runner that reports `partial` already returns only
+ * the files that differ. Another returns the whole workspace it was given, and
+ * the difference is found by comparing each file with the snapshot's hash.
+ */
+function changesOf(
+  outcome: Pick<GuardedEdit, "files" | "removed" | "partial">,
+  staged: ReadonlyMap<string, Uint8Array>,
+  source: WorkspaceSource
+): Changes {
+  if (outcome.partial) {
+    return { upserts: new Map(outcome.files), removals: outcome.removed ?? [] };
+  }
+  const upserts = new Map<string, Uint8Array>();
+  for (const [path, body] of outcome.files) {
+    if (source.entries.get(path)?.hash !== hashBytes(body)) upserts.set(path, body);
+  }
+  const removals = [...staged.keys()].filter((path) => !outcome.files.has(path));
+  return { upserts, removals };
+}
+
+/**
+ * Put the analytics beacon on the pages an edit wrote, the way the site's
+ * setting calls for. A snapshot records the setting it was written under. When
+ * that matches, no other page needs touching. When it does not, because the
+ * snapshot is older than the record or the setting changed, every page is
+ * brought up to date once.
+ */
+async function withBeacon(input: {
+  changes: Changes;
+  parent: SourceManifest;
+  source: WorkspaceSource;
+  enabled: boolean;
+  appOrigin: string;
+  siteId: string;
+}): Promise<Changes> {
+  const stamp = analyticsStamp(input.enabled, input.appOrigin);
+  const upserts = withAnalytics(
+    input.changes.upserts,
+    input.enabled,
+    input.appOrigin,
+    input.siteId
+  );
+  if (input.parent.meta?.analytics !== stamp) {
+    const removed = new Set(input.changes.removals);
+    const others = [...input.source.entries.keys()].filter(
+      (path) => isBeaconPage(path) && !upserts.has(path) && !removed.has(path)
+    );
+    await mapLimit(others, SOURCE_CONCURRENCY, async (path) => {
+      const body = await input.source.read(path);
+      if (!body) return;
+      const updated = withAnalytics(
+        new Map([[path, body]]),
+        input.enabled,
+        input.appOrigin,
+        input.siteId
+      ).get(path);
+      if (updated && Buffer.compare(updated, body) !== 0) upserts.set(path, updated);
+    });
+  }
+  return {
+    upserts,
+    removals: input.changes.removals,
+    meta: { ...input.parent.meta, analytics: stamp }
+  };
 }
 
 /**
@@ -200,19 +263,24 @@ export async function commitSiteFiles(input: {
   const snaps = await input.db.select().from(snapshot).where(eq(snapshot.id, baseId)).limit(1);
   const prefix = snaps[0]?.storagePrefix;
   if (!prefix) throw new Error("Draft snapshot is missing.");
-  const files = await readSourceFiles(input.store, prefix);
+  const parentManifest = await loadSourceManifest(input.store, {
+    siteId: input.siteId,
+    storagePrefix: prefix
+  });
+  const upserts = new Map<string, Uint8Array>();
   for (const [path, body] of input.updates) {
     if (path.split("/").some((part) => part === ".." || part === "")) {
       throw new Error("Unsafe skill path.");
     }
-    files.set(path, body);
+    upserts.set(path, body);
   }
   const snapshotId = await writeSnapshot({
     db: input.db,
     store: input.store,
     siteId: input.siteId,
     parentSnapshotId: baseId,
-    files,
+    parentManifest,
+    changes: { upserts, removals: [] },
     createdBy: input.userId
   });
   await input.db.update(site).set({ draftSnapshotId: snapshotId }).where(eq(site.id, input.siteId));
@@ -222,7 +290,9 @@ export async function commitSiteFiles(input: {
 export async function readSiteFiles(
   db: Database,
   store: BlobStore,
-  siteId: string
+  siteId: string,
+  /** Read only these paths. A caller that wants a few files should not read the site. */
+  keep?: (path: string) => boolean
 ): Promise<Map<string, Uint8Array> | null> {
   const sites = await db.select().from(site).where(eq(site.id, siteId)).limit(1);
   const currentSite = sites[0];
@@ -231,7 +301,7 @@ export async function readSiteFiles(
   const snaps = await db.select().from(snapshot).where(eq(snapshot.id, baseId)).limit(1);
   const prefix = snaps[0]?.storagePrefix;
   if (!prefix) return null;
-  return readSourceFiles(store, prefix);
+  return readSourceFiles(store, prefix, keep);
 }
 
 export async function postMessage(input: {
@@ -247,6 +317,8 @@ export async function postMessage(input: {
   userRecorded?: boolean;
   deadlineMs?: number;
   continuation?: boolean;
+  /** How much of a site the editor starts with. See `selectStaged`. */
+  workspace?: { fullBelowPages?: number };
 }): Promise<{ threadId: string; reply: string; previewUrl?: string; continue?: boolean }> {
   const trust = checkTrust(input.body);
   const db = input.db;
@@ -359,9 +431,13 @@ export async function postMessage(input: {
     .where(eq(site.id, input.siteId));
   try {
     const session = await loadSession(input.store, input.siteId);
-    const baseFiles = await readSourceFiles(input.store, prefix);
-    let files = baseFiles;
+    const parent = await loadSourceManifest(input.store, {
+      siteId: input.siteId,
+      storagePrefix: prefix
+    });
+    const source = workspaceSource(input.store, parent);
     let request = input.body;
+    let files: Map<string, Uint8Array>;
     if (session === "corrupt") {
       const recent = await db.select().from(message).where(eq(message.threadId, threadId));
       const summary = recent
@@ -369,8 +445,11 @@ export async function postMessage(input: {
         .map((item) => `${item.author}: ${item.body}`)
         .join("\n");
       request = `The saved editor session was missing or unreadable. Continue from this transcript.\n${summary}\n\n${input.body}`;
+      files = await stageFiles(source, selectStaged(source.entries, input.body, input.workspace));
     } else if (session !== "missing") {
       files = session;
+    } else {
+      files = await stageFiles(source, selectStaged(source.entries, input.body, input.workspace));
     }
     if (input.deadlineMs && input.deadlineMs - Date.now() < 60_000) {
       await saveSession(input.store, input.siteId, files);
@@ -390,7 +469,8 @@ export async function postMessage(input: {
         files,
         request,
         limit: editSettings.handEditPageLimit,
-        accountSkills
+        accountSkills,
+        source
       });
     } catch (error) {
       const messageText = error instanceof Error ? error.message : "";
@@ -448,18 +528,22 @@ export async function postMessage(input: {
         .values({ id: randomUUID(), threadId, author: "system", body: reply });
       return finish("open", reply);
     }
+    const changes = await withBeacon({
+      changes: changesOf(outcome, files, source),
+      parent,
+      source,
+      enabled: sites[0]?.analyticsEnabled !== false,
+      appOrigin: input.appOrigin,
+      siteId: input.siteId
+    });
     const resultId = await writeSnapshot({
       db,
       store: input.store,
       siteId: input.siteId,
       parentSnapshotId: baseId,
+      parentManifest: parent,
       createdBy: input.userId,
-      files: withAnalytics(
-        outcome.files,
-        sites[0]?.analyticsEnabled !== false,
-        input.appOrigin,
-        input.siteId
-      )
+      changes
     });
     await db.update(site).set({ draftSnapshotId: resultId }).where(eq(site.id, input.siteId));
     await input.store.put(
@@ -570,15 +654,21 @@ export async function approveChange(input: {
     const prefix = snaps[0]?.storagePrefix;
     if (!prefix) return { ok: false, reason: "Live snapshot is missing." };
     if (!input.runner) return { ok: false, reason: "No editor is configured." };
-    const sourceFiles = await readSourceFiles(input.store, prefix);
+    const parent = await loadSourceManifest(input.store, {
+      siteId: request.siteId,
+      storagePrefix: prefix
+    });
+    const source = workspaceSource(input.store, parent);
+    const staged = await stageFiles(source, selectStaged(source.entries, request.summary));
     const editSettings = await getEditSettings(input.db);
     const accountSkills = await loadAccountSkills(input.db, sites[0]?.accountId);
     const outcome = await editWithinHandLimit({
       runner: input.runner,
-      files: sourceFiles,
+      files: staged,
       request: request.summary,
       limit: editSettings.handEditPageLimit,
-      accountSkills
+      accountSkills,
+      source
     });
     if (!outcome.accepted || !outcome.changed) {
       if (outcome.toolLog.length > 0) {
@@ -596,19 +686,23 @@ export async function approveChange(input: {
       };
     }
     rebuiltLog = outcome.toolLog;
+    const rebuilt = changesOf(outcome, staged, source);
     nextId = await writeSnapshot({
       db: input.db,
       store: input.store,
       siteId: request.siteId,
       parentSnapshotId: live,
-      files: input.appOrigin
-        ? withAnalytics(
-            outcome.files,
-            sites[0]?.analyticsEnabled !== false,
-            input.appOrigin,
-            request.siteId
-          )
-        : outcome.files
+      parentManifest: parent,
+      changes: input.appOrigin
+        ? await withBeacon({
+            changes: rebuilt,
+            parent,
+            source,
+            enabled: sites[0]?.analyticsEnabled !== false,
+            appOrigin: input.appOrigin,
+            siteId: request.siteId
+          })
+        : rebuilt
     });
   }
   const nextRows = await input.db.select().from(snapshot).where(eq(snapshot.id, nextId)).limit(1);

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
 
+import { analyticsStamp, withAnalytics } from "@flagstage/analytics";
 import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
 import {
@@ -33,21 +34,34 @@ export async function storeImport(input: {
   siteId: string;
   importRunId: string;
   result: ImportResult;
+  /**
+   * Where the analytics beacon reports. The pages are stored with it already in
+   * place, the way an edit stores them, so the first edit rewrites only the
+   * pages it changes. Leave it out and pages are stored as crawled.
+   */
+  appOrigin?: string;
 }): Promise<{ snapshotId: string }> {
   const snapshotId = randomUUID();
   const prefix = snapshotPrefix(input.siteId, snapshotId);
-  const files = new Map<string, Uint8Array>();
+  const sites = await input.db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
+  let files = new Map<string, Uint8Array>();
   for (const file of [...input.result.pages, ...input.result.assets]) {
     files.set(file.path, file.body);
+  }
+  let meta: Record<string, string> | undefined;
+  if (input.appOrigin) {
+    const enabled = sites[0]?.analyticsEnabled !== false;
+    files = withAnalytics(files, enabled, input.appOrigin, input.siteId);
+    meta = { analytics: analyticsStamp(enabled, input.appOrigin) };
   }
   const stored = await commitSourceTree(input.store, {
     siteId: input.siteId,
     storagePrefix: prefix,
     parent: null,
-    files
+    files,
+    meta
   });
   await materializeOutput({ store: input.store, siteId: input.siteId, storagePrefix: prefix });
-  const sites = await input.db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
   const legacy = await legacyPostsInOutput(input.store, prefix, sites[0]?.sourceUrl ?? null);
   const report =
     legacy.length === 0

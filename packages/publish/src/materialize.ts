@@ -2,19 +2,24 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
+import { createHash } from "node:crypto";
+
 import {
   BASELINE_PATH,
   COVERED_PATH,
+  buildIncremental,
   buildSite,
   diffManifests,
   reviewPublish,
   type BuildDiff,
+  type BuildIndex,
   type BuildManifest,
   type PublishChecks
 } from "@flagstage/sitebuild";
 import {
   blobKey,
   blobPrefix,
+  buildIndexKey,
   ensureSourceLayout,
   forEachSourceFile,
   manifestKey,
@@ -23,8 +28,10 @@ import {
   outputObjectKey,
   readOutputManifest,
   readSourceManifest,
+  sourceFromManifest,
   type BlobStore,
-  type OutputManifest
+  type OutputManifest,
+  type SourceManifest
 } from "@flagstage/storage";
 
 export { ensureSourceLayout };
@@ -43,7 +50,7 @@ export async function readManifest(
 }
 
 /**
- * Build `src/` into public files and store what is new.
+ * Build the snapshot's source into public files and store what is new.
  *
  * Output bytes live in the site's blob pool, keyed by hash. A page that needs
  * no stitching has the same bytes as its source, so it is already stored. A
@@ -51,6 +58,12 @@ export async function readManifest(
  * (the source, the previous output, or this snapshot's earlier build) lists
  * its hash. Nothing is copied or deleted: the output manifest names the files
  * and the previous snapshot is untouched, so a rollback needs no storage work.
+ *
+ * When the previous snapshot left a build index and both sources have
+ * manifests, only what the source changes reach is read and rebuilt: the
+ * changed pages, the pages that name a changed fragment, and the listings.
+ * Otherwise the whole source is read, and the index it leaves lets the next
+ * build be incremental.
  *
  * Running this again is safe.
  */
@@ -60,21 +73,41 @@ export async function materializeOutput(input: {
   storagePrefix: string;
   /** Snapshot whose output manifest the new build is diffed against. */
   previousStoragePrefix?: string | null;
-}): Promise<{ manifest: BuildManifest; diff: BuildDiff }> {
+}): Promise<{ manifest: BuildManifest; diff: BuildDiff; incremental: boolean }> {
   const storagePrefix = normalize(input.storagePrefix);
   const pool = blobPrefix(input.siteId);
-  const previous = input.previousStoragePrefix
-    ? await readOutputManifest(input.store, input.previousStoragePrefix)
+  const previousPrefix = input.previousStoragePrefix
+    ? normalize(input.previousStoragePrefix)
     : null;
+  const previous = previousPrefix ? await readOutputManifest(input.store, previousPrefix) : null;
+  const sourceManifest = await readSourceManifest(input.store, storagePrefix);
 
   const stored = new Set<string>();
-  const sourceManifest = await readSourceManifest(input.store, storagePrefix);
   if (sourceManifest?.blobs === pool) {
     for (const entry of Object.values(sourceManifest.files)) stored.add(entry.hash);
   }
   for (const known of [previous, await readOutputManifest(input.store, storagePrefix)]) {
     if (known?.blobs !== pool) continue;
     for (const hash of Object.values(known.files)) stored.add(hash);
+  }
+
+  const next = await incrementalBuild({
+    store: input.store,
+    pool,
+    previous,
+    previousPrefix,
+    source: sourceManifest
+  });
+  if (next) {
+    await mapLimit(
+      [...next.outputs].filter(([, body]) => !stored.has(sha256(body))),
+      SNAPSHOT_DOWNLOAD_CONCURRENCY,
+      async ([, body]) => {
+        await input.store.put(blobKey(pool, sha256(body)), body, "application/octet-stream");
+      }
+    );
+    await storeBuild(input.store, storagePrefix, pool, next.manifest, next.index, sourceManifest);
+    return { manifest: next.manifest, diff: next.diff, incremental: true };
   }
 
   const root = mkdtempSync(join(tmpdir(), "flagstage-publish-"));
@@ -99,16 +132,120 @@ export async function materializeOutput(input: {
         "application/octet-stream"
       );
     });
-    const manifest: OutputManifest = { files: result.manifest.files, blobs: pool };
-    await input.store.put(
-      manifestKey(storagePrefix),
-      encoder.encode(JSON.stringify(manifest)),
-      "application/json"
+    await storeBuild(
+      input.store,
+      storagePrefix,
+      pool,
+      result.manifest,
+      result.index,
+      sourceManifest
     );
-    return { manifest: result.manifest, diff: result.diff };
+    return { manifest: result.manifest, diff: result.diff, incremental: false };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+}
+
+/**
+ * `built` identifies the output the index describes, and `source` the source
+ * it was built from. An index is used only when both still match, so a source
+ * rewritten after the build, or an index copied from another build, is not
+ * trusted.
+ */
+type StoredIndex = { built: string; source: string | null; index: BuildIndex };
+
+function sha256(body: Uint8Array): string {
+  return createHash("sha256").update(body).digest("hex");
+}
+
+function fingerprint(files: Record<string, string>): string {
+  const hash = createHash("sha256");
+  for (const key of Object.keys(files).sort()) hash.update(`${key}\0${files[key]}\n`);
+  return hash.digest("hex");
+}
+
+function sourceFingerprint(source: SourceManifest | null): string | null {
+  if (!source) return null;
+  return fingerprint(Object.fromEntries(Object.entries(source.files).map(([k, v]) => [k, v.hash])));
+}
+
+async function storeBuild(
+  store: BlobStore,
+  storagePrefix: string,
+  pool: string,
+  manifest: BuildManifest,
+  index: BuildIndex,
+  source: SourceManifest | null
+): Promise<void> {
+  const stored: StoredIndex = {
+    built: fingerprint(manifest.files),
+    source: sourceFingerprint(source),
+    index
+  };
+  await store.put(
+    buildIndexKey(storagePrefix),
+    encoder.encode(JSON.stringify(stored)),
+    "application/json"
+  );
+  const output: OutputManifest = { files: manifest.files, blobs: pool };
+  await store.put(
+    manifestKey(storagePrefix),
+    encoder.encode(JSON.stringify(output)),
+    "application/json"
+  );
+}
+
+async function readBuildIndex(
+  store: BlobStore,
+  storagePrefix: string,
+  files: Record<string, string>,
+  source: SourceManifest
+): Promise<BuildIndex | null> {
+  const object = await store.get(buildIndexKey(storagePrefix));
+  if (!object) return null;
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(object.body)) as Partial<StoredIndex>;
+    if (parsed.index?.version !== 1 || parsed.built !== fingerprint(files)) return null;
+    if (parsed.source !== sourceFingerprint(source)) return null;
+    return parsed.index;
+  } catch {
+    return null;
+  }
+}
+
+async function incrementalBuild(input: {
+  store: BlobStore;
+  pool: string;
+  previous: OutputManifest | null;
+  previousPrefix: string | null;
+  source: SourceManifest | null;
+}) {
+  const { previous, previousPrefix, source } = input;
+  if (!previous || previous.blobs !== input.pool || !previousPrefix || !source) return null;
+  if (source.blobs !== input.pool) return null;
+  const previousSource = await readSourceManifest(input.store, previousPrefix);
+  if (!previousSource || previousSource.blobs !== input.pool) return null;
+  const index = await readBuildIndex(input.store, previousPrefix, previous.files, previousSource);
+  if (!index) return null;
+  const changed: string[] = [];
+  const removed: string[] = [];
+  for (const [path, entry] of Object.entries(source.files)) {
+    if (previousSource.files[path]?.hash !== entry.hash) changed.push(path);
+  }
+  for (const path of Object.keys(previousSource.files)) {
+    if (!source.files[path]) removed.push(path);
+  }
+  const open = sourceFromManifest(input.store, source);
+  return buildIncremental({
+    previous: { manifest: { files: previous.files }, index },
+    changed,
+    removed,
+    paths: new Set(Object.keys(source.files)),
+    read: async (path) => {
+      const object = await open.get(path);
+      return object ? Buffer.from(object.body) : null;
+    }
+  });
 }
 
 /**

@@ -9,10 +9,12 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 
+import { analyticsStamp, withAnalytics } from "@flagstage/analytics";
 import { account, importRun, site, snapshot, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 import {
   commitSourceTree,
+  readPublicFile,
   readSourceFiles,
   readSourceManifest,
   snapshotPrefix,
@@ -419,5 +421,102 @@ describe("publish checks on go-live", () => {
     const cleared = await db.select().from(importRun).where(eq(importRun.id, "run-legacy"));
     expect(cleared[0]?.fidelityReport).not.toMatchObject({ legacyForms: expect.anything() });
     await client.close();
+  });
+
+  describe("the analytics beacon", () => {
+    const beacon = (siteId: string) => `src="https://app.example/a.js" data-site="${siteId}"`;
+
+    async function imported_(appOrigin: string | undefined, enabled?: boolean) {
+      const client = new PGlite();
+      await applyMigrations(client);
+      const db = drizzle(client, { schema: fullSchema }) as unknown as Database;
+      await db.insert(account).values({ id: "acct-b", name: "Beacon", slug: "beacon" });
+      await db.insert(site).values({
+        id: "site-b",
+        accountId: "acct-b",
+        name: "Beacon",
+        slug: "beacon",
+        status: "importing",
+        ...(enabled === undefined ? {} : { analyticsEnabled: enabled })
+      });
+      await db.insert(importRun).values({
+        id: "run-b",
+        siteId: "site-b",
+        sourceUrl: "https://example.test",
+        status: "queued"
+      });
+      const store = memoryStore();
+      const result: ImportResult = {
+        ...imported([
+          { path: "index.html", html: "<html><body><h1>Home</h1></body></html>" },
+          { path: "about/index.html", html: "<html><body><h1>About</h1></body></html>" },
+          { path: "_inc/header.html", html: "<header>Header</header>" }
+        ]),
+        assets: [
+          { path: "assets/site.css", body: encoder.encode("body{}"), contentType: "text/css" }
+        ]
+      };
+      const stored = await storeImport({
+        db,
+        store,
+        siteId: "site-b",
+        importRunId: "run-b",
+        result,
+        appOrigin
+      });
+      const prefix = snapshotPrefix("site-b", stored.snapshotId);
+      return { client, store, prefix, files: await readSourceFiles(store, prefix) };
+    }
+
+    it("is on every page of an import, and the import records the setting it used", async () => {
+      const { client, store, prefix, files } = await imported_("https://app.example");
+      try {
+        expect(decoder.decode(files.get("index.html"))).toContain(beacon("site-b"));
+        expect(decoder.decode(files.get("about/index.html"))).toContain(beacon("site-b"));
+        expect(decoder.decode(files.get("_inc/header.html"))).not.toContain("a.js");
+        expect(decoder.decode(files.get("assets/site.css"))).toBe("body{}");
+        expect((await readSourceManifest(store, prefix))?.meta).toEqual({
+          analytics: analyticsStamp(true, "https://app.example")
+        });
+        const built = await readPublicFile(store, prefix, "/about/");
+        expect(decoder.decode(built?.body)).toContain(beacon("site-b"));
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("is the same bytes an edit would write, so the first edit changes nothing else", async () => {
+      const { client, files } = await imported_("https://app.example");
+      try {
+        const again = withAnalytics(files, true, "https://app.example", "site-b");
+        for (const [path, body] of files) {
+          expect(Buffer.compare(again.get(path) ?? new Uint8Array(), body)).toBe(0);
+        }
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("is left off when the site has analytics off", async () => {
+      const { client, store, prefix, files } = await imported_("https://app.example", false);
+      try {
+        expect(decoder.decode(files.get("index.html"))).not.toContain("a.js");
+        expect((await readSourceManifest(store, prefix))?.meta).toEqual({
+          analytics: analyticsStamp(false, "https://app.example")
+        });
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("is not added, and no setting is recorded, when the caller names no origin", async () => {
+      const { client, store, prefix, files } = await imported_(undefined);
+      try {
+        expect(decoder.decode(files.get("index.html"))).not.toContain("a.js");
+        expect((await readSourceManifest(store, prefix))?.meta).toBeUndefined();
+      } finally {
+        await client.close();
+      }
+    });
   });
 });

@@ -1,16 +1,24 @@
 import { contentTypeForKey } from "./content-type";
 import type { BlobStore, StoredObject } from "./types";
 
-/** In-process store for tests and benchmarks. Nothing is written to disk. */
+/**
+ * In-process store for tests and benchmarks. Nothing is written to disk.
+ * `copyOnRead` hands out a fresh buffer for every read, as a remote store does,
+ * so a benchmark pays for the memory a caller holds on to.
+ */
 export class MemoryBlobStore implements BlobStore {
   readonly objects = new Map<string, StoredObject>();
+
+  constructor(private readonly copyOnRead = false) {}
 
   async put(key: string, body: Uint8Array, contentType?: string): Promise<void> {
     this.objects.set(key, { body, contentType: contentType ?? contentTypeForKey(key) });
   }
 
   async get(key: string): Promise<StoredObject | null> {
-    return this.objects.get(key) ?? null;
+    const object = this.objects.get(key) ?? null;
+    if (!object || !this.copyOnRead) return object;
+    return { body: new Uint8Array(object.body), contentType: object.contentType };
   }
 
   async list(prefix: string): Promise<Array<{ key: string; size: number }>> {
@@ -56,10 +64,16 @@ export class CountingBlobStore implements BlobStore {
   copies: string[] = [];
   private inflight = 0;
   peakInflight = 0;
+  /** Highest heap plus buffer memory seen at any request since the last reset. Only sampled when asked for. */
+  peakHeapBytes = 0;
 
-  constructor(readonly inner: BlobStore) {}
+  constructor(
+    readonly inner: BlobStore,
+    private readonly sampleHeap = false
+  ) {}
 
   reset(): void {
+    this.peakHeapBytes = 0;
     this.counts = emptyCounts();
     this.puts = [];
     this.deletes = [];
@@ -73,13 +87,20 @@ export class CountingBlobStore implements BlobStore {
   }
 
   private async track<T>(run: () => Promise<T>): Promise<T> {
+    if (this.sampleHeap) this.sample();
     this.inflight += 1;
     this.peakInflight = Math.max(this.peakInflight, this.inflight);
     try {
       return await run();
     } finally {
       this.inflight -= 1;
+      if (this.sampleHeap) this.sample();
     }
+  }
+
+  private sample(): void {
+    const usage = process.memoryUsage();
+    this.peakHeapBytes = Math.max(this.peakHeapBytes, usage.heapUsed + usage.external);
   }
 
   put(key: string, body: Uint8Array, contentType?: string): Promise<void> {

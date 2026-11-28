@@ -9,7 +9,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 
-import { injectAnalytics } from "@flagstage/analytics";
+import { analyticsStamp, injectAnalytics } from "@flagstage/analytics";
 import { account, changeRequest, site, snapshot, user, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 import { materializeOutput, rollbackTo, syncLive } from "@flagstage/publish";
@@ -24,7 +24,7 @@ import {
   sourcePrefix
 } from "@flagstage/storage";
 
-import { approveChange, postMessage } from "./index";
+import { approveChange, commitSiteFiles, postMessage, readSiteFiles } from "./index";
 import type { AgentRunner } from "./subprocess";
 
 const encoder = new TextEncoder();
@@ -51,33 +51,50 @@ async function migrate(client: PGlite) {
   }
 }
 
-function pageHtml(index: number, extra = ""): string {
-  const body = `<html><body><!--#include virtual="/_inc/header.html" --><h1>Page ${index}${extra}</h1></body></html>`;
-  return injectAnalytics(body, "https://app.example", SITE, true);
+const ORIGIN = "https://app.example";
+
+/** Bytes of filler per page and per asset, so a benchmark can use the size of a real site. */
+let padding = { page: 0, asset: 0 };
+
+function pageHtml(index: number, beacon: boolean): string {
+  const filler = padding.page > 0 ? `<!-- ${"x".repeat(padding.page)} -->` : "";
+  const body = `<html><body><!--#include virtual="/_inc/header.html" --><h1>Page ${index}</h1>${filler}</body></html>`;
+  return beacon ? injectAnalytics(body, ORIGIN, SITE, true) : body;
 }
 
-function siteFiles(pages: number): Map<string, Uint8Array> {
+function assetBytes(index: number): Uint8Array {
+  const bytes = new Uint8Array(Math.max(3, padding.asset));
+  bytes[0] = index % 251;
+  bytes[1] = Math.floor(index / 251) % 251;
+  bytes[2] = Math.floor(index / 63001) % 251;
+  return bytes;
+}
+
+/** The pages carry the analytics beacon when `beacon` is set, the way an import writes them now. */
+function siteFiles(pages: number, beacon = true): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
   files.set("_inc/header.html", encoder.encode("<header>Header</header>"));
+  files.set(".flagstage/skills/site/SKILL.md", encoder.encode("---\nname: site\n---\n\nSkill\n"));
+  const home = "<html><body><h1>Home</h1></body></html>";
   files.set(
     "index.html",
-    encoder.encode(
-      injectAnalytics("<html><body><h1>Home</h1></body></html>", "https://app.example", SITE, true)
-    )
+    encoder.encode(beacon ? injectAnalytics(home, ORIGIN, SITE, true) : home)
   );
   for (let index = 0; index < pages; index += 1) {
-    files.set(`page-${index}/index.html`, encoder.encode(pageHtml(index)));
-    files.set(`assets/a-${index}.png`, new Uint8Array([index % 251, index % 13, 7]));
+    files.set(`page-${index}/index.html`, encoder.encode(pageHtml(index, beacon)));
+    files.set(`assets/a-${index}.png`, assetBytes(index));
   }
   return files;
 }
 
+/** Returns the whole workspace it was given, as an editor that does not know about partial results does. */
 const editor: AgentRunner = {
   name: "subprocess",
-  async edit(files, request) {
+  async edit(files, request, _guidance, context) {
     const next = new Map(files);
-    const html = decoder.decode(files.get(TARGET));
-    next.set(TARGET, encoder.encode(html.replace("</h1>", ` ${request}</h1>`)));
+    const original = files.get(TARGET) ?? (await context?.source?.read(TARGET));
+    if (!original) throw new Error("The page is not in the snapshot.");
+    next.set(TARGET, encoder.encode(decoder.decode(original).replace("</h1>", ` ${request}</h1>`)));
     return { changed: true, files: next };
   }
 };
@@ -117,15 +134,25 @@ async function goLive(db: Database, id: string, prefix: string, files: number, b
   await db.update(site).set({ currentSnapshotId: id }).where(eq(site.id, SITE));
 }
 
-/** A live snapshot stored the way this version stores one. */
-async function seedManifest(db: Database, mem: MemoryBlobStore, pages: number) {
+/**
+ * A live snapshot stored the way this version stores one. `stamped: false` is a
+ * snapshot from before the beacon setting was recorded, with no beacon on its pages.
+ */
+async function seedManifest(
+  db: Database,
+  mem: MemoryBlobStore,
+  pages: number,
+  options: { stamped?: boolean } = {}
+) {
+  const stamped = options.stamped ?? true;
   const id = "snap-live";
   const prefix = snapshotPrefix(SITE, id);
   const committed = await commitSourceTree(mem, {
     siteId: SITE,
     storagePrefix: prefix,
     parent: null,
-    files: siteFiles(pages)
+    files: siteFiles(pages, stamped),
+    ...(stamped ? { meta: { analytics: analyticsStamp(true, ORIGIN) } } : {})
   });
   await materializeOutput({ store: mem, siteId: SITE, storagePrefix: prefix });
   await syncLive(mem, { siteId: SITE, storagePrefix: prefix });
@@ -146,6 +173,8 @@ async function seedLegacy(db: Database, mem: MemoryBlobStore, pages: number) {
 }
 
 type Measured = {
+  editPeakHeap: number;
+  publishPeakHeap: number;
   edit: CountingBlobStore["counts"];
   editPuts: string[];
   publish: CountingBlobStore["counts"];
@@ -159,7 +188,8 @@ type Measured = {
 async function editAndPublish(
   db: Database,
   store: CountingBlobStore,
-  request: string
+  request: string,
+  options: { runner?: AgentRunner; workspace?: { fullBelowPages: number } } = {}
 ): Promise<Measured> {
   store.reset();
   await postMessage({
@@ -168,10 +198,12 @@ async function editAndPublish(
     siteId: SITE,
     userId: "user-1",
     body: request,
-    appOrigin: "https://app.example",
-    runner: editor
+    appOrigin: ORIGIN,
+    runner: options.runner ?? editor,
+    workspace: options.workspace
   });
   const edit = { ...store.counts };
+  const editPeakHeap = store.peakHeapBytes;
   const editPuts = [...store.puts];
   const drafts = await db.select().from(site).where(eq(site.id, SITE));
   const draftId = drafts[0]?.draftSnapshotId ?? "";
@@ -186,10 +218,12 @@ async function editAndPublish(
     actorUserId: "user-1",
     host: "fixture.localhost",
     hostMapPath: join(mkdtempSync(join(tmpdir(), "scale-map-")), "hostmap.json"),
-    runner: editor
+    runner: options.runner ?? editor
   });
   expect(published.ok).toBe(true);
   return {
+    editPeakHeap,
+    publishPeakHeap: store.peakHeapBytes,
     edit,
     editPuts,
     publish: { ...store.counts },
@@ -328,4 +362,337 @@ describe("a one-page edit and publish touch what changed", () => {
       await client.close();
     }
   });
+});
+
+/** An editor that reads the one page it wants from the snapshot, as the edit tools do, and returns only that page. */
+function readingEditor(started: number[]): AgentRunner {
+  return {
+    name: "subprocess",
+    async edit(files, request, _guidance, context) {
+      started.push(files.size);
+      const original = files.get(TARGET) ?? (await context?.source?.read(TARGET));
+      if (!original) throw new Error("The page is not in the snapshot.");
+      const html = decoder.decode(original);
+      return {
+        changed: true,
+        files: new Map([[TARGET, encoder.encode(html.replace("</h1>", ` ${request}</h1>`))]]),
+        removed: [],
+        partial: true
+      };
+    }
+  };
+}
+
+const PARTIAL = { fullBelowPages: 5 };
+
+describe("a one-page edit with part of the site loaded", () => {
+  it("starts with, reads and writes the same files however big the site is", async () => {
+    const started: number[] = [];
+    const edits: Array<Measured["edit"]> = [];
+    const publishes: Array<Measured["publish"]> = [];
+    for (const pages of [20, 80]) {
+      const client = new PGlite();
+      try {
+        const db = await database(client);
+        const mem = new MemoryBlobStore();
+        const store = new CountingBlobStore(mem);
+        await seedManifest(db, mem, pages);
+        const measured = await editAndPublish(db, store, "warmer", {
+          runner: readingEditor(started),
+          workspace: PARTIAL
+        });
+        expect(measured.changed).toEqual([TARGET]);
+        edits.push(measured.edit);
+        publishes.push(measured.publish);
+        expect(measured.edit.get).toBeLessThan(30);
+        expect(measured.edit.list).toBe(1);
+        expect(measured.edit.copy).toBe(0);
+        expect(measured.publish.get).toBeLessThanOrEqual(16);
+        expect(measured.editPuts.filter((key) => key.startsWith(`blobs/${SITE}/`))).toHaveLength(2);
+      } finally {
+        await client.close();
+      }
+    }
+    expect(started[1]).toBe(started[0]);
+    expect(started[0]).toBeLessThan(10);
+    for (const key of ["get", "put", "copy", "list", "delete"] as const) {
+      expect(edits[1]?.[key]).toBe(edits[0]?.[key]);
+      expect(publishes[1]?.[key]).toBe(publishes[0]?.[key]);
+    }
+  }, 120_000);
+
+  it("gives the same site as handing the editor every page", async () => {
+    const results: string[] = [];
+    for (const workspace of [PARTIAL, { fullBelowPages: 1000 }]) {
+      const client = new PGlite();
+      try {
+        const db = await database(client);
+        const mem = new MemoryBlobStore();
+        await seedManifest(db, mem, 12);
+        await postMessage({
+          db,
+          store: mem,
+          siteId: SITE,
+          userId: "user-1",
+          body: "warmer page-7",
+          appOrigin: ORIGIN,
+          runner: editor,
+          workspace
+        });
+        const rows = await db.select().from(site).where(eq(site.id, SITE));
+        const draft = await db
+          .select()
+          .from(snapshot)
+          .where(eq(snapshot.id, rows[0]?.draftSnapshotId ?? ""));
+        const files = await readSourceFiles(mem, draft[0]?.storagePrefix ?? "");
+        results.push(
+          JSON.stringify([...files].map(([path, body]) => [path, decoder.decode(body)]))
+        );
+      } finally {
+        await client.close();
+      }
+    }
+    expect(results[0]).toBe(results[1]);
+    expect(results[0]).toContain("warmer page-7");
+  });
+
+  it("hands a small site over whole, as before", async () => {
+    const client = new PGlite();
+    try {
+      const db = await database(client);
+      const mem = new MemoryBlobStore();
+      await seedManifest(db, mem, 12);
+      const started: number[] = [];
+      await postMessage({
+        db,
+        store: mem,
+        siteId: SITE,
+        userId: "user-1",
+        body: "warmer",
+        appOrigin: ORIGIN,
+        runner: readingEditor(started)
+      });
+      expect(started[0]).toBe(siteFiles(12).size);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("the analytics beacon between import and edit", () => {
+  const pagesOf = async (mem: MemoryBlobStore, db: Database) => {
+    const rows = await db.select().from(site).where(eq(site.id, SITE));
+    const draft = await db
+      .select()
+      .from(snapshot)
+      .where(eq(snapshot.id, rows[0]?.draftSnapshotId ?? ""));
+    return readSourceFiles(mem, draft[0]?.storagePrefix ?? "");
+  };
+  const blobWrites = (measured: Measured) =>
+    measured.editPuts.filter((key) => key.startsWith(`blobs/${SITE}/`)).length;
+
+  it("rewrites only the edited page on the first edit after an import that carried the beacon", async () => {
+    const client = new PGlite();
+    try {
+      const db = await database(client);
+      const mem = new MemoryBlobStore();
+      await seedManifest(db, mem, 30);
+      const measured = await editAndPublish(db, new CountingBlobStore(mem), "warmer", {
+        runner: readingEditor([]),
+        workspace: PARTIAL
+      });
+      expect(blobWrites(measured)).toBe(2);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("brings every page up to date once when the snapshot predates the record, then touches only edited pages", async () => {
+    const client = new PGlite();
+    try {
+      const db = await database(client);
+      const mem = new MemoryBlobStore();
+      const store = new CountingBlobStore(mem);
+      await seedManifest(db, mem, 30, { stamped: false });
+      const first = await editAndPublish(db, store, "first", {
+        runner: readingEditor([]),
+        workspace: PARTIAL
+      });
+      expect(blobWrites(first)).toBeGreaterThan(30);
+      const files = await pagesOf(mem, db);
+      for (const [path, body] of files) {
+        if (!path.endsWith(".html") || path.startsWith("_") || path.startsWith(".")) continue;
+        expect(decoder.decode(body)).toContain(`src="${ORIGIN}/a.js" data-site="${SITE}"`);
+      }
+      const second = await editAndPublish(db, store, "second", {
+        runner: readingEditor([]),
+        workspace: PARTIAL
+      });
+      expect(blobWrites(second)).toBe(2);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("strips the beacon from every page once when analytics is turned off", async () => {
+    const client = new PGlite();
+    try {
+      const db = await database(client);
+      const mem = new MemoryBlobStore();
+      const store = new CountingBlobStore(mem);
+      await seedManifest(db, mem, 12);
+      await db.update(site).set({ analyticsEnabled: false }).where(eq(site.id, SITE));
+      const first = await editAndPublish(db, store, "first", {
+        runner: readingEditor([]),
+        workspace: PARTIAL
+      });
+      expect(blobWrites(first)).toBeGreaterThan(12);
+      for (const [path, body] of await pagesOf(mem, db)) {
+        if (path.endsWith(".html") && !path.startsWith("_")) {
+          expect(decoder.decode(body)).not.toContain("a.js");
+        }
+      }
+      const second = await editAndPublish(db, store, "second", {
+        runner: readingEditor([]),
+        workspace: PARTIAL
+      });
+      expect(blobWrites(second)).toBe(2);
+    } finally {
+      await client.close();
+    }
+  });
+});
+
+describe("saving a turn part way", () => {
+  it("keeps only the loaded files in the session and continues from them", async () => {
+    const sessionPuts: number[] = [];
+    for (const pages of [20, 80]) {
+      const client = new PGlite();
+      try {
+        const db = await database(client);
+        const mem = new MemoryBlobStore();
+        const store = new CountingBlobStore(mem);
+        await seedManifest(db, mem, pages);
+        const timesOut: AgentRunner = {
+          name: "subprocess",
+          async edit() {
+            throw new Error("editor timed out");
+          }
+        };
+        store.reset();
+        const saved = await postMessage({
+          db,
+          store,
+          siteId: SITE,
+          userId: "user-1",
+          body: "warmer",
+          appOrigin: ORIGIN,
+          runner: timesOut,
+          workspace: PARTIAL,
+          deadlineMs: Date.now() + 3_600_000
+        });
+        expect(saved.continue).toBe(true);
+        sessionPuts.push(
+          store.puts.filter((key) => key.startsWith(`sites/${SITE}/session/`)).length
+        );
+
+        const started: number[] = [];
+        const done = await postMessage({
+          db,
+          store,
+          siteId: SITE,
+          userId: "user-1",
+          body: "warmer",
+          appOrigin: ORIGIN,
+          runner: readingEditor(started),
+          workspace: PARTIAL,
+          continuation: true
+        });
+        expect(done.previewUrl).toContain("/preview/");
+        expect(started[0]).toBe((sessionPuts.at(-1) ?? 0) - 1);
+        const rows = await db.select().from(site).where(eq(site.id, SITE));
+        expect(rows[0]?.draftSnapshotId).toBeTruthy();
+      } finally {
+        await client.close();
+      }
+    }
+    expect(sessionPuts[1]).toBe(sessionPuts[0]);
+    expect(sessionPuts[0]).toBeLessThan(10);
+  });
+});
+
+describe("saving a skill and listing skills", () => {
+  it("reads and writes the skill, not the site", async () => {
+    const counts: Array<CountingBlobStore["counts"]> = [];
+    for (const pages of [20, 80]) {
+      const client = new PGlite();
+      try {
+        const db = await database(client);
+        const mem = new MemoryBlobStore();
+        const store = new CountingBlobStore(mem);
+        await seedManifest(db, mem, pages);
+        store.reset();
+        const listed = await readSiteFiles(db, store, SITE, (path) =>
+          path.startsWith(".flagstage/skills/")
+        );
+        expect([...(listed?.keys() ?? [])]).toEqual([".flagstage/skills/site/SKILL.md"]);
+        expect(store.counts.get).toBe(2);
+        store.reset();
+        await commitSiteFiles({
+          db,
+          store,
+          siteId: SITE,
+          userId: "user-1",
+          updates: new Map([
+            [".flagstage/skills/site/SKILL.md", encoder.encode("---\nname: site\n---\n\nNew\n")]
+          ])
+        });
+        counts.push({ ...store.counts });
+        expect(store.counts.put).toBeLessThan(8);
+        expect(store.counts.get).toBeLessThan(12);
+      } finally {
+        await client.close();
+      }
+    }
+    for (const key of ["get", "put", "copy", "list", "delete"] as const) {
+      expect(counts[1]?.[key]).toBe(counts[0]?.[key]);
+    }
+  });
+});
+
+describe.skipIf(!process.env.FLAGSTAGE_BENCH_MEMORY)("peak memory of an edit and a publish", () => {
+  it("reports memory growth at realistic page sizes", async () => {
+    padding = { page: 18_000, asset: 12_000 };
+    const sizes = (process.env.FLAGSTAGE_BENCH_MEMORY ?? "").split(",").map(Number);
+    const rows: unknown[] = [];
+    try {
+      for (const pages of sizes) {
+        const client = new PGlite();
+        try {
+          const db = await database(client);
+          const mem = new MemoryBlobStore(true);
+          const store = new CountingBlobStore(mem, true);
+          await seedManifest(db, mem, pages);
+          (globalThis as { gc?: () => void }).gc?.();
+          const usage = process.memoryUsage();
+          const before = usage.heapUsed + usage.external;
+          const measured = await editAndPublish(db, store, "warmer");
+          const mb = (bytes: number) => Math.round(((bytes - before) / 1_048_576) * 10) / 10;
+          rows.push({
+            pages,
+            objects: (await mem.list("blobs/")).length,
+            editMemoryGrowthMB: mb(measured.editPeakHeap),
+            publishMemoryGrowthMB: mb(measured.publishPeakHeap),
+            edit: measured.edit,
+            publish: measured.publish
+          });
+        } finally {
+          await client.close();
+        }
+      }
+    } finally {
+      padding = { page: 0, asset: 0 };
+    }
+    console.info(JSON.stringify(rows));
+  }, 900_000);
 });
