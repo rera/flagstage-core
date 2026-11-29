@@ -197,7 +197,8 @@ export type ModelAnalysis = {
 
 /**
  * Which types are imported. With no `contentTypes` configured every page type
- * is. Once any type is listed, only listed types with `include: true` are.
+ * is. Once any type is listed, only listed types with `include: true` are,
+ * and never a type whose role is `skip`.
  */
 export function analyzeModel(contentTypes: ContentType[], config: ContentfulConfig): ModelAnalysis {
   const types = new Map<string, TypeAnalysis>();
@@ -206,7 +207,11 @@ export function analyzeModel(contentTypes: ContentType[], config: ContentfulConf
   const included =
     listed.length === 0
       ? [...types.values()].filter((type) => type.role === "page").map((type) => type.id)
-      : listed.filter(([id, setting]) => setting.include && types.has(id)).map(([id]) => id);
+      : listed
+          .filter(
+            ([id, setting]) => setting.include && types.has(id) && types.get(id)?.role !== "skip"
+          )
+          .map(([id]) => id);
   const unknown = listed.map(([id]) => id).filter((id) => !types.has(id));
   return { types, included: included.sort(), unknown };
 }

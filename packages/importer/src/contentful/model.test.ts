@@ -72,6 +72,14 @@ describe("content model analysis", () => {
     expect(chosen.unknown).toEqual(["nope"]);
   });
 
+  it("does not import a type set to skip, even when it is included", () => {
+    const skipped = analyzeModel(
+      CONTENT_TYPES,
+      config({ story: { include: true, role: "skip" }, page: {} })
+    );
+    expect(skipped.included).toEqual(["page"]);
+  });
+
   it("lets settings override the role, the fields, and the URL pattern", () => {
     const custom = analyzeModel(
       CONTENT_TYPES,
