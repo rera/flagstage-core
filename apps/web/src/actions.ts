@@ -130,8 +130,7 @@ async function publishEdgeRedirects(siteId: string, host: string) {
   await publishRedirects({ db: database(), siteId, host, store: edge.store });
 }
 
-async function invalidateLive(sync: LiveSync | undefined) {
-  if (!sync) return;
+async function invalidateLive(sync: LiveSync) {
   await invalidateSync({ distributionId: loadConfig().CLOUDFRONT_DISTRIBUTION_ID, sync });
 }
 
@@ -337,11 +336,11 @@ export async function approveSiteAction(formData: FormData) {
     siteId,
     snapshotId,
     host: liveHost(found.slug),
-    hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`
+    hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
+    invalidate: invalidateLive
   });
   if (!published.ok) redirect(await siteHref(siteId, "/edit"));
   await publishHostMap(liveHost(found.slug), published.publicPrefix);
-  await invalidateLive(published.live);
   redirect(nextPath(formData, await siteHref(siteId)));
 }
 
@@ -427,11 +426,11 @@ export async function approveChangeAction(formData: FormData) {
     host: found ? liveHost(found.slug) : undefined,
     hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
     runner: editor(),
-    appOrigin: config.APP_URL
+    appOrigin: config.APP_URL,
+    invalidate: invalidateLive
   });
   if (published.ok) {
     await publishHostMap(liveHost(found.slug), published.publicPrefix);
-    await invalidateLive(published.live);
   }
   redirect(nextPath(formData, await siteHref(siteId)));
 }
@@ -555,9 +554,8 @@ export async function rollbackAction(formData: FormData) {
   const storagePrefix = snaps[0]?.storagePrefix;
   if ((rolled.ok || repair) && storagePrefix) {
     await ensureOutput({ store, siteId, storagePrefix });
-    const live = await syncLive(store, { siteId, storagePrefix });
+    const live = await syncLive(store, { siteId, storagePrefix }, invalidateLive);
     await publishHostMap(found ? liveHost(found.slug) : undefined, live.publicPrefix);
-    await invalidateLive(live);
   }
   redirect(await siteHref(siteId));
 }

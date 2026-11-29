@@ -96,13 +96,13 @@ export async function publishDraftFor(input: {
       actorUserId: input.principal.id,
       kind: "publish"
     });
-    const live = await syncLive(store, {
-      siteId: input.siteId,
-      storagePrefix: snaps[0].storagePrefix
-    });
+    const live = await syncLive(
+      store,
+      { siteId: input.siteId, storagePrefix: snaps[0].storagePrefix },
+      invalidateLive
+    );
     writeHostMap(`${config.FS_STORAGE_DIR}/hostmap.json`, liveHost(found.slug), live.publicPrefix);
     await publishHostMap(liveHost(found.slug), live.publicPrefix);
-    await invalidateLive(live);
     return "ok";
   } catch (error) {
     emitFailure(

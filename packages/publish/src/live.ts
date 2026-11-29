@@ -82,10 +82,15 @@ async function readPending(store: BlobStore, siteId: string): Promise<string[]> 
  * deletions last, so a page never points at a file that is not there yet.
  * Before writing, the keys about to be touched are recorded. If the sync
  * stops part way, the next one rewrites those keys too and the tree converges.
+ *
+ * `settle` runs once the tree is written and before that record is cleared.
+ * Pass the CDN invalidation: the keys are stable, so a failed invalidation
+ * leaves old bytes cached, and a retry has to see those keys again.
  */
 export async function syncLive(
   store: BlobStore,
-  input: { siteId: string; storagePrefix: string }
+  input: { siteId: string; storagePrefix: string },
+  settle?: (sync: LiveSync) => Promise<void>
 ): Promise<LiveSync> {
   const prefix = livePrefix(input.siteId);
   const target = await readOutputManifest(store, input.storagePrefix);
@@ -139,8 +144,16 @@ export async function syncLive(
     encoder.encode(JSON.stringify(next)),
     "application/json"
   );
+  const synced = {
+    publicPrefix: prefix,
+    changed: writes,
+    removed: removals,
+    first: !state,
+    populated
+  };
+  if (settle) await settle(synced);
   if (touched.size > 0) await store.delete(livePendingKey(input.siteId));
-  return { publicPrefix: prefix, changed: writes, removed: removals, first: !state, populated };
+  return synced;
 }
 
 function isPage(key: string): boolean {

@@ -29,7 +29,9 @@ export async function syncScheduleHost(db: Database, scheduleId: string) {
   const config = loadConfig();
   const store = createBlobStore(config);
   await ensureOutput({ store, siteId: current.id, storagePrefix });
-  const live = await syncLive(store, { siteId: current.id, storagePrefix });
+  const live = await syncLive(store, { siteId: current.id, storagePrefix }, (sync) =>
+    invalidateLive({ distributionId: config.CLOUDFRONT_DISTRIBUTION_ID, sync })
+  );
   const prefix = live.publicPrefix;
   const host =
     config.NODE_ENV === "production" && config.product?.domain
@@ -41,5 +43,4 @@ export async function syncScheduleHost(db: Database, scheduleId: string) {
     await writeHostPrefix(cloudfrontKeyValueStore(config.CLOUDFRONT_KVS_ARN), host, prefix);
     await publishRedirects({ db, siteId: current.id, host, store: edge.store });
   }
-  await invalidateLive({ distributionId: config.CLOUDFRONT_DISTRIBUTION_ID, sync: live });
 }

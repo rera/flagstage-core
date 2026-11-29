@@ -207,6 +207,26 @@ describe("live tree", () => {
     expect(await liveKeys(base)).toEqual(["about/index.html", "assets/a.css", "index.html"]);
   });
 
+  it("keeps the journal when invalidation fails, so a retry invalidates the change again", async () => {
+    const store = new MemoryBlobStore();
+    const first = await snapshotOf(store, "a", site());
+    await syncLive(store, { siteId: SITE, storagePrefix: first });
+    const second = await snapshotOf(store, "b", site({ "assets/a.css": "body{color:red}" }));
+    await expect(
+      syncLive(store, { siteId: SITE, storagePrefix: second }, async () => {
+        throw new Error("CloudFront 503");
+      })
+    ).rejects.toThrow(/503/);
+    expect(await liveText(store, "assets/a.css")).toBe("body{color:red}");
+    const invalidated: string[][] = [];
+    const retry = await syncLive(store, { siteId: SITE, storagePrefix: second }, async (sync) => {
+      invalidated.push([...sync.changed, ...sync.removed]);
+    });
+    expect(retry.changed).toEqual(["assets/a.css"]);
+    expect(invalidated).toEqual([["assets/a.css"]]);
+    expect(await store.get(livePendingKey(SITE))).toBeNull();
+  });
+
   it("removes files left under the live prefix when no state was recorded", async () => {
     const store = new MemoryBlobStore();
     await store.put(`${LIVE}stray.html`, text.encode("<p>Old</p>"));

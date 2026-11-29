@@ -110,6 +110,8 @@ export async function approveImport(input: {
   snapshotId: string;
   host?: string;
   hostMapPath?: string;
+  /** The CDN invalidation for what the live sync changed. See `syncLive`. */
+  invalidate?: (sync: LiveSync) => Promise<void>;
 }): Promise<{ ok: boolean; publicPrefix: string; live?: LiveSync; checks: PublishChecks }> {
   const snaps = await input.db
     .select()
@@ -145,7 +147,11 @@ export async function approveImport(input: {
     .update(site)
     .set({ currentSnapshotId: input.snapshotId, status: "live" })
     .where(eq(site.id, input.siteId));
-  const live = await syncLive(input.store, { siteId: input.siteId, storagePrefix });
+  const live = await syncLive(
+    input.store,
+    { siteId: input.siteId, storagePrefix },
+    input.invalidate
+  );
   if (input.host && input.hostMapPath)
     writeHostMap(input.hostMapPath, input.host, live.publicPrefix);
   await notePublishChecks(input.db, input.siteId, checks);

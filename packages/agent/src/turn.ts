@@ -536,6 +536,8 @@ export async function approveChange(input: {
   hostMapPath?: string;
   runner?: AgentRunner;
   appOrigin?: string;
+  /** The CDN invalidation for what the live sync changed. See `syncLive`. */
+  invalidate?: (sync: LiveSync) => Promise<void>;
 }): Promise<
   | {
       ok: true;
@@ -642,7 +644,11 @@ export async function approveChange(input: {
       kind: "publish"
     });
   }
-  const syncedLive = await syncLive(input.store, { siteId: request.siteId, storagePrefix });
+  const syncedLive = await syncLive(
+    input.store,
+    { siteId: request.siteId, storagePrefix },
+    input.invalidate
+  );
   await input.db
     .update(changeRequest)
     .set({
