@@ -321,6 +321,28 @@ export type ImportHint = {
   note?: string;
 };
 
+/** What a publish hook can use. It runs on the server after a site's live files are updated. */
+export type PublishContext<S> = HookContext<S> & {
+  /** Read a file of the snapshot that just went live. Null when it has none. */
+  readFile(path: string): Promise<Uint8Array | null>;
+  /** This site's value of a secret the plugin declared, or undefined when none is set. */
+  secret(name: string): Promise<string | undefined>;
+  fetch: typeof fetch;
+  /** What this hook returned as `state` the last time it ran for the site. */
+  state: unknown;
+  /** A line for the server log. Never log a secret. */
+  log(message: string): void;
+};
+
+export type PublishResult = {
+  /** Kept for the site and handed back as `ctx.state` on the next publish. */
+  state?: unknown;
+  /** One line for the plugin's page. */
+  summary?: string;
+  /** Marks the run as failed. `state` is still kept, so a retry can continue. */
+  error?: string;
+};
+
 export type PluginHooks<S> = {
   /** Facts this plugin adds to a page's index record. Runs for each public page. */
   index?(
@@ -337,6 +359,12 @@ export type PluginHooks<S> = {
    * crawled page at one of them as replaced, not lost.
    */
   claimedPaths?(ctx: HookContext<S> & { readFile(path: string): string | null }): string[];
+  /**
+   * Runs after a snapshot goes live, on the server, with the site's secrets.
+   * Push records to a third party here. A throw or an `error` is recorded on
+   * the plugin's page and does not undo the publish. The next publish runs it again.
+   */
+  publish?(ctx: PublishContext<S>): Promise<PublishResult | void> | PublishResult | void;
   /** Redirects and rewrites the host should apply. */
   edge?(
     ctx: HookContext<S> & { index: SiteIndex; readFile(path: string): string | null }

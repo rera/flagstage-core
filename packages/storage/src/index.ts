@@ -14,6 +14,7 @@ export {
   manifestKey,
   mediaPrefix,
   outputPrefix,
+  pluginStateKey,
   snapshotPrefix,
   sourceManifestKey,
   sourcePrefix

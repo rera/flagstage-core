@@ -546,6 +546,9 @@ importers:
       '@flagstage/config':
         specifier: workspace:*
         version: link:../config
+      '@flagstage/core':
+        specifier: workspace:*
+        version: link:../core
       '@flagstage/db':
         specifier: workspace:*
         version: link:../db

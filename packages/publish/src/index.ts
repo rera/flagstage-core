@@ -31,6 +31,8 @@ export {
 } from "./redirects";
 export type { RedirectEdge, RedirectLimits, RedirectStore } from "./redirects";
 export { ensurePlugins } from "./plugins";
+export { readPluginPublishStatus, runLivePluginPublish } from "./plugin-publish";
+export type { PluginPublishStatus } from "./plugin-publish";
 export { syncScheduleHost } from "./sync-host";
 export {
   describeSchedule,

@@ -62,6 +62,14 @@ export function livePendingKey(siteId: string): string {
   return `live-state/${siteId}.pending.json`;
 }
 
+/**
+ * What a plugin's publish hook kept for one site: its state, and the outcome of
+ * its last run. Outside the served prefix.
+ */
+export function pluginStateKey(siteId: string, pluginId: string): string {
+  return `plugin-state/${siteId}/${pluginId}.json`;
+}
+
 /** What a build kept for the next one: include and listing facts. Not part of the public tree. */
 export function buildIndexKey(storagePrefix: string): string {
   return `${prefixDir(storagePrefix)}.flagstage/build-index.json`;

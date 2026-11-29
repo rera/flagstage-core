@@ -44,6 +44,7 @@
     "@aws-sdk/client-cloudfront": "^3.940.0",
     "@aws-sdk/client-scheduler": "3.940.0",
     "@flagstage/config": "workspace:*",
+    "@flagstage/core": "workspace:*",
     "@flagstage/db": "workspace:*",
     "@flagstage/domains": "workspace:*",
     "@flagstage/plugins": "workspace:*",

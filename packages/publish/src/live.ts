@@ -15,6 +15,7 @@ import {
 } from "@flagstage/storage";
 
 import { ensureOutput } from "./materialize";
+import { runLivePluginPublish } from "./plugin-publish";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -195,6 +196,17 @@ export async function syncSiteLive(
     const storagePrefix = rows[0]?.storagePrefix;
     if (!storagePrefix) throw new Error("The site has no published snapshot.");
     await ensureOutput({ store, siteId, storagePrefix });
-    return syncLive(store, { siteId, storagePrefix }, settle);
+    const synced = await syncLive(store, { siteId, storagePrefix }, settle);
+    await runLivePluginPublish({
+      db: tx as unknown as Database,
+      store,
+      siteId,
+      storagePrefix
+    }).catch((error: unknown) => {
+      console.warn(
+        `[plugin-publish] site ${siteId} could not run: ${error instanceof Error ? error.message : "unknown error"}`
+      );
+    });
+    return synced;
   });
 }
