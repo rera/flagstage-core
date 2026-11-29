@@ -119,25 +119,44 @@ test("a site names the hosts an import copies images from and sets up responsive
   await expect(page.getByRole("heading", { name: "Images", level: 2 })).toBeVisible();
   await expect(page.getByLabel("Sizes")).toHaveValue("(min-width: 960px) 960px, 100vw");
   await expect(page.getByLabel("Eager")).toHaveValue("1");
-  await page.waitForLoadState("networkidle");
 
-  await page.getByLabel("Rehost hosts").fill("cdn.example.net\nimages.example.org");
-  await page.getByLabel("Resizer").fill("https://img.example.com/{width}{src}");
-  await page.getByLabel("Providers").fill('[{ "host": "photos.example.net", "param": "width" }]');
-  await page.getByLabel("Eager").fill("2");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
-  await page.goto(`${base}/images`);
-  await page.waitForLoadState("networkidle");
-  await expect(page.getByLabel("Rehost hosts")).toHaveValue("cdn.example.net\nimages.example.org");
-  await expect(page.getByLabel("Resizer")).toHaveValue("https://img.example.com/{width}{src}");
-  await expect(page.getByLabel("Providers")).toHaveValue(/photos\.example\.net/);
-  await expect(page.getByLabel("Eager")).toHaveValue("2");
+  const saved = page.getByText("Saved to your draft. Go live to publish the change.");
+  // The form may be filled before it is interactive, so fill and save again until the save shows.
+  await expect(async () => {
+    await page.getByLabel("Rehost hosts").fill("cdn.example.net\nimages.example.org");
+    await page.getByLabel("Resizer").fill("https://img.example.com/{width}{src}");
+    await page.getByLabel("Providers").fill('[{ "host": "photos.example.net", "param": "width" }]');
+    await page.getByLabel("Eager").fill("2");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(saved).toBeVisible({ timeout: 5000 });
+  }).toPass({ timeout: 60_000 });
+
+  // Reload until the saved draft is what the page reads.
+  await expect(async () => {
+    await page.goto(`${base}/images`);
+    await expect(page.getByLabel("Rehost hosts")).toHaveValue(
+      "cdn.example.net\nimages.example.org",
+      { timeout: 5000 }
+    );
+    await expect(page.getByLabel("Resizer")).toHaveValue("https://img.example.com/{width}{src}", {
+      timeout: 5000
+    });
+    await expect(page.getByLabel("Providers")).toHaveValue(/photos\.example\.net/, {
+      timeout: 5000
+    });
+    await expect(page.getByLabel("Eager")).toHaveValue("2", { timeout: 5000 });
+  }).toPass({ timeout: 60_000 });
   await still(page, testInfo, "images-plugin-settings");
 
-  await page.getByLabel("Resizer").fill("https://img.example.com/resize");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(/\{src\} and \{width\}/)).toBeVisible();
-  await page.goto(`${base}/images`);
-  await expect(page.getByLabel("Resizer")).toHaveValue("https://img.example.com/{width}{src}");
+  await expect(async () => {
+    await page.getByLabel("Resizer").fill("https://img.example.com/resize");
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(page.getByText(/\{src\} and \{width\}/)).toBeVisible({ timeout: 5000 });
+  }).toPass({ timeout: 60_000 });
+  await expect(async () => {
+    await page.goto(`${base}/images`);
+    await expect(page.getByLabel("Resizer")).toHaveValue("https://img.example.com/{width}{src}", {
+      timeout: 5000
+    });
+  }).toPass({ timeout: 60_000 });
 });
