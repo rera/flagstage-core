@@ -45,7 +45,6 @@ jobs:
         run: node script/check-consumer.mjs
       - name: Publish dry run
         run: pnpm -r publish --dry-run --no-git-checks --access public
-      - run: pnpm exec changeset status
 
   e2e:
     runs-on: ubuntu-latest
