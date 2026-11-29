@@ -193,6 +193,10 @@ export async function openSource(store: BlobStore, storagePrefix: string): Promi
         contentType: contentTypeForKey(path)
       });
     }
+    // Every snapshot is written with source. None at all means its manifest or
+    // its whole prefix is gone, and reading that as an empty site would let the
+    // next edit store and publish a site with no files.
+    if (refs.size === 0) throw new Error(`Snapshot has no source: ${storagePrefix}`);
   }
   return {
     manifest,

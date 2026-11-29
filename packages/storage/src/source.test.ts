@@ -208,6 +208,20 @@ describe("content-addressed source", () => {
     expect([...files.keys()].sort()).toEqual(["about.html", "assets/logo.png", "index.html"]);
   });
 
+  it("refuses a snapshot whose manifest is gone instead of reading it as an empty site", async () => {
+    const store = new MemoryBlobStore();
+    const prefix = snapshotPrefix(SITE, "a");
+    await commitSourceTree(store, {
+      siteId: SITE,
+      storagePrefix: prefix,
+      parent: null,
+      files: tree({ "index.html": "home" })
+    });
+    await store.put(`${prefix}out/index.html`, encoder.encode("home"));
+    await store.delete(sourceManifestKey(prefix));
+    await expect(readSourceFiles(store, prefix)).rejects.toThrow(/no source/);
+  });
+
   it("refuses to read a manifest it cannot parse instead of treating the site as empty", async () => {
     const store = new MemoryBlobStore();
     const prefix = snapshotPrefix(SITE, "bad");
