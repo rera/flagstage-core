@@ -68,6 +68,16 @@ describe("resolvePlugins", () => {
     expect(resolved.gone).toBeUndefined();
   });
 
+  it("ignores the entry of the removed live plugin and keeps it in the file", () => {
+    const text =
+      '{"version":1,"plugins":{"demo":{"enabled":true},"live":{"enabled":true,"settings":{"collections":[{"id":"final","pageSize":4}]},"source":"manual"}}}';
+    const file = parsePluginsFile(text);
+    const ids = resolvePlugins(file).map((item) => item.plugin.id);
+    expect(ids).not.toContain("live");
+    expect(ids).toContain("demo");
+    expect(Object.keys(parsePluginsFile(serializePluginsFile(file)).plugins)).toContain("live");
+  });
+
   it("does not check the settings of a plugin that is off", () => {
     const file = parsePluginsFile(
       '{"version":1,"plugins":{"demo":{"enabled":false,"settings":{"size":-3}}}}'

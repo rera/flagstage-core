@@ -209,7 +209,7 @@ describe("template groups", () => {
     });
   });
 
-  describe("events and live", () => {
+  describe("events", () => {
     it("binds the series link, venue, dates, related stories, and partner references", () => {
       const html = page("events/summer-open/index.html");
       expect(html).toContain('<a href="/series/regional-series">Regional Series</a>');

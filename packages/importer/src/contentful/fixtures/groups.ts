@@ -198,7 +198,7 @@ export const TEMPLATE_GROUPS: TemplateGroup[] = [
   },
   {
     id: "events",
-    title: "Events and live",
+    title: "Events",
     samples: ["/events/summer-open", "/series/regional-series"]
   },
   {
