@@ -54,7 +54,7 @@ export function extractPageFacts(path: string, html: string): PageFacts {
     tags,
     taxonomy,
     refs: [...new Set([...(ld?.refs ?? []), ...meta.refs])],
-    image: image.url,
+    image: safeUrl(image.url),
     imageAlt: image.alt,
     imageWidth: image.width,
     imageHeight: image.height,
@@ -183,6 +183,13 @@ function imageFacts(value: unknown): ImageFacts {
 function size(value: unknown): number {
   const number = typeof value === "number" ? value : Number.parseInt(text(value), 10);
   return Number.isFinite(number) && number > 0 ? Math.round(number) : 0;
+}
+
+function safeUrl(value: string): string {
+  const url = value.trim();
+  if (url === "" || /[\u0000-\u001f\u007f]/.test(url)) return "";
+  const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
+  return scheme === undefined || scheme === "http" || scheme === "https" ? url : "";
 }
 
 function sectionList(value: unknown): string[] {

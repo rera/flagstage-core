@@ -157,6 +157,16 @@ describe("the index record", () => {
     });
   });
 
+  it("does not put an active URL scheme from imported image metadata into templates", () => {
+    const jsonLd = `<script type="application/ld+json">${JSON.stringify({
+      "@type": "Article",
+      image: "javascript:alert(document.domain)"
+    })}</script>`;
+    const openGraph = '<meta property="og:image" content="data:text/html,&lt;script&gt;">';
+    expect(extractPageFacts("json.html", jsonLd).image).toBe("");
+    expect(extractPageFacts("meta.html", openGraph).image).toBe("");
+  });
+
   it("falls back to a page type, and keeps the old facts the same", () => {
     const facts = extractPageFacts("about/index.html", "<title>About</title>");
     expect(facts).toMatchObject({
