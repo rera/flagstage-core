@@ -105,3 +105,4 @@ export {
   type AssetFile,
   type AssetMap
 } from "./assets";
+export { LIVE_PLUGIN_ID, feedFiles, livePlugin } from "./builtin/live";
