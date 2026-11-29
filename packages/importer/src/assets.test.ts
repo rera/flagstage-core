@@ -68,8 +68,14 @@ describe("hosts", () => {
   it("stores an address at the same path every time", () => {
     const url = "https://cdn.example.net/photos/a%20b.png?v=2";
     expect(hostedPath(url)).toBe(hostedPath(url));
-    expect(hostedPath(url)).toMatch(/^assets\/hosted\/[0-9a-f]{10}\/a-b\.png$/);
+    expect(hostedPath(url)).toMatch(/^assets\/hosted\/[0-9a-f]{64}\/a-b\.png$/);
     expect(hostedPath("https://cdn.example.net/photos/a%20b.png?v=3")).not.toBe(hostedPath(url));
+  });
+
+  it("does not give distinct addresses the same hosted path", () => {
+    expect(hostedPath("https://cdn.example.net/assets/same.png?v=461779")).not.toBe(
+      hostedPath("https://cdn.example.net/assets/same.png?v=685909")
+    );
   });
 });
 

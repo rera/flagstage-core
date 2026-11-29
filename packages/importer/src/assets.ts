@@ -98,7 +98,7 @@ function safeName(url: string): string {
 
 /** A stable path for an address: the same URL is stored at the same path on every import. */
 export function hostedPath(url: string): string {
-  const id = createHash("sha256").update(url).digest("hex").slice(0, 10);
+  const id = createHash("sha256").update(url).digest("hex");
   return `${HOSTED_ROOT}/${id}/${safeName(url)}`;
 }
 
