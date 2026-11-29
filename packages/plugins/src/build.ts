@@ -110,7 +110,13 @@ export class PluginBuild {
     for (const item of this.active) {
       const hook = item.plugin.hooks.transform;
       if (!hook) continue;
-      out = this.guard(item, () => hook(out, { path, url: publicUrl(path) }, this.context(item)));
+      out = this.guard(item, () =>
+        hook(
+          out,
+          { path, url: publicUrl(path) },
+          { ...this.context(item), readFile: this.options.readFile }
+        )
+      );
     }
     return this.clientEntries.length > 0 ? injectLoader(out) : out;
   }

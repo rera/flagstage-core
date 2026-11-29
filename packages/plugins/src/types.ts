@@ -55,6 +55,12 @@ export type HookContext<S> = {
   site: SiteInfo;
 };
 
+/** What `transform` can use beyond the plugin's settings. */
+export type TransformContext<S> = HookContext<S> & {
+  /** Read a source file as text, or null when it does not exist. */
+  readFile(path: string): string | null;
+};
+
 export type PageRef = {
   path: string;
   url: string;
@@ -330,7 +336,7 @@ export type PluginHooks<S> = {
   /** Files built from the whole index. Listing pages, sitemaps, feeds, search data. */
   generate?(ctx: GenerateContext<S>): GeneratedFile[];
   /** Rewrite one page's HTML in the build output. Does not see other pages. */
-  transform?(html: string, page: PageRef, ctx: HookContext<S>): string;
+  transform?(html: string, page: PageRef, ctx: TransformContext<S>): string;
   /**
    * Output path patterns `generate` may write over a page the site has, with
    * `{n}`, `{section}`, and `{tag}` as wildcards. The publish check treats a

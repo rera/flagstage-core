@@ -407,6 +407,7 @@ async function runContentful(
     ...(capturePrefix ? { capturePrefix } : {}),
     pages: [...pageFiles, ...metaFiles],
     assets: assetFiles,
+    assetRewrites: assets.rewrites(),
     redirects,
     pagePaths: [...livePaths].sort(),
     forms: templates.crawl.forms,

@@ -91,7 +91,7 @@ Two plugins that generate the same path fail the build. A generated path cannot 
 
 ### `transform`
 
-`transform(html, page, ctx)` returns the page's HTML for the output. The source in the editor keeps the original. `transform` does not see other pages. Use `generate` for anything that needs the index.
+`transform(html, page, ctx)` returns the page's HTML for the output. The source in the editor keeps the original. `transform` does not see other pages. Use `generate` for anything that needs the index. `ctx.readFile(path)` reads a source file as text, such as a map the import wrote, or returns null.
 
 ## Settings and the admin page
 
@@ -428,6 +428,7 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 | `pagination` | Pagination | Dated pages as paged lists, in four modes, at path or query-string addresses |
 | `embeds`     | Embeds     | YouTube and Vimeo videos that become a player when a visitor presses play    |
 | `tags`       | Tags       | Marketing and tracking tags, gated and ordered by consent category           |
+| `images`     | Images     | Responsive `srcset`, width and height, lazy loading, and image rehosting     |
 
 They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
 
@@ -476,6 +477,28 @@ Tags is for the people who add tracking and marketing tags from SaaS and social 
 - The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
 
 Flagstage's own analytics beacon is not routed through Tags yet.
+
+### Images
+
+Images adds responsive sizes, dimensions, and lazy loading to every `<img>`, and names the other hosts an import copies images from. It only adds attributes. Alt text, captions, and anything the page already sets are left as written, and a page's own `srcset`, `sizes`, `loading`, and a `<picture>` that has `<source>` elements are never replaced.
+
+| Setting       | Meaning                                                                                                            |
+| ------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `rehostHosts` | Other hosts an import copies files from, such as an image CDN. The imported site's own host is always copied.      |
+| `providers`   | Hosts that resize from a URL parameter, as `{ host, param }`. `?w=480` is `{ "host": "...", "param": "w" }`.       |
+| `resizer`     | An address with `{src}` and `{width}`, for images stored in the site. Empty for none.                              |
+| `widths`      | Widths for a generated `srcset`. Default 480, 960, 1440.                                                           |
+| `sizes`       | The `sizes` attribute for a generated `srcset`.                                                                    |
+| `eager`       | Images at the top of a page that load right away. The rest get `loading="lazy"` and `decoding="async"`. Default 1. |
+
+- **Link mode.** An image on a `providers` host keeps its address and gets a `srcset` made by setting the width parameter. A host is added when discovery sees a `srcset` that differs only in a width parameter, as the Contentful importer's link mode writes.
+- **Resizer mode.** A stored image gets one `srcset` entry per width through the `resizer` address, and the original at its own width. SVG, GIF, and AVIF are not resized. Without a `resizer` or a provider, a stored image gets dimensions and lazy loading and no `srcset`.
+- **Dimensions.** `width` and `height` come from `.flagstage/assets.json`, which an import writes for every image it stores. They are added only when the page sets neither, or one of the two. An image that is not in the map keeps the page's markup.
+- **Rehosting.** An import copies every file on a `rehostHosts` host into `assets/hosted/{id}/{name}`. The path comes from the address, so a re-import writes the same path, and files with the same bytes are stored once. Every reference to the old address is rewritten in pages, templates, includes, feeds, and stylesheets. An address that does not download is left as it was and listed in the report's missing assets. A file the previous snapshot already has is read from it and not downloaded again.
+- **The map.** `.flagstage/assets.json` has `urls` (old address to site path) and `files` (site path to hash, size, content type, and image dimensions). It is part of the snapshot, so it is versioned and rolled back with the site. Other systems can read `urls` to redirect or rewrite old links.
+- **Where the hosts come from.** The `rehostHosts` setting on the Images page, or `import_run.options.assets.hosts` for one run. The importer never copies from a host nobody named. Discovery reports images it found on other hosts in the import report, so a person can add them.
+
+Discovery turns Images on for any site with an `<img>`. It runs on the page HTML, so it finds the same thing in a crawl, a WordPress import, and Contentful pages. The Contentful importer lists the files it copied in the map too.
 
 ## Site-private plugins in a consuming site repo
 
@@ -538,3 +561,4 @@ COPY plugins /srv/plugins
 - `generate` receives `changed`, and a full build always sets `all`. The incremental build in the open pull requests for #55 does not call plugin hooks yet. When it does, it passes the narrower set.
 - Edge rules are written to `/_flagstage/edge.json` and applied by the app's preview routes and `pnpm dev:sites`. Compiling them into the CloudFront viewer-request function and the key value store is a change to the stack, and is not part of this work.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.
+- The editor has no image upload yet. Images processes an `<img>` an edit adds, but it can only add `width` and `height` for a file listed in `.flagstage/assets.json`.

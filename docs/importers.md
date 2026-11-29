@@ -154,6 +154,12 @@ The run seeds `/` plus every same-origin URL in `/wp-sitemap.xml` and `/sitemap_
 
 Contact Form 7 and Gravity Forms markup is mapped to lead forms. The generic form pass does not map those again. Other forms on the page are still picked up. Comment forms (`wp-comments-post`), login (`wp-login.php`), `tribe-events`, and `wp-calendar` are fidelity notes. The generic crawl still notes site search.
 
+## Assets
+
+Before discovery, `runImport` runs one asset step for every source (`rehostAssets` in `packages/importer/src/assets.ts`). It copies files from the hosts the site names into `assets/hosted/`, rewrites each reference to them across pages, templates, includes, feeds, and stylesheets, and writes `.flagstage/assets.json`: old address to site path, plus each image's size. A re-import reads the previous snapshot and downloads only what is new. An importer needs to do nothing. One that stores files itself, as the Contentful importer does, lists them in `ImportResult.assetRewrites` so they are in the map, and can reuse `downloadAssets` for the downloads.
+
+The hosts are `import_run.options.assets.hosts` for one run, plus `rehostHosts` in the site's Images plugin settings. Files on the imported site's own host are crawled as before. See [Images](plugins.md#images).
+
 ## Plugin discovery
 
 After `run` returns, `runImport` hands the pages to the plugin registry. Every registered plugin has a `discover` function, and each one is asked about the pages. An importer does not detect widgets, pagers, embeds, or scripts itself, so a new plugin finds its content for every source with no change here.
