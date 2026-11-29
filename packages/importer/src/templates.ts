@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 
 import {
+  PAGINATION_PLUGIN_ID,
   PLUGINS_PATH,
+  getPlugin,
   parsePluginsFile,
   serializePluginsFile,
   type MeasuredSettings,
@@ -223,9 +225,10 @@ const NO_LISTINGS = { templateHtml: null, removePaths: [], redirects: [], notes:
 /**
  * The plugin config with the measured lists in the Pagination entry, or null
  * when they cannot be used. Measured lists replace the lists discovery guessed
- * from pagers, because they know the real page size and numbering. An entry a
- * person set by hand is never replaced, and then the crawled lists stay as
- * pages.
+ * from pagers, because they know the real page size and numbering. The mode
+ * discovery read from the pagers is kept unless the plugin rejects it next to
+ * the measured numbering. An entry a person set by hand is never replaced, and
+ * then the crawled lists stay as pages.
  */
 function withMeasuredPagination(
   existing: CapturedFile | undefined,
@@ -240,9 +243,11 @@ function withMeasuredPagination(
   const entry = file.plugins.pagination;
   if (entry?.source === "manual") return null;
   const { mode } = (entry?.settings ?? {}) as { mode?: unknown };
+  const withMode = { ...(mode === undefined ? {} : { mode }), ...measured };
+  const fits = getPlugin(PAGINATION_PLUGIN_ID)?.settings.safeParse(withMode).success ?? true;
   file.plugins.pagination = {
     enabled: true,
-    settings: { ...(mode === undefined ? {} : { mode }), ...measured },
+    settings: fits ? withMode : measured,
     source: "import"
   };
   return captured(PLUGINS_PATH, serializePluginsFile(file), "application/json");

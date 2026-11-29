@@ -655,6 +655,44 @@ describe("measured lists on the Pagination plugin", () => {
     expect(notesSecond).toMatch(/<a [^>]*href="\/notes\/"[^>]*>Newer<\/a>/);
   });
 
+  it("writes settings that build when discovery chose a mode stable numbering cannot use", async () => {
+    const notes = [1, 2, 3].map((n) => {
+      const ids = Array.from({ length: 10 }, (_, i) => (n - 1) * 10 + i + 1).filter(
+        (id) => id <= 25
+      );
+      return pageFile(
+        `notes/page/${n}/index.html`,
+        shell(
+          "Notes",
+          "/notes",
+          `<main><h1>Notes</h1>${ids
+            .map(
+              (id) =>
+                `<article class="story-card"><h2><a href="/stories/${id}">Story ${id}</a></h2><p class="dek">Deck ${id}</p></article>`
+            )
+            .join(
+              ""
+            )}${pager(n > 1 ? `/notes/page/${n - 1}/` : null, n < 3 ? `/notes/page/${n + 1}/` : null)}</main>`
+        )
+      );
+    });
+    const discovered = pageFile(
+      PLUGINS_PATH,
+      JSON.stringify({
+        version: 1,
+        plugins: {
+          pagination: { enabled: true, settings: { mode: "load-more" }, source: "import" }
+        }
+      })
+    );
+    const { result } = await run([...stories(25), ...notes, discovered]);
+    expect(listingsOf(result).numbering).toBe("stable");
+    const { out } = build(result);
+    expect(readFileSync(join(out, "notes/page/2/index.html"), "utf8")).toContain(
+      'href="/stories/11.html"'
+    );
+  });
+
   it("leaves the plugin entry and the crawled lists alone when a person set Pagination by hand", async () => {
     const pages = [
       ...stories(25),
