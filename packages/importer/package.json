@@ -1,18 +1,43 @@
 {
   "name": "@flagstage/importer",
   "version": "0.1.0",
-  "private": true,
+  "description": "Flagstage Core importer interface, registry, and built-in importers.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rera/flagstage-core.git",
+    "directory": "packages/importer"
+  },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./host": "./src/host.ts"
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
   },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "build": "tsup --config ../../tsup.config.ts",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "@flagstage/ai": "workspace:*",
+    "@flagstage/analytics": "workspace:*",
     "@flagstage/config": "workspace:*",
     "@flagstage/core": "workspace:*",
     "@flagstage/db": "workspace:*",

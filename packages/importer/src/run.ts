@@ -5,7 +5,7 @@ import { emitFailure, failureLogger } from "@flagstage/config";
 import { getImporterSettings } from "@flagstage/core";
 import type { Database } from "@flagstage/db";
 import { importRun, site, snapshot } from "@flagstage/db";
-import { importPrefix, sourcePrefix, type BlobStore } from "@flagstage/storage";
+import { importPrefix, openSource, type BlobStore } from "@flagstage/storage";
 
 import { withImportBaseline } from "./baseline";
 import { readImportCaps } from "./caps";
@@ -86,8 +86,10 @@ async function previousSourceFor(
   const found = await db.select().from(snapshot).where(eq(snapshot.id, snapshotId)).limit(1);
   const prefix = found[0]?.storagePrefix;
   if (!prefix) return undefined;
+  let source: ReturnType<typeof openSource> | undefined;
   return async (path) => {
-    const object = await store.get(`${sourcePrefix(prefix)}${path}`);
+    source ??= openSource(store, prefix);
+    const object = await (await source).get(path);
     return object ? object.body : null;
   };
 }
@@ -189,7 +191,8 @@ export async function runImport(input: {
       store: input.store,
       siteId: input.siteId,
       importRunId: input.importRunId,
-      result
+      result,
+      appOrigin: input.appOrigin
     });
     await deleteCapture(input.store, result.capturePrefix);
     await notify(input.db, input.siteId);

@@ -32,10 +32,15 @@
     "db:migrate": "pnpm --filter @flagstage/db migrate",
     "docs:config": "tsx packages/config/scripts/generate-docs.ts",
     "flagstage": "tsx apps/cli/src/main.ts",
-    "e2e": "playwright test --config e2e/playwright.config.ts"
+    "e2e": "playwright test --config e2e/playwright.config.ts",
+    "changeset": "changeset",
+    "version-packages": "changeset version",
+    "packages:verify": "node script/verify-packages.mjs",
+    "packages:consumer": "node script/check-consumer.mjs"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
+    "@changesets/cli": "^3.1.0",
     "@eslint/js": "^9.39.1",
     "@playwright/test": "^1.65.0",
     "@types/node": "^22.19.1",
@@ -43,6 +48,7 @@
     "eslint": "^9.39.1",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "prettier": "^3.6.2",
+    "tsup": "^9.0.0",
     "tsx": "^4.20.6",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.46.4",

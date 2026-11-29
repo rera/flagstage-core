@@ -25,7 +25,7 @@ import { importRun, message, site, thread, user } from "@flagstage/db";
 import { sendEmail } from "@flagstage/forms";
 import { approveImport, getImporter } from "@flagstage/importer";
 import { startImport, startTurn } from "./dispatch";
-import { createBlobStore, publicPrefixFor } from "@flagstage/storage";
+import { createBlobStore, livePrefix } from "@flagstage/storage";
 import {
   approveChange,
   buildAgentEnv,
@@ -36,11 +36,13 @@ import {
 import {
   disarmSchedule,
   insertSchedule,
-  invalidatePublishedKeys,
+  invalidateLive as invalidateSync,
   localInputToUtc,
   publishRedirects,
   redirectEdge,
-  rollbackTo
+  rollbackTo,
+  syncSiteLive,
+  type LiveSync
 } from "@flagstage/publish";
 import { siteSchedule } from "@flagstage/db";
 import { account, siteDomain, siteMembership, snapshot } from "@flagstage/db";
@@ -128,15 +130,8 @@ async function publishEdgeRedirects(siteId: string, host: string) {
   await publishRedirects({ db: database(), siteId, host, store: edge.store });
 }
 
-async function invalidateLive(fromPrefix: string | null | undefined, toPrefix: string | undefined) {
-  if (!toPrefix) return;
-  const config = loadConfig();
-  await invalidatePublishedKeys({
-    store: createBlobStore(config),
-    distributionId: config.CLOUDFRONT_DISTRIBUTION_ID,
-    fromPrefix,
-    toPrefix
-  });
+async function invalidateLive(sync: LiveSync) {
+  await invalidateSync({ distributionId: loadConfig().CLOUDFRONT_DISTRIBUTION_ID, sync });
 }
 
 function nextPath(formData: FormData, fallback: string) {
@@ -345,21 +340,17 @@ export async function approveSiteAction(formData: FormData) {
   if (!found) redirect("/no-access");
   const config = loadConfig();
   await publishEdgeRedirects(siteId, liveHost(found.slug));
-  const before = found.currentSnapshotId
-    ? await db.select().from(snapshot).where(eq(snapshot.id, found.currentSnapshotId)).limit(1)
-    : [];
   const published = await approveImport({
     db,
     store: createBlobStore(config),
     siteId,
     snapshotId,
     host: liveHost(found.slug),
-    hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`
+    hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
+    invalidate: invalidateLive
   });
   if (!published.ok) redirect(await siteHref(siteId, "/edit"));
   await publishHostMap(liveHost(found.slug), published.publicPrefix);
-  const target = await db.select().from(snapshot).where(eq(snapshot.id, snapshotId)).limit(1);
-  await invalidateLive(before[0]?.storagePrefix, target[0]?.storagePrefix);
   redirect(nextPath(formData, await siteHref(siteId)));
 }
 
@@ -445,11 +436,11 @@ export async function approveChangeAction(formData: FormData) {
     host: found ? liveHost(found.slug) : undefined,
     hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
     runner: editor(),
-    appOrigin: config.APP_URL
+    appOrigin: config.APP_URL,
+    invalidate: invalidateLive
   });
   if (published.ok) {
     await publishHostMap(liveHost(found.slug), published.publicPrefix);
-    await invalidateLive(published.fromPrefix, published.storagePrefix);
   }
   redirect(nextPath(formData, await siteHref(siteId)));
 }
@@ -559,10 +550,6 @@ export async function rollbackAction(formData: FormData) {
   const found = rows[0];
   const snaps = await db.select().from(snapshot).where(eq(snapshot.id, snapshotId)).limit(1);
   const store = createBlobStore(config);
-  const fromRows = found?.currentSnapshotId
-    ? await db.select().from(snapshot).where(eq(snapshot.id, found.currentSnapshotId)).limit(1)
-    : [];
-  const publicPrefix = snaps[0] ? await publicPrefixFor(store, snaps[0].storagePrefix) : undefined;
   const rolled = await rollbackTo({
     db,
     siteId,
@@ -570,11 +557,14 @@ export async function rollbackAction(formData: FormData) {
     actorUserId: principal.id,
     host: found ? liveHost(found.slug) : undefined,
     hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
-    prefix: publicPrefix
+    prefix: livePrefix(siteId)
   });
-  if (rolled.ok) {
-    await publishHostMap(found ? liveHost(found.slug) : undefined, publicPrefix);
-    await invalidateLive(fromRows[0]?.storagePrefix, snaps[0]?.storagePrefix);
+  // Restoring the version that is already live repairs a sync that failed after the pointer moved.
+  const repair = found?.currentSnapshotId === snapshotId;
+  const storagePrefix = snaps[0]?.storagePrefix;
+  if ((rolled.ok || repair) && storagePrefix) {
+    const live = await syncSiteLive(db, store, siteId, invalidateLive);
+    await publishHostMap(found ? liveHost(found.slug) : undefined, live.publicPrefix);
   }
   redirect(await siteHref(siteId));
 }

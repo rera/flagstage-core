@@ -60,6 +60,10 @@ export function checkLines(checks: PublishChecks): string[] {
 /**
  * Keep the latest publish check on the import report, and leave a chat line
  * when something drifted or went missing. A clean publish clears the report.
+ *
+ * A publish that checked drift on some pages only (`driftScope`) leaves the
+ * drift already reported for every other page in place: those pages did not
+ * change, so what was true of them still is.
  */
 export async function notePublishChecks(
   db: Database,
@@ -73,21 +77,21 @@ export async function notePublishChecks(
     .at(-1);
   if (latest) {
     const report = asReport(latest.fidelityReport);
-    if (lines.length === 0) delete report.publishChecks;
-    else {
-      report.publishChecks = [
-        ...checks.drift.map((item) => ({
-          page: item.page,
-          kind: "drift",
-          detail: `${item.block} drifted. ${item.snippet.replace(/\s*\n\s*/g, " | ")}`
-        })),
-        ...checks.missing.map((item) => ({
-          page: item.page,
-          kind: item.kind,
-          detail: item.detail
-        }))
-      ];
-    }
+    const entries = [
+      ...(checks.driftScope ? carriedDrift(report.publishChecks, new Set(checks.driftScope)) : []),
+      ...checks.drift.map((item) => ({
+        page: item.page,
+        kind: "drift",
+        detail: `${item.block} drifted. ${item.snippet.replace(/\s*\n\s*/g, " | ")}`
+      })),
+      ...checks.missing.map((item) => ({
+        page: item.page,
+        kind: item.kind,
+        detail: item.detail
+      }))
+    ];
+    if (entries.length === 0) delete report.publishChecks;
+    else report.publishChecks = entries;
     await db
       .update(importRun)
       .set({ fidelityReport: report, updatedAt: new Date() })
@@ -104,6 +108,22 @@ export async function notePublishChecks(
     author: "system",
     body: `${head}\n${lines.join("\n")}`
   });
+}
+
+function carriedDrift(
+  previous: unknown,
+  checked: ReadonlySet<string>
+): Array<{ page: string; kind: string; detail: string }> {
+  if (!Array.isArray(previous)) return [];
+  const kept: Array<{ page: string; kind: string; detail: string }> = [];
+  for (const item of previous) {
+    if (!item || typeof item !== "object") continue;
+    const entry = item as { page?: unknown; kind?: unknown; detail?: unknown };
+    if (entry.kind !== "drift" || typeof entry.page !== "string") continue;
+    if (checked.has(entry.page) || typeof entry.detail !== "string") continue;
+    kept.push({ page: entry.page, kind: "drift", detail: entry.detail });
+  }
+  return kept;
 }
 
 function asReport(value: unknown): Record<string, unknown> {

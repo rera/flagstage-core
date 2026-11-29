@@ -28,6 +28,24 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
 
+  packages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build and pack every published package
+        run: node script/verify-packages.mjs
+      - name: Install the tarballs into the example site and run it
+        run: node script/check-consumer.mjs
+      - name: Publish dry run
+        run: pnpm -r publish --dry-run --no-git-checks --access public
+
   e2e:
     runs-on: ubuntu-latest
     timeout-minutes: 60

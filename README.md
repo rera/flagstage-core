@@ -74,7 +74,9 @@ Product settings are `flagstage.config.json`. Secrets stay in the environment lo
 
 A downstream repository can deploy its own stack from a pinned Core release. Pin one semver tag. Upgrade in a small pull request that moves the pin to the next tag, builds from that tag, and runs the downstream checks. Roll back by reverting that pull request. If the new version has already migrated the database, restore a backup before starting the previous image. See [Upgrading](docs/upgrading.md).
 
-The workspace packages are private, and the apps depend on each other with `workspace:*`. They are not published to npm. A pnpm git dependency on one workspace path, such as `github:rera/flagstage-core#vX.Y.Z&path:apps/web`, does not install. Pin the repository with a submodule at a tag.
+The apps (`apps/web`, `apps/worker`, `apps/cli`) are not libraries. They reach the world as container images, so a downstream deploys Core by pinning a tag, as this section describes. A pnpm git dependency on one workspace path, such as `github:rera/flagstage-core#vX.Y.Z&path:apps/web`, does not install. Pin the repository with a submodule at a tag.
+
+To write code against Core, such as a site-private importer or a build script, depend on the published packages instead. See [Consume Core as packages](#consume-core-as-packages).
 
 ```bash
 git submodule add https://github.com/rera/flagstage-core.git core
@@ -137,9 +139,53 @@ aws cloudformation deploy \
 
 `Name` is a short prefix for resource names. `AlarmEmail` is optional. Leave the importer model parameters at their defaults unless the stored importer setting uses another model.
 
+## Consume Core as packages
+
+A site repository can depend on Core instead of forking it. Eleven `@flagstage/*` packages build to ESM with type declarations, all on one version: `importer`, `sitebuild`, `publish`, `domains`, `storage`, `config`, `db`, `core`, `auth`, `ai`, and `analytics`. The `flagstage` umbrella package depends on all eleven and re-exports them under subpaths. They are published to public npm. The chat editor, forms, the UI kit, and the three apps stay private. The full list and the reason for each is in [docs/packages.md](docs/packages.md).
+
+Install only the packages you use, or everything through the umbrella:
+
+```bash
+npm install @flagstage/importer @flagstage/sitebuild @flagstage/publish
+npm install flagstage   # then: import { registerImporter } from "flagstage"; import { can } from "flagstage/core"
+```
+
+Nothing is published yet. To try the packages from a checkout, build and pack them, then install the tarballs into the example site:
+
+```bash
+pnpm install
+node script/verify-packages.mjs   # build and pack into .packs/
+node script/check-consumer.mjs    # install into examples/site-consumer and examples/umbrella-consumer, type-check, run
+```
+
+### Write a site-private plugin
+
+A plugin that belongs to one site lives in that site's repository. Today the extension point is the importer registry. Export an `Importer` and register it before an import is detected or run:
+
+```ts
+import { registerImporter, type Importer } from "@flagstage/importer";
+
+const acme: Importer = {
+  id: "acme-cms",
+  label: "Acme CMS",
+  detect: async (url, fetchPage) => {
+    /* return { match, confidence, evidence } or null */
+    return null;
+  },
+  run: async (options) => {
+    /* return an ImportResult */
+    throw new Error("not implemented");
+  }
+};
+
+registerImporter(acme);
+```
+
+[`examples/site-consumer`](examples/site-consumer) and [`examples/umbrella-consumer`](examples/umbrella-consumer) are working versions, one per install style, that CI installs from tarballs. [Write your own importer](docs/importers.md) describes the interface. The shipped web app and worker do not load a plugin module from config yet, so a site-private importer runs in the site repository's own process until the plugin framework lands. [docs/packages.md](docs/packages.md) covers what a plugin may import and how maintainers publish.
+
 ## Releases
 
-There are no git tags yet. A version is an annotated semver tag on `main`, named `vX.Y.Z`, for example `v0.1.0`. That tag is what a downstream pins. The workspace packages stay private. How to cut a tag is [RELEASING.md](RELEASING.md). CI does not create tags.
+There are no git tags yet. A version is an annotated semver tag on `main`, named `vX.Y.Z`, for example `v0.1.0`. That tag is what a downstream pins. Eleven workspace packages and the `flagstage` umbrella are also built for npm under that version. The rest stay private. How to cut a tag is [RELEASING.md](RELEASING.md). CI does not create tags and nothing is published yet.
 
 ## Contributing
 

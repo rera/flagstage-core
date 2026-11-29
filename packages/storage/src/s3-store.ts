@@ -71,14 +71,17 @@ export class S3BlobStore implements BlobStore {
     );
   }
 
-  async copy(fromKey: string, toKey: string): Promise<void> {
+  async copy(fromKey: string, toKey: string, options?: { contentType?: string }): Promise<void> {
     const from = assertSafeKey(fromKey);
     const to = assertSafeKey(toKey);
     await this.client.send(
       new CopyObjectCommand({
         Bucket: this.bucket,
         Key: to,
-        CopySource: encodeURI(`${this.bucket}/${from}`)
+        CopySource: encodeURI(`${this.bucket}/${from}`),
+        ...(options?.contentType
+          ? { ContentType: options.contentType, MetadataDirective: "REPLACE" as const }
+          : {})
       })
     );
   }

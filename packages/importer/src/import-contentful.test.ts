@@ -9,7 +9,12 @@ import { afterAll, describe, expect, it } from "vitest";
 
 import { account, importRun, site, siteRedirect, snapshot, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
-import type { BlobStore, StoredObject } from "@flagstage/storage";
+import {
+  openSource,
+  readOutputManifest,
+  type BlobStore,
+  type StoredObject
+} from "@flagstage/storage";
 
 import {
   contentfulImporter,
@@ -135,18 +140,19 @@ describe("Contentful import through runImport", () => {
     });
     expect(stored.snapshotId).toBeTruthy();
     const prefix = `snapshots/site-cf/${stored.snapshotId}/`;
+    const source = await openSource(store, prefix);
     const story = new TextDecoder().decode(
-      store.files.get(`${prefix}src/story/scheffler-holds-off-the-field-at-kapalua-1/index.html`)
-        ?.body
+      (await source.get("story/scheffler-holds-off-the-field-at-kapalua-1/index.html"))?.body
     );
     expect(story).toContain("Scheffler holds off the field at Kapalua");
-    expect(store.files.has(`${prefix}src/_templates/cf-story.html`)).toBe(true);
-    expect(store.files.has(`${prefix}src/.flagstage/contentful/state.json`)).toBe(true);
-    expect(store.files.has(`${prefix}src/assets/contentful/asset001/hero-1.jpg`)).toBe(true);
+    expect(source.refs.has("_templates/cf-story.html")).toBe(true);
+    expect(source.refs.has(".flagstage/contentful/state.json")).toBe(true);
+    expect(source.refs.has("assets/contentful/asset001/hero-1.jpg")).toBe(true);
+    const built = (await readOutputManifest(store, prefix))?.files ?? {};
     expect(
-      store.files.has(`${prefix}out/story/scheffler-holds-off-the-field-at-kapalua-1/index.html`)
+      Object.hasOwn(built, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html")
     ).toBe(true);
-    expect(store.files.has(`${prefix}out/_templates/cf-story.html`)).toBe(false);
+    expect(Object.hasOwn(built, "_templates/cf-story.html")).toBe(false);
     expect([...store.files.keys()].filter((key) => key.startsWith("imports/"))).toEqual([]);
 
     const row = (await db.select().from(importRun).where(eq(importRun.id, "run-1")))[0];
@@ -185,9 +191,11 @@ describe("Contentful import through runImport", () => {
     });
     await queue(db, "run-a", mock.token);
     const first = await runImport(input("run-a"));
-    const firstFiles = [...store.files.keys()].filter((key) =>
-      key.includes(`${first.snapshotId}/src/story/`)
-    );
+    const storyPaths = async (snapshotId: string | undefined) =>
+      [...(await openSource(store, `snapshots/site-cf/${snapshotId}/`)).refs.keys()].filter(
+        (path) => path.startsWith("story/")
+      );
+    const firstFiles = await storyPaths(first.snapshotId);
     expect(firstFiles).toHaveLength(5);
 
     const renamed = structuredClone(mock.entries.get("story0002")) as Entry;
@@ -198,9 +206,7 @@ describe("Contentful import through runImport", () => {
     const second = await runImport(input("run-b"));
     expect(second.snapshotId).toBeTruthy();
     expect(second.snapshotId).not.toBe(first.snapshotId);
-    const secondFiles = [...store.files.keys()]
-      .filter((key) => key.includes(`${second.snapshotId}/src/story/`))
-      .map((key) => key.split("/src/")[1]);
+    const secondFiles = await storyPaths(second.snapshotId);
     expect(secondFiles).toHaveLength(5);
     expect(secondFiles).toContain("story/renamed-story/index.html");
     expect(mock.requests.slice(before).some((request) => request.url.includes("sync_token="))).toBe(

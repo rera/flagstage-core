@@ -20,8 +20,30 @@ docker compose up -d
 
 That file is not the production layout. On AWS, upgrading is running `./deploy.sh` for the new version. This repository does not deploy from CI.
 
+## Snapshot source manifests
+
+From the version that stores a snapshot's source as a manifest, an edit, a skill save, or an import writes `.flagstage/source.json` and shared blobs instead of a `src/` tree. Earlier images read only `src/`, so to them such a snapshot is a site with no files.
+
+1. While `./deploy.sh` runs, the old web task and the new chat function can both be up for a few minutes. Ask editors not to chat, save skills, or import until `/api/ready` on the new version returns 200. If an edit made during the deploy dropped pages, undo it. Its parent snapshot is unchanged.
+2. Do not redeploy an earlier image once this version has written snapshots. Restore the backup instead, the same as after a migration.
+
+## Publishing to a stable live prefix
+
+A published site is served from `live/<site id>/` in the bucket instead of a new `snapshots/.../out/` prefix for each publish. What to know when you upgrade to the version that adds it:
+
+1. The viewer-response function in the template learns the `/live/` prefix. Without it, files under `live/` are served without the cache headers that function sets. The template makes the web service and the chat function wait for that function, so one `./deploy.sh` run publishes it before any new code can publish. If you roll out the image some other way, update the stack first.
+2. Nothing else is needed. The first publish after the upgrade writes the whole site into the live prefix, points the hostname at it, and does not invalidate the CDN, because nothing was cached under the new prefix. That one publish is the only one whose cost follows the size of the site. Until a site is published again, its hostname keeps serving the prefix it already had.
+
+Publishing to the same prefix is not atomic: while a large publish runs, a visitor can get a mix of old and new files. Files that pages depend on are written before the pages, and removals come last.
+
+If the stack update rolls back after a site was published to `live/`, that site keeps working. The earlier viewer-request function only puts the hostname's prefix in front of the path. The earlier viewer-response function does not set cache headers under `live/`, so those files get CloudFront's default caching until the site is published again from the restored version, which moves it back to a snapshot prefix.
+
+## The first edit on a site that already exists
+
+A site imported before these versions has its source as a `src/` tree and no build index. Its first edit reads the whole tree once, stores it as a manifest of content-addressed files, builds the whole site once to write the index, and writes the analytics beacon into every page if the snapshot has no record of it. That edit costs what every edit used to. The edits after it cost what they change.
+
 ## Rolling back
 
-Redeploy the previous image only if that image's schema matches the database. If the new version ran a migration, restore the backup instead of starting the old image against the new schema. Published snapshots are files in the bucket or `FS_STORAGE_DIR`. Restoring the database without those files, or the files without the database, leaves sites pointing at missing snapshots.
+Redeploy the previous image only if that image's schema matches the database. If the new version ran a migration, restore the backup instead of starting the old image against the new schema. Published snapshots are files in the bucket or `FS_STORAGE_DIR`, and the live tree is a copy of one of them. Restoring the database without those files, or the files without the database, leaves sites pointing at missing snapshots.
 
 There is no phone-home and no automatic upgrade.

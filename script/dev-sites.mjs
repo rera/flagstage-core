@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Dev-only static server for published sites. Reads hostmap.json and serves
-// that prefix. New snapshots point the map at out/. AWS serves the same prefix
+// that prefix. A published site maps to live/<siteId>/. AWS serves the same prefix
 // from S3 through CloudFront.
 // The app does not serve live HTML.
 

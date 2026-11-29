@@ -1,0 +1,129 @@
+{
+  "name": "flagstage",
+  "version": "0.1.0",
+  "description": "Flagstage Core in one install: every @flagstage/* package re-exported under a subpath.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rera/flagstage-core.git",
+    "directory": "packages/flagstage"
+  },
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ai": "./src/ai.ts",
+    "./analytics": "./src/analytics.ts",
+    "./auth": "./src/auth.ts",
+    "./config": "./src/config.ts",
+    "./core": "./src/core.ts",
+    "./db": "./src/db.ts",
+    "./domains": "./src/domains.ts",
+    "./importer": "./src/importer.ts",
+    "./publish": "./src/publish.ts",
+    "./sitebuild": "./src/sitebuild.ts",
+    "./storage": "./src/storage.ts",
+    "./core/skill-document": "./src/core-skill-document.ts",
+    "./db/schema": "./src/db-schema.ts",
+    "./db/migrate": "./src/db-migrate.ts",
+    "./publish/when": "./src/publish-when.ts"
+  },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./ai": {
+        "types": "./dist/ai.d.ts",
+        "default": "./dist/ai.js"
+      },
+      "./analytics": {
+        "types": "./dist/analytics.d.ts",
+        "default": "./dist/analytics.js"
+      },
+      "./auth": {
+        "types": "./dist/auth.d.ts",
+        "default": "./dist/auth.js"
+      },
+      "./config": {
+        "types": "./dist/config.d.ts",
+        "default": "./dist/config.js"
+      },
+      "./core": {
+        "types": "./dist/core.d.ts",
+        "default": "./dist/core.js"
+      },
+      "./db": {
+        "types": "./dist/db.d.ts",
+        "default": "./dist/db.js"
+      },
+      "./domains": {
+        "types": "./dist/domains.d.ts",
+        "default": "./dist/domains.js"
+      },
+      "./importer": {
+        "types": "./dist/importer.d.ts",
+        "default": "./dist/importer.js"
+      },
+      "./publish": {
+        "types": "./dist/publish.d.ts",
+        "default": "./dist/publish.js"
+      },
+      "./sitebuild": {
+        "types": "./dist/sitebuild.d.ts",
+        "default": "./dist/sitebuild.js"
+      },
+      "./storage": {
+        "types": "./dist/storage.d.ts",
+        "default": "./dist/storage.js"
+      },
+      "./core/skill-document": {
+        "types": "./dist/core-skill-document.d.ts",
+        "default": "./dist/core-skill-document.js"
+      },
+      "./db/schema": {
+        "types": "./dist/db-schema.d.ts",
+        "default": "./dist/db-schema.js"
+      },
+      "./db/migrate": {
+        "types": "./dist/db-migrate.d.ts",
+        "default": "./dist/db-migrate.js"
+      },
+      "./publish/when": {
+        "types": "./dist/publish-when.d.ts",
+        "default": "./dist/publish-when.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsup --config ../../tsup.config.ts",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@flagstage/ai": "workspace:*",
+    "@flagstage/analytics": "workspace:*",
+    "@flagstage/auth": "workspace:*",
+    "@flagstage/config": "workspace:*",
+    "@flagstage/core": "workspace:*",
+    "@flagstage/db": "workspace:*",
+    "@flagstage/domains": "workspace:*",
+    "@flagstage/importer": "workspace:*",
+    "@flagstage/publish": "workspace:*",
+    "@flagstage/sitebuild": "workspace:*",
+    "@flagstage/storage": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
