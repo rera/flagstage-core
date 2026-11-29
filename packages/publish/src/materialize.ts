@@ -40,7 +40,14 @@ export { ensureSourceLayout };
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const PLUGIN_BUILD_HOOKS = ["index", "generate", "transform", "edge", "client"] as const;
+const PLUGIN_BUILD_HOOKS = [
+  "index",
+  "generate",
+  "transform",
+  "edge",
+  "client",
+  "collections"
+] as const;
 
 /** How many snapshot objects a publish reads from storage at once. */
 export const SNAPSHOT_DOWNLOAD_CONCURRENCY = 8;

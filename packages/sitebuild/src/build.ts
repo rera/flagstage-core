@@ -11,7 +11,13 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
-import { PLUGINS_PATH, PluginBuild, PluginBuildError, PluginConfigError } from "@flagstage/plugins";
+import {
+  CollectionsError,
+  PLUGINS_PATH,
+  PluginBuild,
+  PluginBuildError,
+  PluginConfigError
+} from "@flagstage/plugins";
 
 import { SiteBuildError } from "./errors";
 import { articleFrom, fsListingsSource, renderListingsFrom, type ListingArticle } from "./listings";
@@ -148,7 +154,8 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
       includes,
       nested: nestedIncludes(source),
       ...(wantsListings ? { articles } : {}),
-      listings: listingKeys.sort()
+      listings: listingKeys.sort(),
+      ...(plugins ? { content: plugins.records(), collectionPages: plugins.collectionPages() } : {})
     };
     const diff: BuildDiff = options.previous
       ? diffManifests(options.previous, manifest)
@@ -220,6 +227,8 @@ function withPlugins<T>(run: () => T): T {
   try {
     return run();
   } catch (error) {
+    if (error instanceof CollectionsError)
+      throw new SiteBuildError("bad-collections", error.message);
     if (error instanceof PluginConfigError || error instanceof PluginBuildError) {
       throw new SiteBuildError("bad-plugins", `${error.message} (${PLUGINS_PATH})`);
     }

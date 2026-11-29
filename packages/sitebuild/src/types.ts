@@ -1,3 +1,5 @@
+import type { PageFacts } from "@flagstage/plugins";
+
 import type { ListingArticle } from "./listings";
 
 /**
@@ -14,6 +16,14 @@ export interface BuildIndex {
   articles?: Record<string, ListingArticle>;
   /** Public keys the listings wrote, and that replaced a page of the same name. */
   listings: string[];
+  /**
+   * The content index: one record per public page. Present when the site has
+   * `.flagstage/collections.json` or a plugin with a build hook is on. The next
+   * build starts from it and replaces only the records of pages that changed.
+   */
+  content?: PageFacts[];
+  /** Source paths of the pages that have collection blocks. */
+  collectionPages?: string[];
 }
 
 /**

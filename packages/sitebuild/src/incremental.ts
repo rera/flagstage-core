@@ -1,3 +1,5 @@
+import { COLLECTIONS_PATH, PluginBuild } from "@flagstage/plugins";
+
 import { SiteBuildError } from "./errors";
 import {
   articleFrom,
@@ -14,6 +16,7 @@ const INCLUDE_MARK = "<!--#include";
 const LISTINGS_PATH = ".flagstage/listings.json";
 const DEFAULT_TEMPLATE = "_templates/listing.html";
 const PRIVATE = new Set<string>(PRIVATE_DIRECTORIES);
+const TEMPLATES = "_templates/";
 
 export interface IncrementalOptions {
   previous: { manifest: BuildManifest; index: BuildIndex };
@@ -52,9 +55,16 @@ export function isPublicPath(rel: string): boolean {
  * only the ones whose bytes differ are reported. Pages nothing touched are
  * not read.
  *
+ * A site with `.flagstage/collections.json` keeps its content index in the
+ * build index. Only the records of changed pages are replaced. Pages with
+ * collection blocks are rendered again when a record, the collections file,
+ * or a template changed, and left as they are otherwise.
+ *
  * The result is what {@link buildSite} would produce for the whole tree. It
  * returns null when the previous build does not hold enough to know that
- * (listings were switched on), and the caller builds the whole site.
+ * (listings or collections were switched on or off), and the caller builds
+ * the whole site. The caller also builds the whole site when a plugin has a
+ * build hook, since this function runs no plugin.
  */
 export async function buildIncremental(
   options: IncrementalOptions
@@ -62,6 +72,8 @@ export async function buildIncremental(
   const { previous, paths } = options;
   const wantsListings = paths.has(LISTINGS_PATH);
   if (wantsListings && !previous.index.articles) return null;
+  const wantsContent = paths.has(COLLECTIONS_PATH);
+  if (wantsContent !== (previous.index.content !== undefined)) return null;
 
   let reads = 0;
   const readBytes = async (path: string): Promise<Buffer | null> => {
@@ -77,6 +89,23 @@ export async function buildIncremental(
 
   const fragments = new Map<string, string>();
   const stitch = lazyStitcher(fragments, paths, readBytes);
+
+  const held = new Map<string, string>();
+  if (wantsContent) {
+    for (const path of paths) {
+      if (path !== COLLECTIONS_PATH && !path.startsWith(TEMPLATES)) continue;
+      const body = await readBytes(path);
+      if (body) held.set(path, body.toString("utf8"));
+    }
+  }
+  const content = wantsContent
+    ? PluginBuild.create({
+        configText: null,
+        readFile: (path) => held.get(path) ?? null,
+        previous: previous.index.content
+      })
+    : null;
+  if (wantsContent && !content) return null;
 
   const changedFragments = new Set<string>();
   for (const path of [...options.changed, ...options.removed]) {
@@ -115,6 +144,7 @@ export async function buildIncremental(
     delete files[path];
     delete includes[path];
     delete articles[path];
+    content?.remove(path);
   }
 
   async function rebuild(rel: string): Promise<void> {
@@ -136,11 +166,36 @@ export async function buildIncremental(
       if (article) articles[rel] = article;
       else delete articles[rel];
     }
+    if (content && isHtml(rel)) out = Buffer.from(content.page(rel, out.toString("utf8")), "utf8");
     rebuilt.set(rel, out);
     files[rel] = sha256(out);
   }
 
   for (const rel of [...pages].sort()) await rebuild(rel);
+
+  const rendered = new Map<string, Buffer>();
+  let collectionPages = previous.index.collectionPages ?? [];
+  if (content) {
+    const rules = [...options.changed, ...options.removed].some(
+      (path) => path === COLLECTIONS_PATH || path.startsWith(TEMPLATES)
+    );
+    if (rules || content.changedRecords().size > 0) {
+      for (const rel of collectionPages) if (!pages.has(rel)) await rebuild(rel);
+    }
+    const fed = new Set([...pages, ...collectionPages].filter((rel) => rebuilt.has(rel)));
+    for (const file of content.finish({ changed: { all: false, paths: fed } })) {
+      const body = Buffer.from(file.body);
+      rendered.set(file.path, body);
+      files[file.path] = sha256(body);
+    }
+    const removedPages = new Set(options.removed);
+    collectionPages = [
+      ...new Set([
+        ...collectionPages.filter((rel) => !rebuilt.has(rel) && !removedPages.has(rel)),
+        ...content.collectionPages()
+      ])
+    ].sort();
+  }
 
   const listed = new Map<string, Buffer>();
   if (wantsListings) {
@@ -164,7 +219,7 @@ export async function buildIncremental(
   const diff = diffManifests(previous.manifest, manifest);
   const outputs = new Map<string, Buffer>();
   for (const key of diff.changed) {
-    const out = listed.get(key) ?? rebuilt.get(key);
+    const out = rendered.get(key) ?? listed.get(key) ?? rebuilt.get(key);
     if (!out) throw new Error(`No built bytes for ${key}`);
     outputs.set(key, out);
   }
@@ -173,7 +228,8 @@ export async function buildIncremental(
     includes,
     nested,
     ...(wantsListings ? { articles } : {}),
-    listings: [...listed.keys()].sort()
+    listings: [...listed.keys()].sort(),
+    ...(content ? { content: content.records(), collectionPages } : {})
   };
   return { manifest, diff, index, outputs, reads };
 }

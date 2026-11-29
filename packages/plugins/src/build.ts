@@ -1,3 +1,11 @@
+import {
+  COLLECTIONS_PATH,
+  CollectionsError,
+  hasCollections,
+  parseCollectionsFile,
+  renderCollections,
+  type CollectionsFile
+} from "./collections";
 import { EDGE_FILE, serializeEdgeRules } from "./edge";
 import { extractPageFacts, isHtmlPath, publicUrl } from "./facts";
 import {
@@ -10,6 +18,7 @@ import {
 import { PluginConfigError, parsePluginsFile, resolvePlugins, type ResolvedPlugin } from "./config";
 import type {
   ChangedSet,
+  CollectionSource,
   ConsentCategory,
   EdgeRule,
   GeneratedFile,
@@ -31,7 +40,7 @@ export class PluginBuildError extends Error {
 
 const PRIVATE = new Set(["_inc", "_templates", ".flagstage"]);
 
-const BUILD_HOOKS = ["index", "generate", "transform", "edge", "client"] as const;
+const BUILD_HOOKS = ["index", "generate", "transform", "edge", "client", "collections"] as const;
 
 export type PluginBuildOptions = {
   /** Text of `.flagstage/plugins.json`, or null when the site has none. */
@@ -39,6 +48,12 @@ export type PluginBuildOptions = {
   site?: SiteInfo;
   /** Read one source file as text. */
   readFile(path: string): string | null;
+  /**
+   * The content index of an earlier build. A build that feeds only the pages
+   * that changed starts from it, and {@link PluginBuild.remove}s the ones
+   * that are gone.
+   */
+  previous?: readonly PageFacts[];
 };
 
 export type FinishOptions = {
@@ -53,7 +68,11 @@ export type FinishOptions = {
  * and transformed as it passes, so memory does not grow with the site.
  */
 export class PluginBuild {
-  private readonly facts: PageFacts[] = [];
+  private readonly facts = new Map<string, PageFacts>();
+  private readonly touched = new Set<string>();
+  /** Pages with collection blocks, held until the index is whole. */
+  private readonly deferred = new Map<string, string>();
+  private readonly collections: CollectionsFile | null;
   private readonly clientEntries: IslandEntry[];
   private readonly clientFiles: GeneratedFile[];
   private readonly consent: IslandsManifest["defaults"];
@@ -75,9 +94,14 @@ export class PluginBuild {
     this.clientEntries = entries;
     this.clientFiles = files;
     this.consent = this.consentDefaults();
+    for (const page of options.previous ?? []) this.facts.set(page.path, page);
+    this.collections = parseCollections(options.readFile);
   }
 
-  /** Null when no enabled plugin has a build hook, so a plain site pays nothing. */
+  /**
+   * Null when no enabled plugin has a build hook and the site has no
+   * `.flagstage/collections.json`, so a plain site pays nothing.
+   */
   static create(options: PluginBuildOptions): PluginBuild | null {
     const file = parsePluginsFile(options.configText);
     const active = resolvePlugins(file)
@@ -86,8 +110,29 @@ export class PluginBuild {
       .sort(
         (a, b) => b.plugin.priority - a.plugin.priority || a.plugin.id.localeCompare(b.plugin.id)
       );
-    if (active.length === 0) return null;
+    if (active.length === 0 && options.readFile(COLLECTIONS_PATH) === null) return null;
     return new PluginBuild(active, options, options.site ?? {});
+  }
+
+  /** The content index as it stands: one record per page fed so far, sorted by path. */
+  records(): PageFacts[] {
+    return [...this.facts.values()].sort(byPath);
+  }
+
+  /** Paths whose record is new, different, or gone since `previous`. */
+  changedRecords(): ReadonlySet<string> {
+    return this.touched;
+  }
+
+  /** Source paths of the pages that carry collection blocks. */
+  collectionPages(): string[] {
+    return [...this.deferred.keys()].sort();
+  }
+
+  /** Drop the record of a page that is gone. */
+  remove(path: string): void {
+    if (this.facts.delete(path)) this.touched.add(path);
+    this.deferred.delete(path);
   }
 
   /** Index one public page and return its HTML as the output should have it. */
@@ -100,8 +145,15 @@ export class PluginBuild {
       const added = this.guard(item, () => hook({ path, html, facts }, this.context(item)));
       if (added) facts.fields[item.plugin.id] = added;
     }
-    this.facts.push(facts);
-    return this.transform(path, html);
+    const before = this.facts.get(path);
+    if (!before || JSON.stringify(before) !== JSON.stringify(facts)) {
+      this.touched.add(path);
+      this.facts.set(path, facts);
+    }
+    const out = this.transform(path, html);
+    if (hasCollections(out)) this.deferred.set(path, out);
+    else this.deferred.delete(path);
+    return out;
   }
 
   /** Run `transform` on a page that is not indexed, such as a generated listing. */
@@ -115,10 +167,17 @@ export class PluginBuild {
     return this.clientEntries.length > 0 ? injectLoader(out) : out;
   }
 
-  /** Run `generate`, `edge`, and write the client loader. */
+  /**
+   * Run `generate` and `edge`, write the client loader, and render the
+   * collection blocks. A page that has blocks comes back here with them
+   * filled and `replaces` set, since it could not be rendered before the
+   * whole index was known.
+   */
   finish(finish: FinishOptions = {}): GeneratedFile[] {
-    const pages = [...this.facts].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const pages = this.records();
     const index: SiteIndex = { pages };
+    this.sources = this.collectionSources();
+    this.index = index;
     const changed: ChangedSet = finish.changed ?? {
       all: true,
       paths: new Set(pages.map((page) => page.path))
@@ -135,6 +194,9 @@ export class PluginBuild {
       }
       out.set(path, { ...file, path, owner });
     };
+    for (const [path, html] of [...this.deferred].sort(([a], [b]) => (a < b ? -1 : 1))) {
+      add("flagstage", { path, body: this.collect(path, html), replaces: true });
+    }
     const rules: EdgeRule[] = [];
     for (const item of this.active) {
       const generate = item.plugin.hooks.generate;
@@ -172,7 +234,44 @@ export class PluginBuild {
   private finishFile(owner: string, file: GeneratedFile, finish: FinishOptions): GeneratedFile {
     if (!isHtmlPath(file.path) || typeof file.body !== "string") return file;
     const html = finish.prepare ? finish.prepare(file.path, file.body) : file.body;
-    return { ...file, body: this.transform(file.path, html) };
+    return { ...file, body: this.collect(file.path, this.transform(file.path, html)) };
+  }
+
+  private sources: Record<string, CollectionSource> = {};
+  private index: SiteIndex = { pages: [] };
+
+  private collect(path: string, html: string): string {
+    if (!hasCollections(html)) return html;
+    return renderCollections(html, path, {
+      config: this.collections,
+      index: this.index,
+      sources: this.sources,
+      readFile: this.options.readFile
+    });
+  }
+
+  private collectionSources(): Record<string, CollectionSource> {
+    const sources: Record<string, CollectionSource> = {};
+    const owners = new Map<string, string>();
+    for (const item of this.active) {
+      const hook = item.plugin.hooks.collections;
+      if (!hook) continue;
+      const provided = this.guard(item, () =>
+        hook({ ...this.context(item), readFile: this.options.readFile })
+      );
+      for (const [name, source] of Object.entries(provided)) {
+        const owner = owners.get(name);
+        if (owner) {
+          throw new PluginBuildError(
+            `Plugin "${item.plugin.id}" and plugin "${owner}" both provide the collection source "${name}".`,
+            item.plugin.id
+          );
+        }
+        owners.set(name, item.plugin.id);
+        sources[name] = (request) => this.guard(item, () => source(request));
+      }
+    }
+    return sources;
   }
 
   private consentDefaults(): IslandsManifest["defaults"] {
@@ -196,11 +295,25 @@ export class PluginBuild {
     try {
       return run();
     } catch (error) {
-      if (error instanceof PluginBuildError || error instanceof PluginConfigError) throw error;
+      if (
+        error instanceof PluginBuildError ||
+        error instanceof PluginConfigError ||
+        error instanceof CollectionsError
+      ) {
+        throw error;
+      }
       const detail = error instanceof Error ? error.message : String(error);
       throw new PluginBuildError(`Plugin "${item.plugin.id}" failed. ${detail}`, item.plugin.id);
     }
   }
+}
+
+function byPath(a: PageFacts, b: PageFacts): number {
+  return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
+}
+
+function parseCollections(readFile: (path: string) => string | null): CollectionsFile | null {
+  return parseCollectionsFile(readFile(COLLECTIONS_PATH));
 }
 
 function safeOutputPath(owner: string, path: string): string {

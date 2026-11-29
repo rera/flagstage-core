@@ -16,8 +16,21 @@ export type SourceData = {
   data: unknown;
 };
 
-/** The facts every plugin can read. One record per public page. */
+/**
+ * One record of the content index, one per public page. Plugins and the
+ * template language read it. Nothing in it names a site or a source.
+ */
 export type PageFacts = {
+  /**
+   * Stable identity that other records refer to. The page's own
+   * `flagstage:id`, or its JSON-LD identifier, or its file path.
+   */
+  id: string;
+  /**
+   * What kind of content the page is, such as `article` or `page`. From
+   * `flagstage:type`, then JSON-LD (`article`), then `og:type`.
+   */
+  type: string;
   /** File path in the build output, such as `news/story.html`. */
   path: string;
   /** Public URL path, such as `/news/story.html`. */
@@ -26,9 +39,23 @@ export type PageFacts = {
   description: string;
   /** ISO 8601 or whatever the page declared. Empty when the page has no date. */
   date: string;
+  /** Author names, joined with a comma. Empty when the page has none. */
+  author: string;
+  /** The first category. `taxonomy.category` has all of them. */
   section: string;
   tags: string[];
+  /**
+   * Terms by taxonomy: `category`, `series`, `tags`, and any a page names with
+   * `<meta name="flagstage:taxonomy:{name}">`. Empty taxonomies are left out.
+   */
+  taxonomy: Record<string, string[]>;
+  /** Other records this page points at, by id or by URL path. Explicit, in the page's order. */
+  refs: string[];
   image: string;
+  imageAlt: string;
+  /** Pixels, or 0 when the page does not say. */
+  imageWidth: number;
+  imageHeight: number;
   /** Plugin-defined facts, keyed by plugin id. */
   fields: Record<string, unknown>;
 };
@@ -78,6 +105,24 @@ export type GenerateContext<S> = HookContext<S> & {
   /** Read a source file as text, or null when it does not exist. */
   readFile(path: string): string | null;
 };
+
+/** What a collection source gets. */
+export type CollectionRequest = {
+  /** The page the block is on, from the index. Null for a page the index does not hold. */
+  page: PageFacts | null;
+  index: SiteIndex;
+  /** The block's attributes, after the named collection's defaults. */
+  args: Record<string, string>;
+};
+
+/** A page in a collection, and the slot a plugin put it in, such as `lead`. */
+export type CollectionItem = { page: PageFacts; slot?: string };
+
+/**
+ * Where a collection block gets its items. The block's own `limit` and
+ * template apply to what it returns.
+ */
+export type CollectionSource = (request: CollectionRequest) => CollectionItem[];
 
 export type EdgeRule =
   | {
@@ -337,6 +382,13 @@ export type PluginHooks<S> = {
    * crawled page at one of them as replaced, not lost.
    */
   claimedPaths?(ctx: HookContext<S> & { readFile(path: string): string | null }): string[];
+  /**
+   * Item sources for collection blocks, by name. A block asks for one with
+   * `source="name"`. Runs once per build, after every page is indexed.
+   */
+  collections?(
+    ctx: HookContext<S> & { readFile(path: string): string | null }
+  ): Record<string, CollectionSource>;
   /** Redirects and rewrites the host should apply. */
   edge?(
     ctx: HookContext<S> & { index: SiteIndex; readFile(path: string): string | null }
