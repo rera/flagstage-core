@@ -6,7 +6,14 @@ import { getImporterSettings } from "@flagstage/core";
 import type { Database } from "@flagstage/db";
 import { importRun, site, snapshot } from "@flagstage/db";
 import { ensurePlugins } from "@flagstage/publish";
-import { parsePluginsFile, type DiscoverySampling, type PluginsFile } from "@flagstage/plugins";
+import {
+  DISCOVERY_PATH,
+  PLUGINS_PATH,
+  parsePluginsFile,
+  type DiscoveryReport,
+  type DiscoverySampling,
+  type PluginsFile
+} from "@flagstage/plugins";
 import { importPrefix, openSource, type BlobStore } from "@flagstage/storage";
 
 import { withImportBaseline } from "./baseline";
@@ -133,6 +140,32 @@ async function notify(db: Database, siteId: string) {
   }
 }
 
+async function priorDiscovery(input: {
+  db: Database;
+  store: BlobStore;
+  siteId: string;
+}): Promise<{ existing?: PluginsFile; previous?: DiscoveryReport }> {
+  const read = await previousSourceFor(input.db, input.store, input.siteId);
+  if (!read) return {};
+  const [plugins, discovery] = await Promise.all([
+    read(PLUGINS_PATH),
+    read(DISCOVERY_PATH)
+  ]);
+  let previous: DiscoveryReport | undefined;
+  if (discovery) {
+    try {
+      const parsed = JSON.parse(new TextDecoder().decode(discovery)) as DiscoveryReport;
+      if (parsed.version === 1) previous = parsed;
+    } catch {
+      previous = undefined;
+    }
+  }
+  return {
+    ...(plugins ? { existing: parsePluginsFile(new TextDecoder().decode(plugins)) } : {}),
+    ...(previous ? { previous } : {})
+  };
+}
+
 export async function runImport(input: {
   db: Database;
   store: BlobStore;
@@ -210,14 +243,18 @@ export async function runImport(input: {
       })
     );
     const discovery = await discoveryOptions(input.db, input.importRunId);
+    const prior = await priorDiscovery(input);
     const handedOff = discoverForImport(imported, {
       importer: sourceName,
       sourceUrl: input.sourceUrl,
       siteId: input.siteId,
       existing:
-        typeof input.existingPlugins === "string"
-          ? parsePluginsFile(input.existingPlugins)
-          : (input.existingPlugins ?? undefined),
+        input.existingPlugins === undefined
+          ? prior.existing
+          : typeof input.existingPlugins === "string"
+            ? parsePluginsFile(input.existingPlugins)
+            : (input.existingPlugins ?? undefined),
+      previous: prior.previous,
       ...discovery
     }).result;
     const scaffolded = await scaffoldSite(extractSharedBlocks(handedOff), {

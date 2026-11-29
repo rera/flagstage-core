@@ -17,8 +17,11 @@ export function pluginSecretsKey(env: {
   BETTER_AUTH_SECRET: string;
 }): Buffer {
   if (env.PLUGIN_SECRETS_KEY) {
+    if (!/^[A-Za-z0-9+/]{43}=$/.test(env.PLUGIN_SECRETS_KEY)) {
+      throw new Error("PLUGIN_SECRETS_KEY must be 32 bytes, base64 encoded.");
+    }
     const key = Buffer.from(env.PLUGIN_SECRETS_KEY, "base64");
-    if (key.length !== 32) {
+    if (key.length !== 32 || key.toString("base64") !== env.PLUGIN_SECRETS_KEY) {
       throw new Error("PLUGIN_SECRETS_KEY must be 32 bytes, base64 encoded.");
     }
     return key;

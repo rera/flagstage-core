@@ -208,9 +208,10 @@ function safeOutputPath(owner: string, path: string): string {
     parts.some((part) => part === "" || part === "." || part === "..");
   if (bad)
     throw new PluginBuildError(`Plugin "${owner}" generated an unsafe path "${path}".`, owner);
-  if (PRIVATE.has(parts[0] ?? "")) {
+  const privateDirectory = parts.find((part) => PRIVATE.has(part));
+  if (privateDirectory) {
     throw new PluginBuildError(
-      `Plugin "${owner}" cannot generate into ${parts[0]}/ ("${path}").`,
+      `Plugin "${owner}" cannot generate into ${privateDirectory}/ ("${path}").`,
       owner
     );
   }

@@ -380,6 +380,12 @@ describe("importer to plugin wiring", () => {
     const { db, client } = await database("again");
     try {
       const store = memoryStore();
+      await store.put(
+        `snapshots/again/prior/src/${PLUGINS_PATH}`,
+        ENC.encode(`${JSON.stringify(existing)}\n`),
+        "application/json"
+      );
+      await db.update(site).set({ draftSnapshotId: "prior" }).where(eq(site.id, "again"));
       registerImporter({
         id: "again-source",
         label: "Again",
@@ -407,8 +413,7 @@ describe("importer to plugin wiring", () => {
         sourceUrl: "https://example.test",
         appOrigin: "https://app.example.com",
         caps: { maxDepth: 1 },
-        source: "again-source",
-        existingPlugins: existing
+        source: "again-source"
       });
       const id = run.snapshotId ?? "";
       const { plugins, discovery } = stored(store, id, "again");

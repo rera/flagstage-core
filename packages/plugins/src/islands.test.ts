@@ -68,14 +68,20 @@ describe("buildClientModules", () => {
 
 type Win = Record<string, unknown> & {
   flagstage?: {
-    consent: { set(c: object): void; get(): Record<string, boolean>; revoke(c: string): void };
+    consent: {
+      set(c: object): void;
+      get(): Record<string, boolean>;
+      grant(c: string): void;
+      revoke(c: string): void;
+    };
   };
 };
 
 function runLoader(
   modules: unknown[],
   defaults: Record<string, boolean>,
-  stored: Record<string, boolean> = {}
+  stored: Record<string, boolean> = {},
+  idleCallbacks?: Array<() => void>
 ) {
   const imported: string[] = [];
   const store: Record<string, string> = Object.keys(stored).length
@@ -90,6 +96,12 @@ function runLoader(
       return 0;
     }
   };
+  if (idleCallbacks) {
+    window.requestIdleCallback = (callback: () => void) => {
+      idleCallbacks.push(callback);
+      return 0;
+    };
+  }
   const document = {
     readyState: "complete",
     addEventListener: () => undefined,
@@ -118,6 +130,7 @@ function runLoader(
     },
     console,
     setTimeout: window.setTimeout,
+    requestIdleCallback: window.requestIdleCallback,
     import: undefined
   });
   const source = LOADER_SOURCE.replace(/\bimport\(entry\.src\)/, "__import(entry.src)");
@@ -168,6 +181,21 @@ describe("the loader", () => {
     expect(refused.imported).toEqual([]);
     const byDefault = runLoader([mod("b", "analytics")], { analytics: true });
     expect(byDefault.imported).toEqual(["/_flagstage/m/b.js"]);
+  });
+
+  it("does not start a deferred module after its consent is revoked", () => {
+    const idleCallbacks: Array<() => void> = [];
+    const { imported, window } = runLoader(
+      [mod("b", "analytics", { when: "idle" })],
+      {},
+      {},
+      idleCallbacks
+    );
+    window.flagstage?.consent.grant("analytics");
+    expect(idleCallbacks).toHaveLength(1);
+    window.flagstage?.consent.revoke("analytics");
+    idleCallbacks[0]?.();
+    expect(imported).toEqual([]);
   });
 
   it("never lets a visitor switch off necessary", () => {

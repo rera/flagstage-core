@@ -13,7 +13,10 @@ beforeEach(() => {
     id: "scores",
     label: "Scores",
     settings: z.object({ event: z.string().default("open") }),
-    secrets: { api_key: { description: "Partner key" } }
+    secrets: {
+      api_key: { description: "Partner key" },
+      optional_key: { description: "Optional partner key", required: false }
+    }
   });
 });
 afterEach(() => unregisterPlugin("scores"));
@@ -155,6 +158,17 @@ describe("runPluginRoute: proxy", () => {
     expect(url).toContain("..%2F..%2Fadmin%3Fa%3D1%23");
   });
 
+  it("rejects dot-segment path parameters before they can traverse the upstream path", async () => {
+    const upstream = vi.fn(async () => new Response("{}"));
+    const response = await run({
+      request: new Request("https://app.example.com/x"),
+      path: "boards/..",
+      fetch: upstream as unknown as typeof fetch
+    });
+    expect(response.status).toBe(404);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it("answers 503 when a required secret is not set for this site, and never calls upstream", async () => {
     const upstream = vi.fn(async () => new Response("{}"));
     const response = await run({
@@ -179,6 +193,40 @@ describe("runPluginRoute: proxy", () => {
     expect(seen).toEqual(["site-1/scores/api_key"]);
   });
 
+  it("omits an optional secret header when the secret is not set", async () => {
+    const upstream = vi.fn(async () => new Response("{}"));
+    const response = await run({
+      routes: [
+        {
+          ...proxy,
+          headers: {
+            "x-api-key": { secret: "api_key" },
+            "x-optional-key": { secret: "optional_key" }
+          }
+        }
+      ],
+      request: new Request("https://app.example.com/x"),
+      fetch: upstream as unknown as typeof fetch
+    });
+    expect(response.status).toBe(200);
+    const headers = new Headers(upstream.mock.calls[0]?.[1]?.headers);
+    expect(headers.get("x-optional-key")).toBeNull();
+  });
+
+  it("rejects an oversized incoming body without calling the upstream", async () => {
+    const upstream = vi.fn(async () => new Response("{}"));
+    const response = await run({
+      routes: [{ ...proxy, methods: ["POST"] }],
+      request: new Request("https://app.example.com/x", {
+        method: "POST",
+        body: "x".repeat(1_000_001)
+      }),
+      fetch: upstream as unknown as typeof fetch
+    });
+    expect(response.status).toBe(413);
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
   it("does not cache an error and answers 502 when the upstream fails or is too large", async () => {
     const failing = await run({
       request: new Request("https://app.example.com/x"),
@@ -200,6 +248,31 @@ describe("runPluginRoute: proxy", () => {
     expect(big.status).toBe(502);
   });
 
+  it("stops reading an upstream response as soon as it crosses the size limit", async () => {
+    let pulls = 0;
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          pulls += 1;
+          controller.enqueue(new Uint8Array(600_000));
+          if (pulls === 3) controller.close();
+        },
+        cancel() {
+          cancelled = true;
+        }
+      },
+      { highWaterMark: 0 }
+    );
+    const response = await run({
+      request: new Request("https://app.example.com/x"),
+      fetch: (async () => new Response(body)) as unknown as typeof fetch
+    });
+    expect(response.status).toBe(502);
+    expect(pulls).toBe(2);
+    expect(cancelled).toBe(true);
+  });
+
   it("returns 404 for no route and 405 for the wrong method", async () => {
     expect((await run({ request: new Request("https://a.example/x"), path: "nope" })).status).toBe(
       404
@@ -212,6 +285,18 @@ describe("runPluginRoute: proxy", () => {
 });
 
 describe("runPluginRoute: handler", () => {
+  it("answers 503 before calling a handler when a required secret is missing", async () => {
+    const handler = vi.fn(() => new Response("done"));
+    const response = await run({
+      routes: [{ kind: "handler", id: "echo", path: "echo", handle: handler }],
+      path: "echo",
+      request: new Request("https://a.example/x"),
+      secrets: staticSecrets({})
+    });
+    expect(response.status).toBe(503);
+    expect(handler).not.toHaveBeenCalled();
+  });
+
   it("passes params, settings, the site, and a secret reader that only knows declared names", async () => {
     const seen: unknown[] = [];
     const response = await run({

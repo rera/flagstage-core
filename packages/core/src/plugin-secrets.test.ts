@@ -89,6 +89,12 @@ describe("plugin secret encryption", () => {
     expect(() =>
       pluginSecretsKey({ PLUGIN_SECRETS_KEY: "c2hvcnQ=", BETTER_AUTH_SECRET: "z".repeat(40) })
     ).toThrow(/32 bytes/);
+    expect(() =>
+      pluginSecretsKey({
+        PLUGIN_SECRETS_KEY: `${explicit.slice(0, -1)}!`,
+        BETTER_AUTH_SECRET: "z".repeat(40)
+      })
+    ).toThrow(/base64/);
     expect(pluginSecretsKey({ BETTER_AUTH_SECRET: "z".repeat(40) })).toHaveLength(32);
   });
 });

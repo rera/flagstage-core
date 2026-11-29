@@ -25,8 +25,27 @@ export function parseEdgeRules(text: string): EdgeRule[] {
 
 function isRule(value: unknown): value is EdgeRule {
   if (typeof value !== "object" || value === null) return false;
-  const kind = (value as { kind?: unknown }).kind;
-  return kind === "redirect" || kind === "rewrite" || kind === "query-rewrite";
+  const rule = value as Record<string, unknown>;
+  if (rule.kind === "redirect") {
+    return (
+      typeof rule.from === "string" &&
+      typeof rule.to === "string" &&
+      (rule.status === undefined || [301, 302, 307, 308].includes(rule.status as number))
+    );
+  }
+  if (rule.kind === "rewrite") {
+    return typeof rule.from === "string" && typeof rule.to === "string";
+  }
+  if (rule.kind === "query-rewrite") {
+    return (
+      typeof rule.path === "string" &&
+      typeof rule.param === "string" &&
+      (rule.mode === "offset" || rule.mode === "page") &&
+      typeof rule.to === "string" &&
+      (rule.mode === "page" || (Number.isInteger(rule.size) && Number(rule.size) > 0))
+    );
+  }
+  return false;
 }
 
 function samePath(left: string, right: string): boolean {

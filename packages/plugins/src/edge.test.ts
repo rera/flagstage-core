@@ -57,5 +57,10 @@ describe("resolveEdge", () => {
     expect(parseEdgeRules("not json")).toEqual([]);
     expect(parseEdgeRules('{"version":2,"rules":[]}')).toEqual([]);
     expect(parseEdgeRules('{"version":1,"rules":[{"kind":"nope"},5]}')).toEqual([]);
+    expect(
+      parseEdgeRules(
+        '{"version":1,"rules":[{"kind":"redirect"},{"kind":"rewrite","from":"/a"},{"kind":"query-rewrite","path":"/a","param":"offset","mode":"offset","to":"/a/{n}"}]}'
+      )
+    ).toEqual([]);
   });
 });

@@ -67,7 +67,7 @@ export const LOADER_SOURCE = `(function () {
   window.flagstage = window.flagstage || {};
   window.flagstage.consent = api;
   function run(entry) {
-    if (started[entry.id]) return;
+    if (started[entry.id] || !granted(entry.consent)) return;
     started[entry.id] = true;
     import(entry.src).then(function (mod) {
       if (mod && typeof mod.default === "function") return mod.default(entry.config || {}, { consent: api });

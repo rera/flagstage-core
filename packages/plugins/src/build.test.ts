@@ -132,7 +132,15 @@ describe("hooks", () => {
       readFile: read
     });
     expect(() => both?.finish()).toThrow(/both generate same\.txt/);
-    for (const bad of ["../x.txt", "/abs.txt", "_inc/x.html", ".flagstage/x.json", "a//b.txt"]) {
+    for (const bad of [
+      "../x.txt",
+      "/abs.txt",
+      "_inc/x.html",
+      ".flagstage/x.json",
+      "news/_inc/x.html",
+      "news/.flagstage/x.json",
+      "a//b.txt"
+    ]) {
       registerPlugin({ id: "lister", label: "A", settings: z.object({}), hooks: gen(bad) });
       const one = PluginBuild.create({
         configText: config({ lister: { enabled: true } }),

@@ -118,6 +118,10 @@ export function matchRoute<S>(
           ok = false;
           break;
         }
+        if (decoded === "." || decoded === "..") {
+          ok = false;
+          break;
+        }
         params[want.slice(1)] = decoded;
       } else if (want !== got) {
         ok = false;
@@ -165,12 +169,25 @@ export async function runPluginRoute(input: RouteRequest): Promise<Response> {
   const matched = matchRoute(input.routes, input.request.method, input.path);
   if (matched === null) return json(404, { error: "Not found." });
   if (matched === "method") return json(405, { error: "Method not allowed." });
-  const secret = async (name: string) =>
-    name in input.plugin.secrets && input.site.siteId
-      ? await input.secrets(input.site.siteId, input.plugin.id, name)
-      : undefined;
+  const resolvedSecrets = new Map<string, Promise<string | undefined>>();
+  const secret = (name: string) => {
+    if (!(name in input.plugin.secrets) || !input.site.siteId) {
+      return Promise.resolve(undefined);
+    }
+    const found = resolvedSecrets.get(name);
+    if (found) return found;
+    const pending = Promise.resolve(input.secrets(input.site.siteId, input.plugin.id, name));
+    resolvedSecrets.set(name, pending);
+    return pending;
+  };
   const doFetch = input.fetch ?? fetch;
   const { route, params } = matched;
+  const required = Object.entries(input.plugin.secrets)
+    .filter(([, spec]) => spec.required !== false)
+    .map(([name]) => name);
+  if ((await Promise.all(required.map(secret))).some((value) => value === undefined)) {
+    return json(503, { error: "This plugin is not configured on the server." });
+  }
   if (route.kind === "handler") {
     return (route as HandlerRoute<unknown>).handle(input.request, params, {
       settings: input.settings,
@@ -210,11 +227,13 @@ async function runProxy(
     }
     const resolved = await secret(value.secret);
     if (resolved === undefined) {
+      if (input.plugin.secrets[value.secret]?.required === false) continue;
       return json(503, { error: "This plugin is not configured on the server." });
     }
     headers.set(name, resolved);
   }
-  const body = input.request.method === "POST" ? await input.request.text() : undefined;
+  const body = input.request.method === "POST" ? await readBody(input.request) : undefined;
+  if (body === null) return json(413, { error: "The request body was too large." });
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), route.timeoutMs ?? DEFAULT_TIMEOUT_MS);
   try {
@@ -225,9 +244,8 @@ async function runProxy(
       redirect: "error",
       signal: controller.signal
     });
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_BODY_BYTES)
-      return json(502, { error: "The upstream answer was too large." });
+    const bytes = await readBody(response);
+    if (bytes === null) return json(502, { error: "The upstream answer was too large." });
     const out = new Headers();
     const type = response.headers.get("content-type");
     if (type) out.set("content-type", type);
@@ -242,4 +260,30 @@ async function runProxy(
   } finally {
     clearTimeout(timer);
   }
+}
+
+async function readBody(message: Request | Response): Promise<Uint8Array<ArrayBuffer> | null> {
+  const length = message.headers.get("content-length");
+  if (length && /^\d+$/.test(length) && Number(length) > MAX_BODY_BYTES) return null;
+  if (!message.body) return new Uint8Array();
+  const reader = message.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_BODY_BYTES) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
 }
