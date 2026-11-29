@@ -457,6 +457,7 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 | `embeds`        | Embeds        | YouTube and Vimeo videos that become a player when a visitor presses play                                |
 | `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category                                       |
 | `images`        | Images        | Responsive `srcset`, width and height, lazy loading, and image rehosting                                 |
+| `feeds`         | Feeds         | `chrome.json` and per-type JSON feeds for an outside front end                                           |
 | `seo`           | SEO           | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
 | `redirects`     | Redirects     | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
 | `live`          | Live feed     | Newest-first feed and poller for posts that publish often, like a live blog                              |
@@ -535,6 +536,10 @@ Images adds responsive sizes, dimensions, and lazy loading to every `<img>`, and
 - **Where the hosts come from.** The `rehostHosts` setting on the Images page, or `import_run.options.assets.hosts` for one run. The importer never copies from a host nobody named. Discovery reports images it found on other hosts in the import report, so a person can add them.
 
 Discovery turns Images on for any site with an `<img>`. It runs on the page HTML, so it finds the same thing in a crawl, a WordPress import, and Contentful pages. The Contentful importer lists the files it copied in the map too.
+
+### Feeds
+
+Feeds publishes the site's navigation, footer, and alerts as `_content/chrome.json`, and a feed for each page and a paged list for each content type under `_content/`, for a front end that is not Flagstage. It is off until a site turns it on. It has a `generate` hook and no `discover`, because nothing in a crawled page says that a site wants a headless feed. See [Headless JSON feeds](feeds.md) for the formats, the settings, and a Next.js example.
 
 ### SEO
 
