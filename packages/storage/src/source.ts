@@ -236,14 +236,17 @@ export async function readSourceFiles(
 
 /**
  * Copy a snapshot stored with files at the prefix root into `src/`.
- * A second call is a no-op once any source file exists. Legacy objects stay
- * where they are, so a hostname still pointed at the old prefix keeps working.
+ * Only files not already in `src/` are copied, so a copy that stopped part way
+ * finishes on the next call instead of leaving a partial tree. Legacy objects
+ * stay where they are, so a hostname still pointed at the old prefix keeps working.
  */
 export async function ensureSourceLayout(store: BlobStore, storagePrefix: string): Promise<void> {
   const normalized = storagePrefix.endsWith("/") ? storagePrefix : `${storagePrefix}/`;
   const source = sourcePrefix(normalized);
   const listed = await store.list(normalized);
-  if (listed.some((item) => item.key.startsWith(source) && item.key.length > source.length)) return;
+  const copied = new Set(
+    listed.filter((item) => item.key.startsWith(source)).map((item) => item.key)
+  );
   for (const item of listed) {
     const relative = item.key.slice(normalized.length);
     if (!relative || relative.endsWith("/")) continue;
@@ -254,6 +257,7 @@ export async function ensureSourceLayout(store: BlobStore, storagePrefix: string
     ) {
       continue;
     }
+    if (copied.has(`${source}${relative}`)) continue;
     await store.copy(item.key, `${source}${relative}`);
   }
 }

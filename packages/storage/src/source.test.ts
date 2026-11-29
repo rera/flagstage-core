@@ -197,6 +197,17 @@ describe("content-addressed source", () => {
     expect(await store.get(`${root}index.html`)).toBeTruthy();
   });
 
+  it("finishes copying a root-layout snapshot into src/ after a copy that stopped part way", async () => {
+    const store = new MemoryBlobStore();
+    const root = snapshotPrefix(SITE, "root");
+    await store.put(`${root}index.html`, encoder.encode("root home"));
+    await store.put(`${root}about.html`, encoder.encode("root about"));
+    await store.put(`${root}assets/logo.png`, new Uint8Array([1, 2, 3]));
+    await store.copy(`${root}index.html`, `${sourcePrefix(root)}index.html`);
+    const files = await readSourceFiles(store, root);
+    expect([...files.keys()].sort()).toEqual(["about.html", "assets/logo.png", "index.html"]);
+  });
+
   it("refuses to read a manifest it cannot parse instead of treating the site as empty", async () => {
     const store = new MemoryBlobStore();
     const prefix = snapshotPrefix(SITE, "bad");
