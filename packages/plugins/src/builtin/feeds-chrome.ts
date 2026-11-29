@@ -133,7 +133,7 @@ function clean(value: string): string {
 
 export function isSafeHref(value: string): boolean {
   const href = value.trim();
-  const normalized = href.replace(/[\u0000-\u0020]/g, "");
+  const normalized = [...href].filter((character) => character > " ").join("");
   return (
     normalized !== "" &&
     !normalized.startsWith("#") &&
