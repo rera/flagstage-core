@@ -156,7 +156,9 @@ Names to know before the first publish:
 
 ### Release security checklist
 
-Do these once, in this order, before the first release. Do the `release` environment first: GitHub creates an environment with no reviewer the first time a workflow names it, and a `publish` job in that state runs without approval. Each one is a setting on npm or GitHub that the repository cannot enforce from a file.
+Do these once, in this order, before the first release. Each one is a setting on npm or GitHub that the repository cannot enforce from a file.
+
+> **Neither the `release` environment nor the `v*` tag ruleset exists yet.** A repository owner has to create both by hand. GitHub creates an environment with no reviewer the first time a workflow names it and runs that job without approval, so the `publish` job reads the environment first and fails, with nothing published, unless it has at least one required reviewer. That is the only one of these settings the workflow checks. Nothing checks the tag ruleset: without it, anyone with write access can push a `v*` tag and start a release that only the reviewer stands in front of.
 
 Accounts:
 
@@ -166,7 +168,7 @@ Accounts:
 
 GitHub environment and tags:
 
-- [ ] Create the environment `release` (Settings, Environments). Add a required reviewer, turn on "Prevent self-review", and limit deployment to tags matching `v*`.
+- [ ] Create the environment `release` (Settings, Environments). Add a required reviewer, turn on "Prevent self-review", and limit deployment to tags matching `v*`. With "Prevent self-review" on, whoever pushes the tag cannot approve the run, so the environment needs a second reviewer.
 - [ ] Add a tag ruleset (Settings, Rules, Rulesets) for `v*` that restricts creation, update, and deletion to maintainers, and blocks force pushes. A tag decides what gets published, so only people who may release can create one.
 - [ ] Keep the secrets in the `release` environment, not at repository level, so only an approved `publish` job can read them.
 

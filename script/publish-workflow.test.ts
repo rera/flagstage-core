@@ -186,3 +186,63 @@ describe("publish step, order and authentication", () => {
     expect(run.published).toEqual([]);
   });
 });
+
+describe("publish job, release environment check", () => {
+  // `gh api` prints $ENVIRONMENT_JSON, or fails like a 404 when it is unset.
+  const ghStub = `#!/usr/bin/env bash
+[ "$1 $2" = "api repos/rera/flagstage-core/environments/release" ] || { echo "unexpected: gh $*" >&2; exit 2; }
+[ -n "\${ENVIRONMENT_JSON:-}" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
+printf '%s' "$ENVIRONMENT_JSON"
+`;
+
+  function runCheck(environment?: object) {
+    writeFileSync(join(dir, "bin/gh"), ghStub);
+    chmodSync(join(dir, "bin/gh"), 0o755);
+    const result = spawnSync(
+      "bash",
+      ["-c", stepScript("Require a reviewer on the release environment")],
+      {
+        cwd: dir,
+        encoding: "utf8",
+        env: {
+          PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+          GITHUB_REPOSITORY: "rera/flagstage-core",
+          ...(environment ? { ENVIRONMENT_JSON: JSON.stringify(environment) } : {})
+        }
+      }
+    );
+    return { status: result.status, output: result.stdout + result.stderr };
+  }
+
+  const reviewer = { type: "User", reviewer: { login: "maintainer" } };
+
+  it("passes when the environment has a required reviewer", () => {
+    const run = runCheck({
+      name: "release",
+      protection_rules: [
+        { type: "wait_timer", wait_timer: 0 },
+        { type: "required_reviewers", prevent_self_review: true, reviewers: [reviewer] }
+      ]
+    });
+    expect(run.status, run.output).toBe(0);
+  });
+
+  it("fails when GitHub created the environment without protection", () => {
+    const run = runCheck({ name: "release", protection_rules: [] });
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain("has no required reviewer");
+  });
+
+  it("fails when the reviewer rule lists nobody", () => {
+    const run = runCheck({
+      name: "release",
+      protection_rules: [{ type: "required_reviewers", reviewers: [] }]
+    });
+    expect(run.status).not.toBe(0);
+  });
+
+  it("fails when the environment cannot be read", () => {
+    const run = runCheck();
+    expect(run.status).not.toBe(0);
+  });
+});

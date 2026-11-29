@@ -11,8 +11,12 @@ name: publish-packages
 # Two jobs, so the publish job runs no repository code:
 #   build    contents: read. Type-checks, tests, packs, installs both examples, and uploads
 #            the tarballs. No secrets, no id-token.
-#   publish  environment `release` (required reviewer), id-token: write. Downloads those
-#            tarballs and runs `npm publish` on each. It does not check out the repository.
+#   publish  environment `release` (required reviewer), id-token: write. Fails unless the
+#            environment has a required reviewer. Downloads those tarballs and runs
+#            `npm publish` on each. It does not check out the repository.
+#
+# Not checked here: the `v*` tag ruleset. Until a maintainer creates it, anyone with write access
+# can push a `v*` tag and start a run that only the `release` reviewer stands in front of.
 #
 # Authentication is npm trusted publishing (OIDC): npm exchanges the run's GitHub identity for a
 # short-lived publish credential, and records provenance. A token is the fallback for the first
@@ -129,9 +133,25 @@ jobs:
     timeout-minutes: 20
     environment: release
     permissions:
+      actions: read
       contents: read
       id-token: write
     steps:
+      # GitHub creates a missing environment with no protection the first time a job names it,
+      # and then runs the job without waiting for anyone. Refuse to publish in that state.
+      - name: Require a reviewer on the release environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          reviewers="$(gh api "repos/$GITHUB_REPOSITORY/environments/release" |
+            node -e 'const e = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log((e.protection_rules ?? []).filter((r) => r.type === "required_reviewers").reduce((n, r) => n + (r.reviewers?.length ?? 0), 0))')"
+          if [ "$reviewers" -lt 1 ]; then
+            echo "::error::The release environment has no required reviewer, so this run was not approved by anyone. Nothing was published. Add a reviewer under Settings, Environments, release, then re-run. See docs/packages.md, Release security checklist."
+            exit 1
+          fi
+          echo "release environment has $reviewers required reviewer(s)"
+
       - uses: actions/download-artifact@v4
         with:
           name: packages
