@@ -55,7 +55,13 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
   await page.getByRole("button", { name: "Go live" }).click();
   await expect(page.getByRole("status")).toHaveText("This snapshot is live.", { timeout: 60_000 });
 
-  await page.goto(`${siteBase}/plugins`);
+  await page.waitForLoadState("networkidle");
+  await expect(async () => {
+    await page.goto(`${siteBase}/plugins`);
+    await expect(page.getByRole("heading", { name: "Plugins", level: 2 })).toBeVisible({
+      timeout: 5000
+    });
+  }).toPass({ timeout: 30_000 });
   for (const label of ["Pagination", "Embeds", "Tags"]) {
     const row = page.getByRole("listitem").filter({ hasText: label });
     await expect(row.getByText("On", { exact: true })).toBeVisible();

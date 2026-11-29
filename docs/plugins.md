@@ -254,7 +254,7 @@ edge: () => [
 
 A `query-rewrite` serves a numbered file for a query-string URL and leaves the visitor's URL alone. `?offset=24` with a size of 12 is page 3. Page one is the path itself.
 
-The build writes the rules to `/_flagstage/edge.json`. `resolveEdge(rules, pathname, query)` applies them. The app's preview and live-preview routes already do. See [What is not wired yet](#what-is-not-wired-yet) for CloudFront.
+The build writes the rules to `/_flagstage/edge.json`. `resolveEdge(rules, pathname, query)` applies them. The app's preview and live-preview routes do, and so does `pnpm dev:sites`. See [What is not wired yet](#what-is-not-wired-yet) for CloudFront.
 
 ## Editor tools and skills
 
@@ -536,5 +536,5 @@ COPY plugins /srv/plugins
 ## What is not wired yet
 
 - `generate` receives `changed`, and a full build always sets `all`. The incremental build in the open pull requests for #55 does not call plugin hooks yet. When it does, it passes the narrower set.
-- Edge rules are written to `/_flagstage/edge.json` and applied by the app's preview routes. Compiling them into the CloudFront viewer-request function and the key value store is a change to the stack, and is not part of this work.
+- Edge rules are written to `/_flagstage/edge.json` and applied by the app's preview routes and `pnpm dev:sites`. Compiling them into the CloudFront viewer-request function and the key value store is a change to the stack, and is not part of this work.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.
