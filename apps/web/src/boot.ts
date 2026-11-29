@@ -23,9 +23,15 @@ export async function boot(): Promise<void> {
   const config = loadConfig();
   const log = createLogger(config, "web");
   await migrateWithLock(config.DATABASE_URL);
-  await ensurePlugins().catch((error: unknown) => {
-    log.error({ err: error }, "site plugins did not load");
-  });
+  await ensurePlugins()
+    .then((plugins) => {
+      if (plugins.length > 0) {
+        log.info({ config: config.productPath, plugins }, "site plugins loaded");
+      }
+    })
+    .catch((error: unknown) => {
+      log.error({ err: error }, "site plugins did not load");
+    });
   {
     const { db, pool } = createDb(config.DATABASE_URL);
     if (config.product) {
