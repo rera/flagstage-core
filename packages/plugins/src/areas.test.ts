@@ -72,10 +72,10 @@ describe("plugins claim the areas an importer leaves", () => {
       ["embeds"]
     );
     expect(result.replaced.get("a/index.html")).toContain(
-      '<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Tour" -->'
+      '<!--#embed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" title="Tour" -->'
     );
     expect(result.replaced.get("a/index.html")).not.toContain("data-flagstage-area");
-    expect(result.config.plugins.embeds?.settings).toEqual({ providers: ["youtube"] });
+    expect(result.config.plugins.embeds).toEqual({ enabled: true, settings: {}, source: "import" });
   });
 
   it("Embeds resolves a template video area from the page's structured source", () => {
@@ -100,7 +100,7 @@ describe("plugins claim the areas an importer leaves", () => {
       ]
     });
     expect(result.replaced.get("a/index.html")).toContain(
-      '<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Venue tour" -->'
+      '<!--#embed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" title="Venue tour" -->'
     );
   });
 
