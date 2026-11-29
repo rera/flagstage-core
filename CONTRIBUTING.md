@@ -72,18 +72,19 @@ Unit tests do not call AWS. Adapters take a mocked client. Integration tests tha
 Pull requests and pushes to `main` run lint, typecheck, unit tests, and browser tests. The workflow uses no secrets and does not call AWS.
 
 ```bash
-pnpm check:names
 pnpm lint
 pnpm typecheck
 pnpm test
 pnpm e2e
 ```
 
-`pnpm check:names` fails when a tracked file or file name mentions a real customer or organization. Fixtures, docs, and seed data use made-up names such as Acme and example.com.
-
 `pnpm format:check` is not in that workflow. It currently fails on `main`.
 
 `pnpm e2e` is the browser suite. With Docker, and with `DATABASE_URL` unset, it starts Postgres on port 54329. Point `DATABASE_URL` at a Postgres you already have to skip that. The suite uses Chromium.
+
+## Names in the repository
+
+Use made-up names and reserved domains such as example.com, never real companies, customers, or organizations, in code, tests, fixtures, docs, comments, commit messages, and PR text. [AGENTS.md](AGENTS.md) has the full rule and what may be named.
 
 ## Developer Certificate of Origin
 
