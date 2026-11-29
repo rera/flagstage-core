@@ -62,6 +62,8 @@ jobs:
       count: ${{ steps.target.outputs.count }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Refuse an unsafe run
         id: target
@@ -79,6 +81,10 @@ jobs:
           version="$(node -p "require('./packages/core/package.json').version")"
           if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$version" ]; then
             echo "::error::Tag $REF_NAME does not match the package version v$version. Run 'changeset version' and tag that commit."
+            exit 1
+          fi
+          if [ "$DRY_RUN" != "true" ] && ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$REF_NAME is not on main. Tag the merged Version packages commit on main."
             exit 1
           fi
 
@@ -137,6 +143,15 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packs
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
       # GitHub creates a missing environment with no protection the first time a job names it,
       # and then runs the job without waiting for anyone. Refuse to publish in that state.
       - name: Require a reviewer on the release environment
@@ -151,15 +166,6 @@ jobs:
             exit 1
           fi
           echo "release environment has $reviewers required reviewer(s)"
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: packages
-          path: packs
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
 
       # Trusted publishing needs npm 11.5.1 or newer. Node 22 ships an older npm.
       - name: Install a current npm

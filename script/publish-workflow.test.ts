@@ -19,7 +19,11 @@ function stepScript(name: string): string {
   const lines = workflow.split("\n");
   const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
   if (start < 0) throw new Error(`No step named "${name}"`);
-  const runAt = lines.findIndex((line, i) => i > start && /^\s*run: \|$/.test(line));
+  const next = lines.findIndex((line, i) => i > start && /^\s*- (name|uses):/.test(line));
+  const runAt = lines.findIndex(
+    (line, i) => i > start && (next < 0 || i < next) && /^\s*run: \|$/.test(line)
+  );
+  if (runAt < 0) throw new Error(`Step "${name}" has no "run: |" block`);
   const indent = lines[runAt]!.search(/\S/);
   const body: string[] = [];
   for (const line of lines.slice(runAt + 1)) {
@@ -184,6 +188,83 @@ describe("publish step, order and authentication", () => {
     expect(run.status).not.toBe(0);
     expect(run.output).toContain("NPM_TOKEN does not authenticate");
     expect(run.published).toEqual([]);
+  });
+});
+
+describe("build job, refuse an unsafe run", () => {
+  const gitEnv = {
+    GIT_AUTHOR_NAME: "test",
+    GIT_AUTHOR_EMAIL: "test@example.com",
+    GIT_COMMITTER_NAME: "test",
+    GIT_COMMITTER_EMAIL: "test@example.com"
+  };
+
+  function git(...args: string[]) {
+    const result = spawnSync("git", args, {
+      cwd: dir,
+      encoding: "utf8",
+      env: { ...process.env, ...gitEnv }
+    });
+    if (result.status !== 0) throw new Error(result.stderr);
+    return result.stdout.trim();
+  }
+
+  // A checkout like actions/checkout with fetch-depth 0: main is at origin/main, and HEAD is
+  // either that commit or one on a branch that never merged.
+  function checkout(onMain: boolean) {
+    mkdirSync(join(dir, "script/lib"), { recursive: true });
+    writeFileSync(
+      join(dir, "script/lib/workspace.mjs"),
+      readFileSync(fileURLToPath(new URL("./lib/workspace.mjs", import.meta.url)))
+    );
+    mkdirSync(join(dir, "packages/core"), { recursive: true });
+    writeFileSync(
+      join(dir, "packages/core/package.json"),
+      JSON.stringify({ name: "@flagstage/core", version })
+    );
+    git("init", "-q", "-b", "main");
+    git("add", "script", "packages");
+    git("commit", "-qm", "Version packages");
+    git("update-ref", "refs/remotes/origin/main", "HEAD");
+    if (!onMain) {
+      git("checkout", "-q", "-b", "side");
+      git("commit", "-q", "--allow-empty", "-m", "Not reviewed");
+    }
+  }
+
+  function runGuard(env: Record<string, string>) {
+    writeFileSync(join(dir, "output.txt"), "");
+    const result = spawnSync("bash", ["-c", stepScript("Refuse an unsafe run")], {
+      cwd: dir,
+      encoding: "utf8",
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_OUTPUT: join(dir, "output.txt"),
+        AUTH_MODE: "oidc",
+        DIST_TAG_INPUT: "",
+        ...env
+      }
+    });
+    return { status: result.status, output: result.stdout + result.stderr };
+  }
+
+  it("accepts a release tag on a commit that is on main", () => {
+    checkout(true);
+    const run = runGuard({ DRY_RUN: "false", REF_TYPE: "tag", REF_NAME: "v0.1.0" });
+    expect(run.status, run.output).toBe(0);
+  });
+
+  it("refuses a release tag on a commit that is not on main", () => {
+    checkout(false);
+    const run = runGuard({ DRY_RUN: "false", REF_TYPE: "tag", REF_NAME: "v0.1.0" });
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain("is not on main");
+  });
+
+  it("still allows a dry run from any branch", () => {
+    checkout(false);
+    const run = runGuard({ DRY_RUN: "true", REF_TYPE: "branch", REF_NAME: "side" });
+    expect(run.status, run.output).toBe(0);
   });
 });
 

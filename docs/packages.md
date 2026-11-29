@@ -130,7 +130,7 @@ Maintainers publish with Changesets and the `publish-packages` workflow.
 
 1. Every pull request that changes behavior adds a changeset with `pnpm changeset`. All packages, private ones and the umbrella included, move together as one fixed group.
 2. Run `pnpm version-packages` and merge the result as a `Version packages` pull request.
-3. Tag that commit `vX.Y.Z` and push the tag. The tag must equal the version of `@flagstage/core`, and `flagstage` has the same version.
+3. Tag that commit `vX.Y.Z` and push the tag. The tag must equal the version of `@flagstage/core`, and `flagstage` has the same version. Tag the merged commit on `main`. The workflow refuses a tag on a commit that is not on `main`, such as the pull request's own commit after a squash merge.
 4. The `publish-packages` workflow runs on that tag. A `build` job type-checks, runs the tests, packs, installs both examples from the tarballs, and uploads the eleven tarballs. A `publish` job waits for a reviewer to approve the `release` environment, then runs `npm publish` on exactly those tarballs.
 
 The workflow runs only on a `v*` tag or a manual dispatch. A dispatch defaults to a dry run, which publishes nothing and needs no approval, and a real publish from a dispatch needs the run to start on a `v*` tag. Nothing runs on a push to a branch or on a pull request.
