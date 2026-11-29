@@ -145,7 +145,7 @@ The `publish` job downloads the tarballs the `build` job made and does not check
 
 The fallback is a token, for the first publish only. npm can configure a trusted publisher only on a package that already exists, so the first publish of each package cannot use OIDC. Token mode is off unless a run asks for it: the `token-fallback` input on a dispatch, or the repository variable `NPM_TOKEN_FALLBACK=true` for a tag run. In token mode the job needs the `NPM_TOKEN` secret and fails if it is empty. It writes no token to disk.
 
-The workflow publishes with `--provenance`, skips a version that is already on npm, and publishes `flagstage` last because it depends on the others.
+The workflow publishes with `--provenance` and publishes `flagstage` last because it depends on the others. Before it publishes anything, it looks up every version on npm. A version that is already there is skipped only when its `dist.integrity` equals the SHA-512 of the tarball the `build` job made. A different tarball under the same name and version fails the run with nothing published, because it means someone else published that version. That check also makes it safe to re-run a release that stopped partway. Use "Re-run failed jobs", within the artifact's seven-day retention, so the `publish` job gets the same tarballs. Do not use "Re-run all jobs": `pnpm pack` does not write byte-identical tarballs (the order of rewritten `workspace:` dependencies varies), so the versions already on npm would no longer match and the run would stop.
 
 Names to know before the first publish:
 

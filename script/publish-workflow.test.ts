@@ -1,0 +1,141 @@
+import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+
+// These tests run the shell of the publish workflow's steps against stub `npm` and `gh`
+// commands, so nothing here talks to npm or GitHub.
+
+const workflow = readFileSync(
+  fileURLToPath(new URL("../.github/workflows/publish-packages.yml", import.meta.url)),
+  "utf8"
+);
+
+/** The `run: |` block of the workflow step with this exact name, dedented. */
+function stepScript(name: string): string {
+  const lines = workflow.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `- name: ${name}`);
+  if (start < 0) throw new Error(`No step named "${name}"`);
+  const runAt = lines.findIndex((line, i) => i > start && /^\s*run: \|$/.test(line));
+  const indent = lines[runAt]!.search(/\S/);
+  const body: string[] = [];
+  for (const line of lines.slice(runAt + 1)) {
+    if (line.trim() !== "" && line.search(/\S/) <= indent) break;
+    body.push(line);
+  }
+  const strip = Math.min(...body.filter((l) => l.trim()).map((l) => l.search(/\S/)));
+  return body.map((l) => l.slice(strip)).join("\n");
+}
+
+// A fake registry on disk: $REGISTRY/<name>/ exists when the package exists, and
+// $REGISTRY/<name>/<version> holds the dist.integrity of that published version.
+const npmStub = `#!/usr/bin/env bash
+set -euo pipefail
+case "$1" in
+  view)
+    spec="$2"
+    if [[ "\${spec:1}" == *@* ]]; then name="\${spec%@*}"; version="\${spec##*@}"; else name="$spec"; version=""; fi
+    [ -d "$REGISTRY/$name" ] || { echo "npm error code E404" >&2; exit 1; }
+    if [ -z "$version" ]; then echo "$name"; exit 0; fi
+    [ -f "$REGISTRY/$name/$version" ] || { echo "npm error code E404" >&2; exit 1; }
+    cat "$REGISTRY/$name/$version"
+    ;;
+  publish)
+    tar -xzOf "$2" package/package.json | node -e 'console.log(JSON.parse(require("fs").readFileSync(0, "utf8")).name)' >> "$PUBLISHED"
+    ;;
+  whoami)
+    [ "\${WHOAMI_FAILS:-}" = "1" ] && { echo "npm error code E401" >&2; exit 1; }
+    echo flagstage-bot
+    ;;
+  *) echo "unexpected: npm $*" >&2; exit 2 ;;
+esac
+`;
+
+const packageNames = ["@flagstage/core", "@flagstage/db", "flagstage"];
+const version = "0.1.0";
+
+let dir: string;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "publish-workflow-"));
+  mkdirSync(join(dir, "bin"));
+  writeFileSync(join(dir, "bin/npm"), npmStub);
+  chmodSync(join(dir, "bin/npm"), 0o755);
+  mkdirSync(join(dir, "registry"));
+});
+
+afterEach(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+/** Packs one fake tarball per package into packs/ and returns each one's integrity. */
+function packTarballs(): Record<string, string> {
+  const integrity: Record<string, string> = {};
+  mkdirSync(join(dir, "packs"));
+  for (const name of packageNames) {
+    const stage = join(dir, "stage", name, "package");
+    mkdirSync(stage, { recursive: true });
+    writeFileSync(join(stage, "package.json"), JSON.stringify({ name, version }));
+    const file = join(dir, "packs", `${name.replace("@", "").replace("/", "-")}-${version}.tgz`);
+    const tar = spawnSync("tar", ["-czf", file, "-C", join(stage, ".."), "package"]);
+    if (tar.status !== 0) throw new Error(String(tar.stderr));
+    integrity[name] = "sha512-" + createHash("sha512").update(readFileSync(file)).digest("base64");
+  }
+  return integrity;
+}
+
+/** Puts a package on the fake registry, optionally with one published version. */
+function onRegistry(name: string, published?: { version: string; integrity: string }) {
+  mkdirSync(join(dir, "registry", name), { recursive: true });
+  if (published) writeFileSync(join(dir, "registry", name, published.version), published.integrity);
+}
+
+function runPublish(env: Record<string, string> = {}) {
+  writeFileSync(join(dir, "published.txt"), "");
+  const result = spawnSync("bash", ["-c", stepScript("Publish")], {
+    cwd: dir,
+    encoding: "utf8",
+    env: {
+      PATH: `${join(dir, "bin")}:${process.env.PATH}`,
+      HOME: dir,
+      RUNNER_TEMP: dir,
+      REGISTRY: join(dir, "registry"),
+      PUBLISHED: join(dir, "published.txt"),
+      AUTH_MODE: "oidc",
+      NODE_AUTH_TOKEN: "",
+      DIST_TAG: "latest",
+      EXPECTED: String(packageNames.length),
+      ...env
+    }
+  });
+  const published = readFileSync(join(dir, "published.txt"), "utf8").split("\n").filter(Boolean);
+  return { status: result.status, output: result.stdout + result.stderr, published };
+}
+
+describe("publish step, a version that is already on npm", () => {
+  it("skips it when npm has the same tarball", () => {
+    const integrity = packTarballs();
+    for (const name of packageNames) onRegistry(name);
+    onRegistry("@flagstage/core", { version, integrity: integrity["@flagstage/core"]! });
+
+    const run = runPublish();
+
+    expect(run.status, run.output).toBe(0);
+    expect(run.published).toEqual(["@flagstage/db", "flagstage"]);
+  });
+
+  it("fails, publishing nothing, when npm has a different tarball", () => {
+    packTarballs();
+    for (const name of packageNames) onRegistry(name);
+    onRegistry("flagstage", { version, integrity: "sha512-somebodyelse" });
+
+    const run = runPublish();
+
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain("flagstage@0.1.0 is already on npm with a different tarball");
+    expect(run.published).toEqual([]);
+  });
+});

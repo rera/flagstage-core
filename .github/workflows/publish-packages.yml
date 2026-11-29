@@ -184,13 +184,31 @@ jobs:
           done
           ordered+=("${last[@]}")
 
+          integrity() {
+            node -e 'const c = require("crypto"); console.log("sha512-" + c.createHash("sha512").update(require("fs").readFileSync(process.argv[1])).digest("base64"))' "$1"
+          }
+
+          # Check every tarball before publishing any, so a conflict stops the run with nothing
+          # published. A version already on npm is skipped only if it is this exact tarball,
+          # which makes a re-run after a partial publish safe.
+          pending=()
           for file in "${ordered[@]}"; do
             name="$(field "$file" name)"
             version="$(field "$file" version)"
-            if npm view "$name@$version" version >/dev/null 2>&1; then
-              echo "skip $name@$version, already on npm"
-              continue
+            remote="$(npm view "$name@$version" dist.integrity 2>/dev/null || true)"
+            if [ -z "$remote" ]; then
+              pending+=("$file")
+            elif [ "$remote" = "$(integrity "$file")" ]; then
+              echo "skip $name@$version, already on npm with the same tarball"
+            else
+              echo "::error::$name@$version is already on npm with a different tarball ($remote). Nothing was published."
+              exit 1
             fi
+          done
+
+          for file in "${pending[@]}"; do
+            name="$(field "$file" name)"
+            version="$(field "$file" version)"
             echo "publish $name@$version (auth: $AUTH_MODE, tag: $DIST_TAG)"
             npm publish "$file" --access public --tag "$DIST_TAG" --provenance
           done
