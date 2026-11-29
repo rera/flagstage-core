@@ -40,6 +40,22 @@ overrides=(
   "SesFrom=${SES_FROM}"
 )
 
+# ORIGIN_ROUTE_PATHS="/app/*,/api/*" gives CloudFront up to four path patterns that
+# sites can keep on an existing app origin. Set it on every deploy: a parameter left
+# out goes back to empty.
+if [[ -n "${ORIGIN_ROUTE_PATHS:-}" ]]; then
+  IFS=',' read -r -a origin_paths <<<"$ORIGIN_ROUTE_PATHS"
+  if ((${#origin_paths[@]} > 4)); then
+    echo "ORIGIN_ROUTE_PATHS takes at most four patterns." >&2
+    exit 1
+  fi
+  slot=1
+  for pattern in "${origin_paths[@]}"; do
+    overrides+=("OriginRoutePath${slot}=${pattern}")
+    slot=$((slot + 1))
+  done
+fi
+
 if [[ "$build" == "1" ]]; then
   account="$(aws sts get-caller-identity --query Account --output text --region "$REGION")"
   repo="flagstage"

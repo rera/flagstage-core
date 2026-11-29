@@ -41,6 +41,7 @@ import {
   publishRedirects,
   redirectEdge,
   rollbackTo,
+  syncEdgeRules,
   syncSiteLive,
   type LiveSync
 } from "@flagstage/publish";
@@ -64,7 +65,7 @@ import { applyAuthResponse } from "./cookies";
 import { database, landingPath, requirePrincipal } from "./guard";
 import { prepareContentfulImport, readContentfulForm } from "./contentful-import";
 import { installedImporters } from "./installed-importers";
-import { publishDraftFor } from "./publish-draft";
+import { edgeRulesCheck, publishDraftFor } from "./publish-draft";
 import { ownerChoices } from "./roster";
 
 async function allowedSite(principal: Principal, siteId: string, action: Action) {
@@ -117,11 +118,26 @@ function liveHost(slug: string) {
   return domain ? `${slug}.${domain}` : `${slug}.localhost`;
 }
 
-async function publishHostMap(host: string | undefined, prefix: string | undefined) {
+async function publishHostMap(
+  host: string | undefined,
+  prefix: string | undefined,
+  siteId: string
+) {
   if (!host || !prefix) return;
   const config = loadConfig();
   if (config.HOSTMAP_DRIVER !== "cloudfront-kvs" || !config.CLOUDFRONT_KVS_ARN) return;
   await writeHostPrefix(cloudfrontKeyValueStore(config.CLOUDFRONT_KVS_ARN), host, prefix);
+  const edge = redirectEdge(config);
+  if (edge.store) {
+    await syncEdgeRules({
+      db: database(),
+      blob: createBlobStore(config),
+      siteId,
+      host,
+      prefix,
+      store: edge.store
+    });
+  }
 }
 
 async function publishEdgeRedirects(siteId: string, host: string) {
@@ -347,10 +363,11 @@ export async function approveSiteAction(formData: FormData) {
     snapshotId,
     host: liveHost(found.slug),
     hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
-    invalidate: invalidateLive
+    invalidate: invalidateLive,
+    beforeLive: edgeRulesCheck(siteId, liveHost(found.slug))
   });
   if (!published.ok) redirect(await siteHref(siteId, "/edit"));
-  await publishHostMap(liveHost(found.slug), published.publicPrefix);
+  await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
   redirect(nextPath(formData, await siteHref(siteId)));
 }
 
@@ -437,10 +454,11 @@ export async function approveChangeAction(formData: FormData) {
     hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
     runner: editor(),
     appOrigin: config.APP_URL,
-    invalidate: invalidateLive
+    invalidate: invalidateLive,
+    beforeLive: edgeRulesCheck(siteId, liveHost(found.slug))
   });
   if (published.ok) {
-    await publishHostMap(liveHost(found.slug), published.publicPrefix);
+    await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
   }
   redirect(nextPath(formData, await siteHref(siteId)));
 }
@@ -564,7 +582,7 @@ export async function rollbackAction(formData: FormData) {
   const storagePrefix = snaps[0]?.storagePrefix;
   if ((rolled.ok || repair) && storagePrefix) {
     const live = await syncSiteLive(db, store, siteId, invalidateLive);
-    await publishHostMap(found ? liveHost(found.slug) : undefined, live.publicPrefix);
+    await publishHostMap(found ? liveHost(found.slug) : undefined, live.publicPrefix, siteId);
   }
   redirect(await siteHref(siteId));
 }

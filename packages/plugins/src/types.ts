@@ -123,6 +123,17 @@ export type EdgeRule =
       size?: number;
       /** Target path with `{n}`. Page 1 serves `path` itself. */
       to: string;
+    }
+  | {
+      /**
+       * Pass a path through to another origin, such as an app that keeps
+       * serving part of the host. `path` is an exact path (`/app`) or a
+       * prefix (`/app/*`). The origin's response goes back unchanged.
+       */
+      kind: "origin";
+      path: string;
+      /** `https://app.example.com`, with an optional port and no path. */
+      origin: string;
     };
 
 export type ClientModule = {

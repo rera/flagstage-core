@@ -7,6 +7,7 @@ import { changeRequest, message, site, siteSchedule, snapshot, thread } from "@f
 import type { BlobStore } from "@flagstage/storage";
 
 import { armSchedule } from "./arm";
+import { assertEdgeRulesFit } from "./edge";
 import { reviewStoredPublish } from "./materialize";
 import { notePublishChecks, recordPublish, swapLive } from "./publish";
 import {
@@ -118,6 +119,15 @@ export async function publishScheduled(
   }
   if (edge?.store || edge?.enforce) {
     try {
+      if (store) {
+        await assertEdgeRulesFit({
+          db,
+          blob: store,
+          siteId: current.id,
+          host: edge.hostFor(current.slug),
+          storagePrefix: target.storagePrefix
+        });
+      }
       if (edge.store) {
         await publishRedirects({
           db,

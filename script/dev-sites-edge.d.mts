@@ -10,7 +10,8 @@ export type DevEdgeRule =
       mode: "page" | "offset";
       size?: number;
       to: string;
-    };
+    }
+  | { kind: "origin"; path: string; origin: string };
 
 export type DevEdgeAction =
   { redirect: string; status: number } | { rewrite: string } | { gone: true } | null;
@@ -22,3 +23,8 @@ export function edgeAction(
   pathname: string,
   query: URLSearchParams
 ): DevEdgeAction;
+
+export function originRoute(
+  rules: readonly DevEdgeRule[],
+  pathname: string
+): Extract<DevEdgeRule, { kind: "origin" }> | null;

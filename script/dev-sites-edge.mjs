@@ -130,3 +130,16 @@ export function edgeAction(rules, pathname, query) {
   }
   return null;
 }
+
+function matchesOrigin(pattern, pathname) {
+  if (pattern.endsWith("/*")) return pathname.startsWith(pattern.slice(0, -1));
+  return pathname === pattern;
+}
+
+/** The first origin route that covers a path, or null. Origin routes win over every other rule. */
+export function originRoute(rules, pathname) {
+  for (const rule of rules) {
+    if (rule.kind === "origin" && matchesOrigin(rule.path, pathname)) return rule;
+  }
+  return null;
+}
