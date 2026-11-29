@@ -573,25 +573,25 @@ Discovery claims a same-site search form: one with `role="search"`, a `search` a
 
 ### Images
 
-Images adds responsive sizes, dimensions, and lazy loading to every `<img>`, and names the other hosts an import copies images from. It only adds attributes. Alt text, captions, and anything the page already sets are left as written, and a page's own `srcset`, `sizes`, `loading`, and a `<picture>` that has `<source>` elements are never replaced.
+Image handling is part of Core and runs for every site: sizes, AVIF and WebP, dimensions, and lazy loading. See [Images](images.md) for what a page gets, the rewrite rules, and how publish stays incremental. The Images plugin is the site's settings for it, plus the hosts an import copies images from. Turning it off (`"enabled": false`) turns the whole pipeline off. It has no build hook of its own.
 
 | Setting       | Meaning                                                                                                            |
 | ------------- | ------------------------------------------------------------------------------------------------------------------ |
 | `rehostHosts` | Other hosts an import copies files from, such as an image CDN. The imported site's own host is always copied.      |
 | `providers`   | Hosts that resize from a URL parameter, as `{ host, param }`. `?w=480` is `{ "host": "...", "param": "w" }`.       |
-| `resizer`     | An address with `{src}` and `{width}`, for images stored in the site. Empty for none.                              |
-| `widths`      | Widths for a generated `srcset`. Default 480, 960, 1440.                                                           |
+| `resizer`     | An address with `{src}` and `{width}`, for images stored in the site. When set, publish makes no sizes of its own. |
+| `widths`      | Breakpoints for the sizes made. Default 480, 960, 1440.                                                            |
 | `sizes`       | The `sizes` attribute for a generated `srcset`.                                                                    |
-| `eager`       | Images at the top of a page that load right away. The rest get `loading="lazy"` and `decoding="async"`. Default 1. |
+| `eager`       | Body images that load right away. The rest get `loading="lazy"` and `decoding="async"`. Default 1.                 |
+| `quality`     | Quality of the copies, 1 to 100. Default 75.                                                                       |
+| `formats`     | Modern formats to make, best first. Default `["avif", "webp"]`.                                                    |
 
 - **Link mode.** An image on a `providers` host keeps its address and gets a `srcset` made by setting the width parameter. A host is added when discovery sees a `srcset` that differs only in a width parameter, as the Contentful importer's link mode writes.
-- **Resizer mode.** A stored image gets one `srcset` entry per width through the `resizer` address, and the original at its own width. SVG, GIF, and AVIF are not resized. Without a `resizer` or a provider, a stored image gets dimensions and lazy loading and no `srcset`.
-- **Dimensions.** `width` and `height` come from `.flagstage/assets.json`, which an import writes for every image it stores. They are added only when the page sets neither, or one of the two. An image that is not in the map keeps the page's markup.
 - **Rehosting.** An import copies every file on a `rehostHosts` host into `assets/hosted/{id}/{name}`. The path comes from the address, so a re-import writes the same path, and files with the same bytes are stored once. Every reference to the old address is rewritten in pages, templates, includes, feeds, and stylesheets. An address that does not download is left as it was and listed in the report's missing assets. A file the previous snapshot already has is read from it and not downloaded again. A file over 32 MB, or active content such as SVG, HTML, XML, or JavaScript, is not copied onto the site's origin.
 - **The map.** `.flagstage/assets.json` has `urls` (old address to site path) and `files` (site path to hash, size, content type, and image dimensions). It is part of the snapshot, so it is versioned and rolled back with the site. Other systems can read `urls` to redirect or rewrite old links.
 - **Where the hosts come from.** The `rehostHosts` setting on the Images page, or `import_run.options.assets.hosts` for one run. The importer never copies from a host nobody named. Discovery reports images it found on other hosts in the import report, so a person can add them.
 
-Discovery turns Images on for any site with an `<img>`. It runs on the page HTML, so it finds the same thing in a crawl, a WordPress import, and Contentful pages. The Contentful importer lists the files it copied in the map too.
+Discovery writes an Images entry for any site with an `<img>`, with the providers it learned. It runs on the page HTML, so it finds the same thing in a crawl, a WordPress import, and Contentful pages. The Contentful importer lists the files it copied in the map too.
 
 ### Feeds
 
@@ -694,4 +694,4 @@ COPY plugins /srv/plugins
 - `generate` receives `changed`. A full build sets `all`. The incremental build used by publish runs plugin hooks too and passes the pages it rebuilt or removed, with `all` false. It still calls `generate` with the whole index and writes every file, and only the files whose bytes differ are published, so a plugin that uses `changed` may skip work but must not leave a file out. A plugin that reads a file in `generate` gets the current source. The incremental build is used only while the plugin config and each plugin's `version` are the same as in the last build, so bump `version` when `index` or `transform` change. Facts a plugin adds with `index` are kept between builds as JSON.
 - On CloudFront, publish compiles exact `redirect` and `rewrite` rules, `query-rewrite`, and `origin` rules. Patterns, a `?name=value` condition on `from`, `keepQuery`, `gone`, `response-header`, and the `404.html` and `410.html` pages are applied by the app's preview routes and `pnpm dev:sites` only. Until the stack applies them, a CloudFront host does not send the noindex header, serve the custom error pages, or follow the plugin's wildcard redirects.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.
-- The editor has no image upload yet. Images processes an `<img>` an edit adds, but it can only add `width` and `height` for a file listed in `.flagstage/assets.json`.
+- The editor has no image upload yet. Publish processes an `<img>` an edit adds and measures a file the asset map does not list.
