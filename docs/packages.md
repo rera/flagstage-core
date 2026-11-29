@@ -1,6 +1,6 @@
 # Consuming Core as packages
 
-A site repository can depend on Flagstage Core instead of forking it. Core publishes ten `@flagstage/*` packages and one umbrella package, `flagstage`: ESM JavaScript with `.d.ts` files, one version for all of them. The site repository holds only what is private to that site, such as an importer for its own CMS.
+A site repository can depend on Flagstage Core instead of forking it. Core publishes eleven `@flagstage/*` packages and one umbrella package, `flagstage`: ESM JavaScript with `.d.ts` files, one version for all of them. The site repository holds only what is private to that site, such as an importer for its own CMS.
 
 Nothing is published yet. The publish workflow is in place and has never run. Until the first release, build and pack the packages from a checkout, as [Try it before a release](#try-it-before-a-release) describes.
 
@@ -20,7 +20,8 @@ The published packages are the ones a plugin, a build script, or a server wrappe
 | `@flagstage/core`      | Accounts, the access policy, platform settings, and skill files (`./skill-document`).         |
 | `@flagstage/auth`      | Sign-in, sessions, and admin bootstrap on Better Auth.                                        |
 | `@flagstage/ai`        | Model calls on Bedrock for import decisions and chat intent. Required by `importer`.          |
-| `flagstage`            | The umbrella: depends on all ten at one version and re-exports each under a subpath.          |
+| `@flagstage/analytics` | The cookie-free beacon, visit rollups, and stored daily counts. Required by `importer`.       |
+| `flagstage`            | The umbrella: depends on all eleven at one version and re-exports each under a subpath.       |
 
 These stay private and are not on any registry:
 
@@ -28,7 +29,6 @@ These stay private and are not on any registry:
 | ------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | `@flagstage/agent`                    | The chat edit loop and its OpenCode subprocess. A product feature with no outside caller.      |
 | `@flagstage/forms`                    | Lead forms. A product feature that the web app composes.                                       |
-| `@flagstage/analytics`                | Cookie-free analytics. A product feature that the web app composes.                            |
 | `@flagstage/jobs`                     | A placeholder module with no API.                                                              |
 | `@flagstage/ui`                       | The design system for the web app. It needs Next.js, React, Tailwind, and the Flagstage theme. |
 | `apps/web`, `apps/worker`, `apps/cli` | Shipped as container images and a bundled CLI, not as libraries.                               |
@@ -56,11 +56,11 @@ import { registerImporter } from "@flagstage/importer";
 import { buildSite } from "@flagstage/sitebuild";
 ```
 
-Choose this when a repository uses a few packages and wants its dependency list to say which. A package pulls in only what it needs. `@flagstage/sitebuild` has no `@flagstage` dependency, while `@flagstage/importer` brings in `ai`, `config`, `core`, `db`, `publish`, `sitebuild`, and `storage`.
+Choose this when a repository uses a few packages and wants its dependency list to say which. A package pulls in only what it needs. `@flagstage/sitebuild` has no `@flagstage` dependency, while `@flagstage/importer` brings in `ai`, `analytics`, `config`, `core`, `db`, `publish`, `sitebuild`, and `storage`.
 
 ### The umbrella package
 
-Install `flagstage`. It depends on all ten packages at its own version, so one line installs the whole set.
+Install `flagstage`. It depends on all eleven packages at its own version, so one line installs the whole set.
 
 ```bash
 npm install flagstage
@@ -72,7 +72,7 @@ import { can } from "flagstage/core";
 import { localInputToUtc } from "flagstage/publish/when";
 ```
 
-The root entry is the common API for site code: `registerImporter`, `getImporter`, `listImporters`, `detectImporter`, `runImport`, the importer types, `buildSite`, the blob stores, and `loadConfig`. Every package is also a subpath, named without the scope: `flagstage/ai`, `auth`, `config`, `core`, `db`, `domains`, `importer`, `publish`, `sitebuild`, and `storage`. A package's own subpaths follow it: `flagstage/core/skill-document`, `flagstage/db/schema`, `flagstage/db/migrate`, and `flagstage/publish/when`.
+The root entry is the common API for site code: `registerImporter`, `getImporter`, `listImporters`, `detectImporter`, `runImport`, the importer types, `buildSite`, the blob stores, and `loadConfig`. Every package is also a subpath, named without the scope: `flagstage/ai`, `analytics`, `auth`, `config`, `core`, `db`, `domains`, `importer`, `publish`, `sitebuild`, and `storage`. A package's own subpaths follow it: `flagstage/core/skill-document`, `flagstage/db/schema`, `flagstage/db/migrate`, and `flagstage/publish/when`.
 
 Choose this when a site wants Core without selecting packages, or wants one version to bump. The umbrella adds no code of its own. Each subpath re-exports the matching `@flagstage/*` package, so there is one copy of each package in `node_modules` and one importer registry. Do not install `flagstage` and a different version of a `@flagstage/*` package side by side. Mixing is safe only when the versions are equal.
 
@@ -131,7 +131,7 @@ Maintainers publish with Changesets and the `publish-packages` workflow.
 1. Every pull request that changes behavior adds a changeset with `pnpm changeset`. All packages, private ones and the umbrella included, move together as one fixed group.
 2. Run `pnpm version-packages` and merge the result as a `Version packages` pull request.
 3. Tag that commit `vX.Y.Z` and push the tag. The tag must equal the version of `@flagstage/core`, and `flagstage` has the same version. Tag the merged commit on `main`. The workflow refuses a tag on a commit that is not on `main`, such as the pull request's own commit after a squash merge.
-4. The `publish-packages` workflow runs on that tag. A `build` job type-checks, runs the tests, packs, installs both examples from the tarballs, and uploads the eleven tarballs. A `publish` job waits for a reviewer to approve the `release` environment, then runs `npm publish` on exactly those tarballs.
+4. The `publish-packages` workflow runs on that tag. A `build` job type-checks, runs the tests, packs, installs both examples from the tarballs, and uploads the twelve tarballs. A `publish` job waits for a reviewer to approve the `release` environment, then runs `npm publish` on exactly those tarballs.
 
 The workflow runs only on a `v*` tag or a manual dispatch. A dispatch defaults to a dry run, which publishes nothing and needs no approval, and a real publish from a dispatch needs the run to start on a `v*` tag. Nothing runs on a push to a branch or on a pull request.
 
@@ -183,7 +183,7 @@ First publish, with a short-lived token:
 1. [ ] On npm, create a granular access token. Under "Packages and scopes", give it read and write on **All packages**. A token limited to the `@flagstage` scope cannot create the unscoped `flagstage`, and the "Organizations" permission grants no publish rights at all. Neither works for the first release. "All packages" can write every package your npm account can, so give it the shortest expiry npm allows, create it for this one run, and revoke it right after (step 5). If npm offers to let the token bypass two-factor authentication, allow it, because the workflow cannot answer a one-time password prompt. If the run fails before publishing because the token does not authenticate, nothing is on npm yet: fix the token and run again.
 2. [ ] Add it as the `NPM_TOKEN` secret of the `release` environment.
 3. [ ] Run the workflow on the `v*` tag in token mode: set the repository variable `NPM_TOKEN_FALLBACK` to `true` before pushing the tag, or dispatch on the tag with `dry-run` off and `token-fallback` on. Approve the `release` environment. Check the provenance badge on each package page.
-4. [ ] For each of the eleven packages, open its npm settings, add a trusted publisher of type GitHub Actions, and enter owner `rera`, repository `flagstage-core`, workflow `publish-packages.yml`, and environment `release`. The eleven are `@flagstage/ai`, `auth`, `config`, `core`, `db`, `domains`, `importer`, `publish`, `sitebuild`, `storage`, and `flagstage`.
+4. [ ] For each of the twelve packages, open its npm settings, add a trusted publisher of type GitHub Actions, and enter owner `rera`, repository `flagstage-core`, workflow `publish-packages.yml`, and environment `release`. The twelve are `@flagstage/ai`, `analytics`, `auth`, `config`, `core`, `db`, `domains`, `importer`, `publish`, `sitebuild`, `storage`, and `flagstage`.
 5. [ ] Revoke the token on npm, delete the `NPM_TOKEN` secret, and delete the `NPM_TOKEN_FALLBACK` variable.
 6. [ ] On each package, set publishing access to require two-factor authentication and disallow tokens. After that, only a trusted publisher or a person with 2FA can publish.
 

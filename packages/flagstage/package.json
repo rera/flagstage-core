@@ -12,6 +12,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ai": "./src/ai.ts",
+    "./analytics": "./src/analytics.ts",
     "./auth": "./src/auth.ts",
     "./config": "./src/config.ts",
     "./core": "./src/core.ts",
@@ -45,6 +46,10 @@
       "./ai": {
         "types": "./dist/ai.d.ts",
         "default": "./dist/ai.js"
+      },
+      "./analytics": {
+        "types": "./dist/analytics.d.ts",
+        "default": "./dist/analytics.js"
       },
       "./auth": {
         "types": "./dist/auth.d.ts",
@@ -107,6 +112,7 @@
   },
   "dependencies": {
     "@flagstage/ai": "workspace:*",
+    "@flagstage/analytics": "workspace:*",
     "@flagstage/auth": "workspace:*",
     "@flagstage/config": "workspace:*",
     "@flagstage/core": "workspace:*",

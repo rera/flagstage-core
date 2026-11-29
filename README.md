@@ -141,7 +141,7 @@ aws cloudformation deploy \
 
 ## Consume Core as packages
 
-A site repository can depend on Core instead of forking it. Ten `@flagstage/*` packages build to ESM with type declarations, all on one version: `importer`, `sitebuild`, `publish`, `domains`, `storage`, `config`, `db`, `core`, `auth`, and `ai`. The `flagstage` umbrella package depends on all ten and re-exports them under subpaths. They are published to public npm. The chat editor, forms, analytics, the UI kit, and the three apps stay private. The full list and the reason for each is in [docs/packages.md](docs/packages.md).
+A site repository can depend on Core instead of forking it. Eleven `@flagstage/*` packages build to ESM with type declarations, all on one version: `importer`, `sitebuild`, `publish`, `domains`, `storage`, `config`, `db`, `core`, `auth`, `ai`, and `analytics`. The `flagstage` umbrella package depends on all eleven and re-exports them under subpaths. They are published to public npm. The chat editor, forms, the UI kit, and the three apps stay private. The full list and the reason for each is in [docs/packages.md](docs/packages.md).
 
 Install only the packages you use, or everything through the umbrella:
 
@@ -185,7 +185,7 @@ registerImporter(acme);
 
 ## Releases
 
-There are no git tags yet. A version is an annotated semver tag on `main`, named `vX.Y.Z`, for example `v0.1.0`. That tag is what a downstream pins. Ten workspace packages and the `flagstage` umbrella are also built for npm under that version. The rest stay private. How to cut a tag is [RELEASING.md](RELEASING.md). CI does not create tags and nothing is published yet.
+There are no git tags yet. A version is an annotated semver tag on `main`, named `vX.Y.Z`, for example `v0.1.0`. That tag is what a downstream pins. Eleven workspace packages and the `flagstage` umbrella are also built for npm under that version. The rest stay private. How to cut a tag is [RELEASING.md](RELEASING.md). CI does not create tags and nothing is published yet.
 
 ## Contributing
 
