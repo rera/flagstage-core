@@ -32,6 +32,13 @@ export type HtmlStepPage = {
  * time. It adds to the markup and never removes what the page said. Running
  * a step on its own output must change nothing, because later edits and a
  * publish run the same code over the same pages.
+ *
+ * Steps run after shared blocks are pulled out into `_inc/`. A block is
+ * shared only when it is byte for byte the same on most pages, and a step
+ * can write different markup into the same block on different pages, such
+ * as lazy loading that depends on how many images come before it. Each
+ * `_inc/` fragment is run as a page of its own, and a page sees an include
+ * directive where the block was.
  */
 export type HtmlStep = {
   id: string;

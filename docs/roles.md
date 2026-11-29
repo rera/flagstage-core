@@ -4,18 +4,20 @@ Access is platform, then account, then site.
 
 An org admin can do every action. An account admin can do every action inside the accounts they belong to, including every site in those accounts. A member can read those accounts. A site role applies to one site. Someone with no account, no site role, and no admin role sees a page that says they do not have access.
 
-| Action                                         | Org admin | Account admin | Member | Owner | Editor | Viewer | Analyst |
-| ---------------------------------------------- | --------- | ------------- | ------ | ----- | ------ | ------ | ------- |
-| Promote or remove an admin, budgets, usage log | yes       |               |        |       |        |        |         |
-| Account people, new sites, and account skills  | yes       | yes           |        |       |        |        |         |
-| Read sites, people, and usage                  | yes       | yes           | yes    |       |        |        |         |
-| Chat edits                                     | yes       | yes           |        | yes   | yes    |        |         |
-| Publish and go live                            | yes       | yes           |        | yes   | yes    |        |         |
-| Domain                                         | yes       | yes           |        | yes   |        |        |         |
-| Site people                                    | yes       | yes           |        | yes   |        |        |         |
-| Edit site skills                               | yes       | yes           |        | yes   | yes    |        |         |
-| Read skills                                    | yes       | yes           | yes    | yes   | yes    | yes    | yes     |
-| Stats                                          | yes       | yes           | yes    | yes   | yes    |        | yes     |
+| Action                                            | Org admin | Account admin | Member | Owner | Editor | Viewer | Analyst |
+| ------------------------------------------------- | --------- | ------------- | ------ | ----- | ------ | ------ | ------- |
+| Promote or remove an admin, budgets, usage log    | yes       |               |        |       |        |        |         |
+| Account people, new sites, and account skills     | yes       | yes           |        |       |        |        |         |
+| Read sites, people, and usage                     | yes       | yes           | yes    |       |        |        |         |
+| Chat edits                                        | yes       | yes           |        | yes   | yes    |        |         |
+| Publish and go live                               | yes       | yes           |        | yes   | yes    |        |         |
+| Domains: DNS, routing, redirects (`site.domains`) | yes       | yes           |        | yes   |        |        |         |
+| Site people                                       | yes       | yes           |        | yes   |        |        |         |
+| Edit site skills                                  | yes       | yes           |        | yes   | yes    |        |         |
+| Read skills                                       | yes       | yes           | yes    | yes   | yes    | yes    | yes     |
+| Stats                                             | yes       | yes           | yes    | yes   | yes    |        | yes     |
+
+The Domains page needs `site.domains` to open and to change on every tab. Someone without it sees a notice instead of the tabs. Apply changes on the Routing and Redirects tabs also needs the permission to publish, because it goes live with the site's draft. The built-in agent tools that add a redirect when an editor moves a page still work for an Editor, since that is a page edit.
 
 An account admin does not need a site role. The check treats them as allowed on every site in the account.
 

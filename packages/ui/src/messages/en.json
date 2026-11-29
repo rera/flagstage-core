@@ -108,7 +108,7 @@
   "usage.budget": "Monthly budget (USD)",
   "usage.save": "Save budget",
   "usage.over": "This account is over its monthly budget.",
-  "domains.title": "Domain",
+  "domains.title": "Domains",
   "domains.check": "Check again",
   "domains.add": "Add hostname",
   "domains.hostname": "Hostname",

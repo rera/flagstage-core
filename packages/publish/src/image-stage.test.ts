@@ -253,4 +253,68 @@ describe("the image step", () => {
     const html = page("elsewhere/none.jpg");
     expect(await stage.page("index.html", html)).not.toContain("srcset");
   });
+
+  it("does not read a video a source element names", async () => {
+    const input = fixture(1);
+    input.files.set("assets/clip.mp4", sha("clip"));
+    const { stage } = stageFor(input);
+    await stage.page(
+      "index.html",
+      `<html><body><video><source src="/assets/clip.mp4" type="video/mp4"></video><img src="/assets/photo-0.jpg" alt=""></body></html>`
+    );
+    expect(input.reads).not.toContain("assets/clip.mp4");
+  });
+
+  it("reads and encodes a few sources at a time, however many new images a page names", async () => {
+    const input = fixture(24);
+    let running = 0;
+    let peak = 0;
+    const encoder: ImageEncoder = {
+      ...input.encoder,
+      async encode(body, variants) {
+        running += 1;
+        peak = Math.max(peak, running);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        running -= 1;
+        return input.encoder.encode(body, variants);
+      }
+    };
+    const { stage } = stageFor(input, new Map(), encoder, assetMapOf(input));
+    const paths = [...input.files.keys()];
+    await Promise.all([
+      stage.page("a/index.html", page(...paths.slice(0, 12))),
+      stage.page("b/index.html", page(...paths.slice(12)))
+    ]);
+    expect(input.made).toHaveLength(24 * 8);
+    expect(peak).toBeLessThanOrEqual(4);
+  });
+
+  it("keeps the files a page already names when the site turned images off", async () => {
+    const sha16 = sha("photo 0").slice(0, 16);
+    const avif = variantUrl({ sha16, width: 480, quality: 75, format: "avif" });
+    const jpg = variantUrl({ sha16, width: 480, quality: 75, format: "jpeg" });
+    const written =
+      `<html><body><main><picture><source type="image/avif" srcset="${avif} 480w" sizes="100vw">` +
+      `<img src="/assets/photo-0.jpg" alt="" srcset="${jpg} 480w, /assets/photo-0.jpg 1200w" sizes="100vw"></picture>` +
+      `<img src="/assets/photo-0.jpg" alt="Plain"></main></body></html>`;
+    const off = (encoder: ImageEncoder | null, input: ReturnType<typeof fixture>) =>
+      new ImageStage({
+        settings: null,
+        assets: assetMapOf(input),
+        source: input.source,
+        encoder,
+        known: new Map(),
+        write: async (_key, body) => createHash("sha256").update(body).digest("hex")
+      });
+
+    const input = fixture(1);
+    const stage = off(input.encoder, input);
+    expect(await stage.page("index.html", written)).toBe(written);
+    expect(Object.keys(stage.variants()).sort()).toEqual([...variantsIn(written).keys()].sort());
+
+    const bare = fixture(1);
+    const out = await off(null, bare).page("index.html", written);
+    expect(variantsIn(out).size).toBe(0);
+    expect(out).toContain('<img src="/assets/photo-0.jpg" alt="Plain">');
+  });
 });

@@ -285,7 +285,7 @@ export async function runImport(input: {
       ...discovery
     }).result;
     const rewritten = runHtmlSteps(
-      handedOff,
+      extractSharedBlocks(handedOff),
       {
         sourceUrl: input.sourceUrl,
         assets: assetMap,
@@ -293,7 +293,7 @@ export async function runImport(input: {
       },
       IMPORT_HTML_STEPS
     );
-    const scaffolded = await scaffoldSite(extractSharedBlocks(rewritten), {
+    const scaffolded = await scaffoldSite(rewritten, {
       decide: bedrockListingDecide({
         region: input.region ?? "",
         settings

@@ -231,6 +231,13 @@ describe("a plain image", () => {
     expect(tall).toContain('height="400"');
   });
 
+  it("adds no pixel height to a width given as a percentage", () => {
+    const out = optimizeImages(page('<img src="/assets/hero.jpg" width="100%" alt="">'), context());
+    const [img] = out.match(/<img\b[^>]*>/g) ?? [];
+    expect(img).toContain('width="100%"');
+    expect(img).not.toContain("height=");
+  });
+
   it("is a no-op for a page with no images, and for data URIs", () => {
     expect(optimizeImages(page("<p>none</p>"), context())).toBe(page("<p>none</p>"));
     const data = page('<img src="data:image/gif;base64,R0lGOD" alt="">');
@@ -251,6 +258,21 @@ describe("a plain image", () => {
     const picture =
       '<picture data-flagstage-image="off"><img src="/assets/hero.jpg" alt=""></picture>';
     expect(optimizeImages(page(picture), context())).toBe(page(picture));
+    const inner =
+      '<picture><source srcset="/assets/hero-960.jpg" media="(min-width: 800px)"><img src="/assets/hero.jpg" data-flagstage-image="off" alt=""></picture>';
+    expect(optimizeImages(page(inner), context())).toBe(page(inner));
+  });
+
+  it("leaves images a lazy-loading script fills in alone", () => {
+    const scripted = [
+      '<img class="lazyload" src="/assets/hero-480.jpg" data-src="/assets/hero.jpg" alt="">',
+      '<img src="/assets/icon.png" data-srcset="/assets/hero-480.jpg 480w, /assets/hero.jpg 1200w" alt="">',
+      '<img src="/assets/icon.png" data-lazy-src="/assets/hero.jpg" alt="">',
+      '<picture><source data-srcset="/assets/hero-960.jpg" media="(min-width: 800px)"><img data-src="/assets/hero.jpg" src="/assets/hero-480.jpg" alt=""></picture>'
+    ].join("");
+    expect(optimizeImages(page(`<main>${scripted}</main>`), context())).toBe(
+      page(`<main>${scripted}</main>`)
+    );
   });
 
   it("does not turn a source with a comma or a space into a srcset", () => {

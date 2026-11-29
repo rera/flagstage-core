@@ -85,9 +85,9 @@ Every site has these defaults. To change them, use the Images page of the site's
 | `providers`   | `[]`                              | Image hosts that resize from a URL parameter, as `{ host, param }`. Their images get a `srcset` and are not copied.                    |
 | `resizer`     | empty                             | An address with `{src}` and `{width}`. When set, stored images use that service and publish makes no copies of its own.                |
 
-Set `"enabled": false` on the `images` entry to turn the whole pipeline off for a site.
+Set `"enabled": false` on the `images` entry to turn the whole pipeline off for a site. Pages are no longer rewritten. Sized copies that a page already names, such as those an import wrote into the source, are still published, so no image breaks.
 
-To leave one image exactly as written, add `data-flagstage-image="off"` to the `<img>` or the `<picture>`. It still counts as one of the body images, so the image after it is lazy.
+To leave one image exactly as written, add `data-flagstage-image="off"` to the `<img>` or the `<picture>`. It still counts as one of the body images, so the image after it is lazy. An image with `data-src`, `data-srcset`, `data-lazy-src`, or `data-original`, which a lazy-loading script fills in, is left alone the same way. An animated image gets dimensions and loading but no copies, because a copy would keep only the first frame.
 
 Wrapping an `<img>` in a `<picture>` changes the DOM, so a style rule such as `.card > img` no longer matches. Write `.card img`, or opt the image out.
 
@@ -126,11 +126,10 @@ export const exampleStep: HtmlStep = {
 };
 ```
 
-Add it to `IMPORT_HTML_STEPS`. Steps run in order, each on the output of the one before. A step adds to the markup and never removes what the page said. It reads one page at a time and writes no file, so a site of any size is rewritten in constant memory. Running a step on its own output must change nothing, because publish runs the same rules over the same pages later.
+Add it to `IMPORT_HTML_STEPS`. Steps run in order, each on the output of the one before. They run after shared blocks such as the header, footer, and sidebar are pulled out into `_inc/`, so each fragment there is rewritten once as a file of its own, and a page has an `<!--#include -->` where the block was. A step can then write markup that depends on the page, such as lazy loading, without stopping a block from being shared. A step adds to the markup and never removes what the page said. It reads one page at a time and writes no file, so a site of any size is rewritten in constant memory. Running a step on its own output must change nothing, because publish runs the same rules over the same pages later.
 
 ## Known limits
 
-- An image with an EXIF rotation is measured after rotation by publish, but the asset map's size comes from the file header and is not.
 - CSS `background-image` and `<img>` inside `<noscript>`, `<template>`, scripts, and comments are left alone.
 - A sized copy that no page names any more stays in the output until the next publish that reads every page.
 - The editor has no image upload yet. An image added to the source gets sizes when publish can find it in the snapshot.
