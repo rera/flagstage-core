@@ -108,12 +108,24 @@ describe("validateRoutes", () => {
     expect(() => check({ ...proxy, headers: { k: { secret: "missing" } } } as PluginRoute)).toThrow(
       /did not declare/
     );
+    expect(() =>
+      check({ ...proxy, headers: { k: { secret: "toString" } } } as PluginRoute)
+    ).toThrow(/did not declare/);
   });
 
   it("rejects duplicate ids, bad ids, and unsafe paths", () => {
     expect(() => validateRoutes(plugin, [proxy, proxy])).toThrow(/duplicate/);
     expect(() => check({ ...proxy, id: "Bad" } as PluginRoute)).toThrow(/bad id/);
     expect(() => check({ ...proxy, path: "a/../b" } as PluginRoute)).toThrow(/safe segments/);
+  });
+
+  it("rejects malformed proxy timeout and cache settings", () => {
+    for (const timeoutMs of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => check({ ...proxy, timeoutMs } as PluginRoute)).toThrow(/timeout/);
+    }
+    for (const cacheSeconds of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => check({ ...proxy, cacheSeconds } as PluginRoute)).toThrow(/cache/);
+    }
   });
 });
 
@@ -311,7 +323,8 @@ describe("runPluginRoute: handler", () => {
               ctx.settings,
               ctx.site,
               await ctx.secret("api_key"),
-              await ctx.secret("other")
+              await ctx.secret("other"),
+              await ctx.secret("toString")
             );
             return new Response("done", { status: 201 });
           }
@@ -322,6 +335,6 @@ describe("runPluginRoute: handler", () => {
       request: new Request("https://a.example/x")
     });
     expect(response.status).toBe(201);
-    expect(seen).toEqual([{ word: "hi" }, { event: "pga" }, site, "k-123", undefined]);
+    expect(seen).toEqual([{ word: "hi" }, { event: "pga" }, site, "k-123", undefined, undefined]);
   });
 });

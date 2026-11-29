@@ -62,37 +62,49 @@ export function runPluginTool(
   const found = bound(io.read(PLUGINS_PATH), site).find((entry) => entry.name === name);
   if (!found) return null;
   const written = new Set<string>();
-  const guarded = (path: string): boolean => !path.split("/").includes(".flagstage");
+  const pending = new Map<string, string>();
+  const normalize = (path: string): string => path.replaceAll("\\", "/");
+  const guarded = (path: string): boolean => !normalize(path).split("/").includes(".flagstage");
+  const read = (path: string): string | null => {
+    const normalized = normalize(path);
+    return pending.get(normalized) ?? io.read(normalized);
+  };
+  const write = (path: string, text: string): void => {
+    const normalized = normalize(path);
+    if (!guarded(normalized)) throw new Error(`A plugin tool cannot write ${normalized}.`);
+    pending.set(normalized, text);
+    written.add(normalized);
+  };
   try {
     const result = found.tool.run({
       input,
       settings: found.item.settings,
-      read: (path) => io.read(path),
-      write: (path, text) => {
-        if (!guarded(path)) throw new Error(`A plugin tool cannot write ${path}.`);
-        io.write(path, text);
-        written.add(path);
-      },
-      list: (glob) => io.list(glob),
+      read,
+      write,
+      list: (glob) => [
+        ...new Set([...io.list(glob), ...[...pending.keys()].filter((path) => guarded(path))])
+      ],
       setSettings: (next) => {
         const checked = parseSettings(found.item.plugin, next);
-        const file = parsePluginsFile(io.read(PLUGINS_PATH));
+        const file = parsePluginsFile(read(PLUGINS_PATH));
         file.plugins[found.item.plugin.id] = {
           ...file.plugins[found.item.plugin.id],
           enabled: true,
           settings: checked as Record<string, unknown>,
           source: "manual"
         };
-        io.write(PLUGINS_PATH, serializePluginsFile(file));
+        pending.set(PLUGINS_PATH, serializePluginsFile(file));
         written.add(PLUGINS_PATH);
       }
     });
+    if (result.error) {
+      return { body: { error: result.error }, files: [], error: result.error };
+    }
+    for (const [path, text] of pending) io.write(path, text);
     const files = [...new Set([...(result.files ?? []), ...written])];
-    return result.error
-      ? { body: { error: result.error }, files, error: result.error }
-      : { body: result.body, files };
+    return { body: result.body, files };
   } catch (error) {
     const message = error instanceof Error ? error.message : "The plugin tool failed.";
-    return { body: { error: message }, files: [...written], error: message };
+    return { body: { error: message }, files: [], error: message };
   }
 }

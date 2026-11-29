@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url";
 import { z } from "zod";
 
 import { PLUGIN_API_VERSION, definePlugin } from "./sdk";
-import { registerPlugin } from "./registry";
+import { getPlugin, registerPlugin, unregisterPlugin } from "./registry";
 import type { PluginDefinition } from "./types";
 
 export type PluginSource = {
@@ -61,14 +61,23 @@ async function loadOne(specifier: string, baseDir: string): Promise<Loaded> {
     });
   }
   const list = Array.isArray(exported) ? exported : [exported];
+  if (!list.every(isDefinition)) {
+    throw new Error(
+      `Plugin module ${specifier} must export a plugin made with definePlugin, a list of them, or a function that returns either.`
+    );
+  }
   const ids: string[] = [];
-  for (const entry of list) {
-    if (!isDefinition(entry)) {
-      throw new Error(
-        `Plugin module ${specifier} must export a plugin made with definePlugin, a list of them, or a function that returns either.`
-      );
+  const previous = new Map(list.map((entry) => [entry.id.trim(), getPlugin(entry.id.trim())]));
+  try {
+    for (const entry of list) {
+      ids.push(registerPlugin(entry).id);
     }
-    ids.push(registerPlugin(entry).id);
+  } catch (error) {
+    for (const [id, plugin] of previous) {
+      if (plugin) registerPlugin(plugin);
+      else unregisterPlugin(id);
+    }
+    throw error;
   }
   return { specifier, ids };
 }

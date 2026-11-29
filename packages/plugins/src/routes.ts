@@ -4,6 +4,8 @@ import type { HandlerRoute, Plugin, PluginRoute, ProxyRoute, SiteInfo } from "./
 export const ROUTE_PREFIX = "p";
 const MAX_BODY_BYTES = 1_000_000;
 const DEFAULT_TIMEOUT_MS = 8_000;
+const hasOwn = (value: object, key: PropertyKey): boolean =>
+  Object.prototype.hasOwnProperty.call(value, key);
 
 export class PluginRouteError extends Error {
   constructor(message: string) {
@@ -71,6 +73,18 @@ function validateProxy(
   if (/^[a-z]+:\/\/[^/?#]*[{}]/i.test(route.upstream)) {
     throw new PluginRouteError(`${where}: the upstream host cannot depend on the request.`);
   }
+  if (
+    route.timeoutMs !== undefined &&
+    (!Number.isInteger(route.timeoutMs) || route.timeoutMs <= 0)
+  ) {
+    throw new PluginRouteError(`${where}: timeout must be a positive whole number.`);
+  }
+  if (
+    route.cacheSeconds !== undefined &&
+    (!Number.isInteger(route.cacheSeconds) || route.cacheSeconds < 0)
+  ) {
+    throw new PluginRouteError(`${where}: cache duration must be a non-negative whole number.`);
+  }
   const names = new Set(
     segments.filter((part) => part.startsWith(":")).map((part) => part.slice(1))
   );
@@ -82,7 +96,7 @@ function validateProxy(
     }
   }
   for (const value of Object.values(route.headers ?? {})) {
-    if (typeof value !== "string" && !(value.secret in plugin.secrets)) {
+    if (typeof value !== "string" && !hasOwn(plugin.secrets, value.secret)) {
       throw new PluginRouteError(
         `${where}: header uses secret "${value.secret}", which the plugin did not declare.`
       );
@@ -171,7 +185,7 @@ export async function runPluginRoute(input: RouteRequest): Promise<Response> {
   if (matched === "method") return json(405, { error: "Method not allowed." });
   const resolvedSecrets = new Map<string, Promise<string | undefined>>();
   const secret = (name: string) => {
-    if (!(name in input.plugin.secrets) || !input.site.siteId) {
+    if (!hasOwn(input.plugin.secrets, name) || !input.site.siteId) {
       return Promise.resolve(undefined);
     }
     const found = resolvedSecrets.get(name);

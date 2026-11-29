@@ -1,6 +1,7 @@
 import { buildAgentEnv, postMessage, skillsDirectory, subprocessRunner } from "@flagstage/agent";
 import { emitFailure, failureLogger, loadConfig } from "@flagstage/config";
 import { getDb } from "@flagstage/db";
+import { ensurePlugins } from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
 
 export type TurnEvent = {
@@ -56,6 +57,7 @@ export async function handler(event: TurnEvent & { scheduleId?: string; action?:
     }
   }
   try {
+    await ensurePlugins();
     const config = loadConfig();
     const result = await postMessage({
       db: getDb(config.DATABASE_URL),

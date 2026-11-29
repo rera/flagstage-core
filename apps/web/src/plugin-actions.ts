@@ -17,6 +17,7 @@ import { ensurePlugins } from "@flagstage/publish";
 
 import { database, requirePrincipal } from "./guard";
 import { manageAction, updatePluginConfig } from "./plugin-config";
+import { declaresPluginSecret, submittedPluginSecret } from "./plugin-secret-input";
 
 async function target(formData: FormData) {
   const principal = await requirePrincipal();
@@ -94,7 +95,7 @@ async function secretTarget(formData: FormData) {
   await ensurePlugins();
   const plugin = getPlugin(pluginId);
   const name = String(formData.get("name") ?? "");
-  if (!plugin || !(name in plugin.secrets))
+  if (!plugin || !declaresPluginSecret(plugin.secrets, name))
     redirect(withNotice(back, "error", "That secret is not part of this plugin."));
   if (
     !can(principal as Principal, manageAction(plugin), {
@@ -109,7 +110,7 @@ async function secretTarget(formData: FormData) {
 
 export async function setPluginSecretAction(formData: FormData) {
   const { principal, found, pluginId, name, back } = await secretTarget(formData);
-  const value = String(formData.get("value") ?? "").trim();
+  const value = submittedPluginSecret(formData);
   if (!value) redirect(withNotice(back, "error", "Enter a value, or use Clear."));
   await setPluginSecret(database(), pluginSecretsKey(loadConfig()), {
     siteId: found.id,

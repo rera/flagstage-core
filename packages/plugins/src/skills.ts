@@ -8,9 +8,8 @@ export function pluginSkillPath(slug: string): string {
 }
 
 function skillMarkdown(skill: PluginSkill): string {
-  const description = skill.description.replace(/"/g, "'");
   const name = skill.name.replace(/\s+/g, " ").trim() || "Skill";
-  return `---\nname: ${name}\ndescription: "${description}"\n---\n\n${skill.body.replace(/\s+$/, "")}\n`;
+  return `---\nname: ${JSON.stringify(name)}\ndescription: ${JSON.stringify(skill.description)}\n---\n\n${skill.body.replace(/\s+$/, "")}\n`;
 }
 
 /**
@@ -25,6 +24,7 @@ export function pluginSkillFiles(
   site: SiteInfo = {}
 ): Map<string, string> {
   const files = new Map<string, string>();
+  const owners = new Map<string, string>();
   for (const item of resolvePlugins(parsePluginsFile(configText))) {
     if (!item.enabled || !item.entry) continue;
     const skills = item.plugin.hooks.skills?.({ settings: item.settings, site }) ?? [];
@@ -32,7 +32,15 @@ export function pluginSkillFiles(
       if (!SLUG.test(skill.slug)) {
         throw new Error(`Plugin "${item.plugin.id}" skill slug "${skill.slug}" is not valid.`);
       }
-      files.set(pluginSkillPath(skill.slug), skillMarkdown(skill));
+      const path = pluginSkillPath(skill.slug);
+      const owner = owners.get(path);
+      if (owner) {
+        throw new Error(
+          `Plugins "${owner}" and "${item.plugin.id}" use the same skill slug "${skill.slug}".`
+        );
+      }
+      owners.set(path, item.plugin.id);
+      files.set(path, skillMarkdown(skill));
     }
   }
   return files;

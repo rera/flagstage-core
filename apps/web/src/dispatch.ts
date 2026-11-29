@@ -20,12 +20,23 @@ function editor() {
   });
 }
 
-export async function startImport(job: {
+type ImportJob = {
   siteId: string;
   runId: string;
   sourceUrl: string;
   source?: string;
-}) {
+};
+
+export function importTaskEnvironment(job: ImportJob) {
+  return [
+    { name: "IMPORT_SITE_ID", value: job.siteId },
+    { name: "IMPORT_RUN_ID", value: job.runId },
+    { name: "SOURCE_URL", value: job.sourceUrl },
+    ...(job.source ? [{ name: "IMPORT_SOURCE", value: job.source }] : [])
+  ];
+}
+
+export async function startImport(job: ImportJob) {
   const cluster = process.env.ECS_CLUSTER;
   const taskDefinition = process.env.IMPORT_TASK_DEFINITION;
   if (cluster && taskDefinition) {
@@ -44,11 +55,7 @@ export async function startImport(job: {
           containerOverrides: [
             {
               name: "import",
-              environment: [
-                { name: "IMPORT_SITE_ID", value: job.siteId },
-                { name: "IMPORT_RUN_ID", value: job.runId },
-                { name: "SOURCE_URL", value: job.sourceUrl }
-              ]
+              environment: importTaskEnvironment(job)
             }
           ]
         }

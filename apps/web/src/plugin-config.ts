@@ -25,6 +25,7 @@ import { ensurePlugins } from "@flagstage/publish";
 import { createBlobStore, sourcePrefix } from "@flagstage/storage";
 
 import { database } from "./guard";
+import { livePluginsCacheHit, type LivePluginsCacheEntry } from "./plugin-live-cache";
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
@@ -178,22 +179,23 @@ export async function updatePluginConfig(input: {
 
 /**
  * The plugin config of the site's live snapshot, read for a request. Plugin
- * routes use it, so a change shows up after Go live. Cached for a few seconds.
+ * routes use it, so a change shows up after Go live. Snapshot contents are immutable,
+ * so the parsed file stays cached while the site's live pointer names that snapshot.
  */
-const liveCache = new Map<string, { at: number; file: PluginsFile }>();
+const liveCache = new Map<string, LivePluginsCacheEntry>();
 
 export async function readLivePluginsFile(siteId: string): Promise<PluginsFile | null> {
-  const hit = liveCache.get(siteId);
-  if (hit && Date.now() - hit.at < 5_000) return hit.file;
   const db = database();
   const rows = await db.select().from(site).where(eq(site.id, siteId)).limit(1);
   const snapshotId = rows[0]?.currentSnapshotId;
   if (!snapshotId) return null;
+  const cached = livePluginsCacheHit(liveCache.get(siteId), snapshotId);
+  if (cached) return cached;
   const snaps = await db.select().from(snapshot).where(eq(snapshot.id, snapshotId)).limit(1);
   const prefix = snaps[0]?.storagePrefix;
   if (!prefix) return null;
   const object = await createBlobStore(loadConfig()).get(`${sourcePrefix(prefix)}${PLUGINS_PATH}`);
   const file = parsePluginsFile(object ? decoder.decode(object.body) : null);
-  liveCache.set(siteId, { at: Date.now(), file });
+  liveCache.set(siteId, { snapshotId, file });
   return file;
 }

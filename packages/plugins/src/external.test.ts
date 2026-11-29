@@ -112,4 +112,38 @@ describe("loadConfiguredPlugins", () => {
     );
     await expect(loadConfiguredPlugins(config(["./future.mjs"]))).rejects.toThrow(/API 99/);
   });
+
+  it("does not leave earlier exports registered when a module contains an invalid entry", async () => {
+    writeFileSync(
+      join(dir, "partial.mjs"),
+      `export default [
+        { id: "site-board", label: "Board", settings: ${settings} },
+        5
+      ];`
+    );
+
+    await expect(loadConfiguredPlugins(config(["./partial.mjs"]))).rejects.toThrow(
+      /must export a plugin/
+    );
+    expect(getPlugin("site-board")).toBeUndefined();
+  });
+
+  it("restores an existing plugin when a later export makes replacement fail", async () => {
+    writeFileSync(
+      join(dir, "original.mjs"),
+      `export default { id: "site-board", label: "Original", settings: ${settings} };`
+    );
+    await loadConfiguredPlugins(config(["./original.mjs"]));
+    writeFileSync(
+      join(dir, "replacement.mjs"),
+      `export default [
+        { id: "site-board", label: "Replacement", settings: ${settings} },
+        { id: "site-two", label: "Future", settings: ${settings}, apiVersion: 99 }
+      ];`
+    );
+
+    await expect(loadConfiguredPlugins(config(["./replacement.mjs"]))).rejects.toThrow(/API 99/);
+    expect(getPlugin("site-board")?.label).toBe("Original");
+    expect(getPlugin("site-two")).toBeUndefined();
+  });
 });

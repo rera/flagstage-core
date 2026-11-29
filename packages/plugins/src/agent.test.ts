@@ -41,6 +41,33 @@ beforeEach(() => {
             return { body: {} };
           }
         },
+        {
+          name: "backslash",
+          description: "Tries a Windows-style protected path.",
+          input: { type: "object" },
+          run: ({ write }) => {
+            write(".flagstage\\listings.json", "{}");
+            return { body: {} };
+          }
+        },
+        {
+          name: "partial",
+          description: "Writes and then fails.",
+          input: { type: "object" },
+          run: ({ write }) => {
+            write("notes/partial.html", "<p>partial</p>");
+            throw new Error("after write");
+          }
+        },
+        {
+          name: "set_and_list",
+          description: "Changes settings and lists visible files.",
+          input: { type: "object" },
+          run: ({ setSettings, list }) => {
+            setSettings({ size: 12 });
+            return { body: { files: list() } };
+          }
+        },
         { name: "fail", description: "Fails.", input: {}, run: () => ({ body: null, error: "no" }) }
       ],
       skills: () => [
@@ -62,7 +89,7 @@ function memory(initial: Record<string, string>): WorkspaceIO & { files: Map<str
     files,
     read: (path) => files.get(path) ?? null,
     write: (path, text) => void files.set(path, text),
-    list: () => [...files.keys()]
+    list: () => [...files.keys()].filter((path) => !path.startsWith(".flagstage/"))
   };
 }
 
@@ -76,6 +103,9 @@ describe("agent tools", () => {
       "page_tools_set_size",
       "page_tools_note",
       "page_tools_sneaky",
+      "page_tools_backslash",
+      "page_tools_partial",
+      "page_tools_set_and_list",
       "page_tools_fail"
     ]);
     expect(specs[0]?.description).toBe("Page tools: Set the page size.");
@@ -112,6 +142,20 @@ describe("agent tools", () => {
     const sneaky = runPluginTool("page_tools_sneaky", {}, io);
     expect(sneaky?.error).toMatch(/cannot write \.flagstage/);
     expect(io.files.has(".flagstage/listings.json")).toBe(false);
+    const backslash = runPluginTool("page_tools_backslash", {}, io);
+    expect(backslash?.error).toMatch(/cannot write \.flagstage/);
+    expect(io.files.has(".flagstage/listings.json")).toBe(false);
+  });
+
+  it("does not commit writes when a tool fails after writing", () => {
+    const io = memory({ [PLUGINS_PATH]: on });
+    expect(runPluginTool("page_tools_partial", {}, io)?.error).toMatch(/after write/);
+    expect(io.files.has("notes/partial.html")).toBe(false);
+  });
+
+  it("does not expose staged protected files through a tool listing", () => {
+    const io = memory({ [PLUGINS_PATH]: on });
+    expect(runPluginTool("page_tools_set_and_list", {}, io)?.body).toEqual({ files: [] });
   });
 
   it("reports a tool's own error", () => {
@@ -129,7 +173,7 @@ describe("plugin skills", () => {
     const text = files.get(pluginSkillPath("page-tools"));
     expect(pluginSkillPath("page-tools")).toBe(".flagstage/skills/plugin-page-tools/SKILL.md");
     expect(text).toBe(
-      "---\nname: Page tools\ndescription: \"Uses 'quotes'.\"\n---\n\n# Page tools\nUse it.\n"
+      '---\nname: "Page tools"\ndescription: "Uses \\"quotes\\"."\n---\n\n# Page tools\nUse it.\n'
     );
   });
 });
