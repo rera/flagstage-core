@@ -123,7 +123,11 @@ export const relatedPlugin = registerPlugin({
         'Choose how many related pages a block shows and what counts as related. A page asks for them with a collection block: source="related".'
     },
     collections: ({ settings }) => ({
-      related: (request) => relatedPages(request, settings as Settings)
+      related: (request) =>
+        relatedPages(request, settings as Settings).slice(
+          0,
+          request.args.limit ? Number(request.args.limit) : (settings as Settings).limit
+        )
     }),
     discover(page) {
       const areas = findListAreas(page.html, AREA, page.url, 2);

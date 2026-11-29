@@ -144,6 +144,23 @@ describe("the related collection source", () => {
       '<ul class="more"><li><a href="/b.html">Bravo</a> related</li><li><a href="/c.html">Charlie</a> related</li></ul>'
     );
   });
+
+  it("uses the plugin limit when the block does not override it", () => {
+    const build = PluginBuild.create({
+      configText: JSON.stringify({
+        version: 1,
+        plugins: { related: { enabled: true, settings: { limit: 1 } } }
+      }),
+      readFile: () => null
+    });
+    const block =
+      '<!--#collection source="related" --><a href="{{url}}">{{title}}</a><!--#collection /-->';
+    build?.page("a.html", blockPage(block));
+    build?.page("b.html", SITE["b.html"] ?? "");
+    build?.page("c.html", SITE["c.html"] ?? "");
+    const files = new Map((build?.finish() ?? []).map((file) => [file.path, String(file.body)]));
+    expect(files.get("a.html")?.match(/<a href=/g)).toHaveLength(1);
+  });
 });
 
 describe("discovery", () => {
