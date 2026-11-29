@@ -203,11 +203,22 @@ describe("templates from public pages", () => {
           area.kind === "related" && area.origin === "template"
       )
     ).toBe(true);
-    expect(
-      result.report.plugins.some(
-        (item) => item.kind === "related" && item.page === "(every story page)"
-      )
-    ).toBe(true);
+    expect(result.report.plugins.some((item) => item.kind === "related")).toBe(false);
+  });
+
+  it("hands each page to plugin discovery with the entry it came from", async () => {
+    const { run } = harness({ space: { stories: 4 } });
+    const result = await run({ sampleLimit: 4 });
+    const page = result.pages.find(
+      (file) => file.path === "story/scheffler-holds-off-the-field-at-kapalua-1/index.html"
+    );
+    expect(page?.source?.kind).toBe("contentful.entry");
+    expect(page?.source?.data).toMatchObject({
+      sys: { contentType: "story" },
+      fields: { title: "Scheffler holds off the field at Kapalua" }
+    });
+    const meta = result.pages.filter((file) => file.path.startsWith(".flagstage/"));
+    expect(meta.every((file) => file.source === undefined)).toBe(true);
   });
 
   it("binds a list of the entry's own references as repeated rows", async () => {
