@@ -61,7 +61,7 @@ test("scopes navigation to the signed-in role", async ({ page }) => {
   await revealNav(page);
   await page.getByRole("button", { name: /Switch account/ }).click();
   await expect(page.getByRole("listbox", { name: "Accounts" }).getByRole("option")).toHaveText([
-    "Harbor Labs",
+    "Harbor Example Co",
     "North Studio"
   ]);
   await expect(page.getByRole("link", { name: "Accounts", exact: true })).toHaveCount(0);
@@ -78,7 +78,7 @@ test("scopes navigation to the signed-in role", async ({ page }) => {
   await expect(
     page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Sites" })
   ).toBeVisible();
-  await expect(page.getByRole("link", { name: /Harbor Labs/ })).toBeVisible();
+  await expect(page.getByRole("link", { name: /Harbor Example Co/ })).toBeVisible();
   await expect(page.getByRole("link", { name: /North Studio/ })).toBeVisible();
 });
 
@@ -98,7 +98,7 @@ test("remembers the collapsed sidebar and scopes the account switcher", async ({
   await signIn(page, "sam@example.com");
   await page.getByRole("button", { name: /Switch account/ }).click();
   await expect(page.getByRole("listbox", { name: "Accounts" }).getByRole("option")).toHaveText([
-    "Harbor Labs",
+    "Harbor Example Co",
     "North Studio"
   ]);
   await signOut(page);

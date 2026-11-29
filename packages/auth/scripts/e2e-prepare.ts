@@ -107,7 +107,7 @@ const leeId = await ensureUser({
 });
 
 const parksId = await ensureAccount("Parks", "parks");
-const harborId = await ensureAccount("Harbor Labs", "harbor", 40);
+const harborId = await ensureAccount("Harbor Example Co", "harbor", 40);
 const northId = await ensureAccount("North Studio", "north");
 
 await ensureMembership(parksId, adminId, "account_admin");
