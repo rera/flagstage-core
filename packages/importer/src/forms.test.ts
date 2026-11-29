@@ -469,21 +469,21 @@ describe("generic form detection", () => {
 
 describe("legacy form actions", () => {
   it("reports a form action or button formaction that still resolves to the imported site", () => {
-    const origin = new URL("https://www.grove.co.uk");
-    const html = `<form action="https://forms.grove.co.uk/join"><input type="email" name="email"></form>
+    const origin = new URL("https://www.example.co.uk");
+    const html = `<form action="https://forms.example.co.uk/join"><input type="email" name="email"></form>
 <form action="https://formspree.io/f/abc"><input type="email" name="email"></form>
-<form action="https://other.co.uk/join"><button formaction="https://grove.co.uk/save">Save</button></form>
+<form action="https://other.co.uk/join"><button formaction="https://example.co.uk/save">Save</button></form>
 <form action="/search"><input type="search" name="q"></form>`;
     expect(legacyFormPosts(html, "index.html", origin)).toEqual([
       {
         page: "index.html",
         kind: "form-action",
-        detail: 'Form action "https://forms.grove.co.uk/join" still points at the imported site.'
+        detail: 'Form action "https://forms.example.co.uk/join" still points at the imported site.'
       },
       {
         page: "index.html",
         kind: "formaction",
-        detail: 'Button formaction "https://grove.co.uk/save" still points at the imported site.'
+        detail: 'Button formaction "https://example.co.uk/save" still points at the imported site.'
       },
       {
         page: "index.html",
