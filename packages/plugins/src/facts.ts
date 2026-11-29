@@ -187,7 +187,15 @@ function size(value: unknown): number {
 
 function safeUrl(value: string): string {
   const url = value.trim();
-  if (url === "" || /[\u0000-\u001f\u007f]/.test(url)) return "";
+  if (
+    url === "" ||
+    [...url].some((character) => {
+      const code = character.charCodeAt(0);
+      return code <= 0x1f || code === 0x7f;
+    })
+  ) {
+    return "";
+  }
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase();
   return scheme === undefined || scheme === "http" || scheme === "https" ? url : "";
 }
