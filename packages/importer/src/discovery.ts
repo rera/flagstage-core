@@ -12,6 +12,7 @@ import {
 } from "@flagstage/plugins";
 
 import type { CapturedFile, ImportResult } from "./types";
+import { unclaimedAreas } from "./unclaimed";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -91,11 +92,12 @@ export function discoverForImport(
   result: ImportResult,
   options: ImportDiscoveryOptions
 ): { result: ImportResult; report: DiscoveryReport } {
+  const discoverPages = discoverPagesFrom(result.pages, options.sourceUrl);
   const found = discoverPlugins({
     importer: options.importer,
     sourceUrl: options.sourceUrl,
     siteId: options.siteId,
-    pages: discoverPagesFrom(result.pages, options.sourceUrl),
+    pages: discoverPages,
     sampling: options.sampling,
     minConfidence: options.minConfidence,
     existing: options.existing,
@@ -126,6 +128,10 @@ export function discoverForImport(
       pages: [...pages.filter((page) => !replaced.has(page.path)), ...extra],
       report: {
         ...result.report,
+        plugins: [
+          ...result.report.plugins,
+          ...unclaimedAreas(discoverPages, found.claims).slice(0, 200)
+        ],
         pluginClaims: found.report.accepted.slice(0, 200).map((claim) => ({
           plugin: claim.plugin,
           page: claim.page,
