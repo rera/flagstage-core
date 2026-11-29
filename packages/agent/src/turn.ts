@@ -25,7 +25,7 @@ import {
   recordPublish,
   reviewStoredPublish,
   swapLive,
-  syncLive,
+  syncSiteLive,
   writeHostMap,
   type LiveSync,
   type PublishChecks
@@ -644,11 +644,7 @@ export async function approveChange(input: {
       kind: "publish"
     });
   }
-  const syncedLive = await syncLive(
-    input.store,
-    { siteId: request.siteId, storagePrefix },
-    input.invalidate
-  );
+  const syncedLive = await syncSiteLive(input.db, input.store, request.siteId, input.invalidate);
   await input.db
     .update(changeRequest)
     .set({

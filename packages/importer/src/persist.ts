@@ -8,7 +8,7 @@ import {
   materializeOutput,
   notePublishChecks,
   reviewStoredPublish,
-  syncLive,
+  syncSiteLive,
   writeHostMap,
   type LiveSync
 } from "@flagstage/publish";
@@ -147,11 +147,7 @@ export async function approveImport(input: {
     .update(site)
     .set({ currentSnapshotId: input.snapshotId, status: "live" })
     .where(eq(site.id, input.siteId));
-  const live = await syncLive(
-    input.store,
-    { siteId: input.siteId, storagePrefix },
-    input.invalidate
-  );
+  const live = await syncSiteLive(input.db, input.store, input.siteId, input.invalidate);
   if (input.host && input.hostMapPath)
     writeHostMap(input.hostMapPath, input.host, live.publicPrefix);
   await notePublishChecks(input.db, input.siteId, checks);

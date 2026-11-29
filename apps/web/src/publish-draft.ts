@@ -12,7 +12,7 @@ import {
   redirectEdge,
   reviewStoredPublish,
   swapLive,
-  syncLive,
+  syncSiteLive,
   writeHostMap,
   type LiveSync
 } from "@flagstage/publish";
@@ -96,11 +96,7 @@ export async function publishDraftFor(input: {
       actorUserId: input.principal.id,
       kind: "publish"
     });
-    const live = await syncLive(
-      store,
-      { siteId: input.siteId, storagePrefix: snaps[0].storagePrefix },
-      invalidateLive
-    );
+    const live = await syncSiteLive(db, store, input.siteId, invalidateLive);
     writeHostMap(`${config.FS_STORAGE_DIR}/hostmap.json`, liveHost(found.slug), live.publicPrefix);
     await publishHostMap(liveHost(found.slug), live.publicPrefix);
     return "ok";

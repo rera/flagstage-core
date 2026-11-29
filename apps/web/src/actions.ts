@@ -35,14 +35,13 @@ import {
 } from "@flagstage/agent";
 import {
   disarmSchedule,
-  ensureOutput,
   insertSchedule,
   invalidateLive as invalidateSync,
   localInputToUtc,
   publishRedirects,
   redirectEdge,
   rollbackTo,
-  syncLive,
+  syncSiteLive,
   type LiveSync
 } from "@flagstage/publish";
 import { siteSchedule } from "@flagstage/db";
@@ -553,8 +552,7 @@ export async function rollbackAction(formData: FormData) {
   const repair = found?.currentSnapshotId === snapshotId;
   const storagePrefix = snaps[0]?.storagePrefix;
   if ((rolled.ok || repair) && storagePrefix) {
-    await ensureOutput({ store, siteId, storagePrefix });
-    const live = await syncLive(store, { siteId, storagePrefix }, invalidateLive);
+    const live = await syncSiteLive(db, store, siteId, invalidateLive);
     await publishHostMap(found ? liveHost(found.slug) : undefined, live.publicPrefix);
   }
   redirect(await siteHref(siteId));

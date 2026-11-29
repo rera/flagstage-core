@@ -7,8 +7,7 @@ import { cloudfrontKeyValueStore, writeHostPrefix } from "@flagstage/domains";
 import { createBlobStore } from "@flagstage/storage";
 
 import { invalidateLive } from "./invalidate";
-import { syncLive } from "./live";
-import { ensureOutput } from "./materialize";
+import { syncSiteLive } from "./live";
 import { writeHostMap } from "./publish";
 import { publishRedirects, redirectEdge } from "./redirects";
 
@@ -28,8 +27,7 @@ export async function syncScheduleHost(db: Database, scheduleId: string) {
   if (!storagePrefix) return;
   const config = loadConfig();
   const store = createBlobStore(config);
-  await ensureOutput({ store, siteId: current.id, storagePrefix });
-  const live = await syncLive(store, { siteId: current.id, storagePrefix }, (sync) =>
+  const live = await syncSiteLive(db, store, current.id, (sync) =>
     invalidateLive({ distributionId: config.CLOUDFRONT_DISTRIBUTION_ID, sync })
   );
   const prefix = live.publicPrefix;

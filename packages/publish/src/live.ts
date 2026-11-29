@@ -1,3 +1,7 @@
+import { eq, sql } from "drizzle-orm";
+
+import type { Database } from "@flagstage/db";
+import { site, snapshot } from "@flagstage/db";
 import { diffManifests } from "@flagstage/sitebuild";
 import {
   contentTypeForKey,
@@ -10,8 +14,13 @@ import {
   type BlobStore
 } from "@flagstage/storage";
 
+import { ensureOutput } from "./materialize";
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
+
+/** Namespace for the per-site live sync lock, so it cannot meet another advisory lock. */
+const LIVE_LOCK = 0x6c697665;
 
 /** How many live objects one sync writes at once. */
 export const LIVE_SYNC_CONCURRENCY = 8;
@@ -159,4 +168,33 @@ export async function syncLive(
 function isPage(key: string): boolean {
   const lower = key.toLowerCase();
   return lower.endsWith(".html") || lower.endsWith(".htm");
+}
+
+/**
+ * Sync the live tree to the snapshot the site points at now.
+ *
+ * A publish or rollback moves the pointer first and syncs after, so two of
+ * them can sync out of order and leave the tree on the snapshot the pointer
+ * left. One sync per site runs at a time, and it reads the pointer once it
+ * holds the lock, so the last sync always matches the pointer.
+ */
+export async function syncSiteLive(
+  db: Database,
+  store: BlobStore,
+  siteId: string,
+  settle?: (sync: LiveSync) => Promise<void>
+): Promise<LiveSync> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${LIVE_LOCK}, hashtext(${siteId}))`);
+    const rows = await tx
+      .select({ storagePrefix: snapshot.storagePrefix })
+      .from(site)
+      .innerJoin(snapshot, eq(snapshot.id, site.currentSnapshotId))
+      .where(eq(site.id, siteId))
+      .limit(1);
+    const storagePrefix = rows[0]?.storagePrefix;
+    if (!storagePrefix) throw new Error("The site has no published snapshot.");
+    await ensureOutput({ store, siteId, storagePrefix });
+    return syncLive(store, { siteId, storagePrefix }, settle);
+  });
 }
