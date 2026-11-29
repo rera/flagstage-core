@@ -88,6 +88,11 @@ export function buildData(
     }
     data[`${key}Html`] = { html: html.join("\n"), text: "" };
   }
+  for (const [key, value] of Object.entries(entry.fields)) {
+    if (depth > 0 || !isLink(value) || value.sys.linkType !== "Entry") continue;
+    const target = env.graph.entry(value.sys.id);
+    if (target) data[`${key}Html`] = { html: renderEmbeddedEntry(target, env, "block"), text: "" };
+  }
   const url = env.pages.href(entry.id);
   if (url) data.url = url;
   const analysis = env.model.types.get(entry.type);

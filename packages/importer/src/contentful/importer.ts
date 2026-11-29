@@ -6,6 +6,7 @@ import type {
   CapturedFile,
   FidelityItem,
   ImportResult,
+  MappedForm,
   PageFetch,
   RedirectRule,
   SkippedPage
@@ -22,7 +23,15 @@ import {
   type ContentfulConfig
 } from "./config";
 import { buildData, candidatesOf, fieldTypesOf, type FieldTypes } from "./data";
-import { deriveTemplate, type Derived } from "./derive";
+import { deriveTemplate, type BlockRows, type Derived } from "./derive";
+import {
+  deriveEmbedTemplates,
+  embedRenderer,
+  embedTemplatePath,
+  EMBED_KEY,
+  type PageSample
+} from "./embed-templates";
+import { refineTemplate } from "./refine";
 import { renderEmbeddedEntry } from "./embeds";
 import { isFrameworkBundlePath, stripClientRuntime } from "./runtime";
 import type { RenderEnv, RenderNote } from "./env";
@@ -40,7 +49,7 @@ import {
   type SavedState,
   type SavedTemplate
 } from "./state";
-import { fallbackTemplate, renderTemplate } from "./template";
+import { fallbackTemplate, renderTemplate, unboundPaths } from "./template";
 import type { Locale } from "./types";
 
 export const CONTENTFUL_IMPORTER_ID = "contentful";
@@ -126,10 +135,7 @@ function loginGated(html: string): boolean {
   );
 }
 
-function envFor(
-  parts: Pick<RenderEnv, "graph" | "model" | "pages" | "assets" | "areas" | "notes">,
-  page: RenderEnv["page"]
-): RenderEnv {
+function envFor(parts: Omit<RenderEnv, "page" | "stack">, page: RenderEnv["page"]): RenderEnv {
   return { ...parts, page, stack: [] };
 }
 
@@ -230,7 +236,21 @@ async function runContentful(
   const assets = new AssetPlan(graph, config.assets);
   const areas = new AreaCollector();
   const notes: RenderNote[] = [];
-  const parts = { graph, model, pages, assets, areas, notes };
+  const embeddedForms = new Map<string, MappedForm>();
+  const parts: Omit<RenderEnv, "page" | "stack"> = {
+    graph,
+    model,
+    pages,
+    assets,
+    areas,
+    notes,
+    forms: {
+      action: (formKey) => `${options.appOrigin}/f/${options.siteId}/${formKey}`,
+      add: (form) => {
+        if (!embeddedForms.has(form.formKey)) embeddedForms.set(form.formKey, form);
+      }
+    }
+  };
   const skipped: SkippedPage[] = pages.skipped.map((entry) => ({
     path: entry.id,
     reason: entry.reason
@@ -251,8 +271,14 @@ async function runContentful(
     deps
   });
 
+  parts.embedTemplate = embedRenderer(
+    new Map([...templates.embeds].map(([typeId, source]) => [typeId, source.html])),
+    fieldTypes
+  );
+
   const files: CapturedFile[] = [];
   const pagePaths: Record<string, string> = {};
+  const unbound = new Map<string, { type: string; path: string; pages: number }>();
   let done = 0;
   for (const [typeId, ids] of load.selected) {
     const analysis = model.types.get(typeId);
@@ -267,6 +293,12 @@ async function runContentful(
         const env = envFor(parts, { id, path, type: typeId });
         const data = buildData(entry, env, fieldTypes);
         const html = renderTemplate(template.html, data);
+        for (const missing of unboundPaths(template.html, data)) {
+          const key = `${typeId}|${missing}`;
+          const seen = unbound.get(key) ?? { type: typeId, path: missing, pages: 0 };
+          seen.pages += 1;
+          unbound.set(key, seen);
+        }
         files.push({
           path: storagePath(path),
           body: ENCODER.encode(html),
@@ -298,9 +330,23 @@ async function runContentful(
       }
     }
   }
+  for (const item of unbound.values()) {
+    notes.push({
+      page: `(${item.pages} ${item.type} ${item.pages === 1 ? "page" : "pages"})`,
+      kind: "unbound-placeholder",
+      detail: `The ${item.type} template reads ${item.path}, which ${item.pages === 1 ? "this entry has" : "these entries have"} no value for. It prints nothing there.`
+    });
+  }
   for (const [typeId, template] of templates.sources) {
     files.push({
       path: templatePath(typeId),
+      body: ENCODER.encode(template.html),
+      contentType: "text/html; charset=utf-8"
+    });
+  }
+  for (const [typeId, template] of templates.embeds) {
+    files.push({
+      path: embedTemplatePath(typeId),
       body: ENCODER.encode(template.html),
       contentType: "text/html; charset=utf-8"
     });
@@ -330,8 +376,8 @@ async function runContentful(
   });
 
   const detected = areas.list();
-  for (const [typeId, template] of templates.sources) {
-    for (const area of template.derived?.areas ?? []) {
+  for (const [typeId, template] of [...templates.sources, ...templates.embeds]) {
+    for (const area of template.saved.areas ?? []) {
       detected.push({
         id: `template:${typeId}:${area.kind}:${area.where}`,
         kind: area.kind,
@@ -409,7 +455,7 @@ async function runContentful(
     assets: assetFiles,
     redirects,
     pagePaths: [...livePaths].sort(),
-    forms: templates.crawl.forms,
+    forms: [...keptForms(templates), ...embeddedForms.values()],
     report: {
       forms: templates.crawl.report.forms,
       plugins: [
@@ -447,6 +493,8 @@ function pagesTotal(load: LoadResult, model: ModelAnalysis): number {
 
 type ResolvedTemplates = {
   sources: Map<string, TemplateSource>;
+  /** Templates for the entries inside page sections, by content type. */
+  embeds: Map<string, TemplateSource>;
   saved: Record<string, SavedTemplate>;
   crawl: ImportResult;
 };
@@ -468,7 +516,7 @@ async function resolveTemplates(input: {
   graph: ContentGraph;
   load: LoadResult;
   pages: PageIndex;
-  parts: Pick<RenderEnv, "graph" | "model" | "pages" | "assets" | "areas" | "notes">;
+  parts: Omit<RenderEnv, "page" | "stack">;
   origin: string;
   previousState: SavedState | null;
   fieldTypes: FieldTypes;
@@ -477,8 +525,32 @@ async function resolveTemplates(input: {
   const { options, config, connected, load, pages, parts, origin, fieldTypes } = input;
   const { model } = connected;
   const sources = new Map<string, TemplateSource>();
+  const embeds = new Map<string, TemplateSource>();
   const saved: Record<string, SavedTemplate> = {};
   const wanted: Array<{ typeId: string; ids: string[] }> = [];
+  const blocks: BlockRows[] = [];
+  // Sampling renders every section of a sampled page to find its values. What it reads or finds must
+  // not reach the import: a file only the sample used would be downloaded, and the sampled page would
+  // become the home of an area that every page of the type shows.
+  const sampling = {
+    ...parts,
+    assets: new AssetPlan(input.graph, config.assets),
+    areas: new AreaCollector(),
+    notes: []
+  };
+
+  for (const [key, previous] of Object.entries(input.previousState?.templates ?? {})) {
+    if (!key.startsWith(EMBED_KEY) || config.refreshTemplates) continue;
+    const typeId = key.slice(EMBED_KEY.length);
+    const kept = await options.previous?.(embedTemplatePath(typeId));
+    if (!kept) continue;
+    embeds.set(typeId, {
+      html: TEXT.decode(kept),
+      saved: previous,
+      notes: ["Reused the template from the previous import."]
+    });
+    saved[key] = previous;
+  }
 
   for (const [typeId, ids] of load.selected) {
     const analysis = model.types.get(typeId);
@@ -552,13 +624,7 @@ async function resolveTemplates(input: {
   for (const item of wanted) {
     const analysis = model.types.get(item.typeId);
     if (!analysis) continue;
-    const samples: Array<{
-      url: string;
-      html: string;
-      data: ReturnType<typeof buildData>;
-      candidates: ReturnType<typeof candidatesOf>;
-      path: string;
-    }> = [];
+    const samples: PageSample[] = [];
     const notes: string[] = [...crawlNotes];
     for (const id of item.ids) {
       const path = pages.pathOf(id);
@@ -573,9 +639,16 @@ async function resolveTemplates(input: {
         notes.push(`${path} is behind a login, so it was not sampled.`);
         continue;
       }
-      const env = envFor(parts, { id, path, type: item.typeId });
+      const env = envFor(sampling, { id, path, type: item.typeId });
       const data = buildData(entry, env, fieldTypes);
-      samples.push({ url: `${origin}${path}`, html, data, candidates: candidatesOf(data), path });
+      samples.push({
+        url: `${origin}${path}`,
+        html,
+        data,
+        candidates: candidatesOf(data),
+        path,
+        id
+      });
     }
     let derived: Derived | null = null;
     if (samples.length > 0) {
@@ -585,7 +658,12 @@ async function resolveTemplates(input: {
         looksLikePage: (path) => pages.looksLikePage(path),
         selfPaths: (index) => samples[index]?.path ?? ""
       });
-      if (!derived) notes.push("No entry value was found on the sampled pages.");
+      if (derived) {
+        derived = { ...derived, html: refineTemplate(derived.html, derived.base, origin) };
+        blocks.push(...derived.blocks);
+      } else {
+        notes.push("No entry value was found on the sampled pages.");
+      }
     } else if (config.templateSamples > 0) {
       notes.push("No public page could be sampled for this type.");
     }
@@ -594,7 +672,8 @@ async function resolveTemplates(input: {
       const template: SavedTemplate = {
         urls: samples.map((sample) => sample.url),
         origin: "derived",
-        bindings: derived.bindings.length
+        bindings: derived.bindings.length,
+        ...(derived.areas.length > 0 ? { areas: derived.areas } : {})
       };
       sources.set(item.typeId, { html: derived.html, saved: template, derived, notes });
       saved[item.typeId] = template;
@@ -607,6 +686,35 @@ async function resolveTemplates(input: {
       });
       saved[item.typeId] = template;
     }
+  }
+  for (const item of deriveEmbedTemplates({
+    blocks,
+    skip: new Set(embeds.keys()),
+    graph: input.graph,
+    model,
+    fieldTypes,
+    origin,
+    envFor: (entry) =>
+      envFor(sampling, {
+        id: entry.id,
+        path: `/${fragmentPath(entry.type, entry.id)}`,
+        type: entry.type
+      }),
+    looksLikePage: (path) => pages.looksLikePage(path)
+  })) {
+    const template: SavedTemplate = {
+      urls: item.urls,
+      origin: "derived",
+      bindings: item.derived.bindings.length,
+      ...(item.derived.areas.length > 0 ? { areas: item.derived.areas } : {})
+    };
+    embeds.set(item.typeId, {
+      html: item.html,
+      saved: template,
+      derived: item.derived,
+      notes: item.derived.notes
+    });
+    saved[`${EMBED_KEY}${item.typeId}`] = template;
   }
   if (runtimeRemoved > 0) {
     crawl = {
@@ -624,7 +732,15 @@ async function resolveTemplates(input: {
       }
     };
   }
-  return { sources, saved, crawl };
+  return { sources, embeds, saved, crawl };
+}
+
+/** Forms found on sampled pages that a template still carries. A form that was replaced by an entry's own markup is not on the site. */
+function keptForms(templates: ResolvedTemplates): ImportResult["forms"] {
+  const html = [...templates.sources.values(), ...templates.embeds.values()]
+    .map((source) => source.html)
+    .join("\n");
+  return templates.crawl.forms.filter((form) => html.includes(form.formKey));
 }
 
 function collectionFiles(

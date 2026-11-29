@@ -57,9 +57,24 @@ export type TemplateArea = {
   where: string;
 };
 
+/**
+ * A list of different kinds of linked entries (page sections) that the page
+ * template renders as one `{{{cf.<list>Html}}}` block. The rows are the
+ * sampled markup of each entry, so a later step can derive a template for the
+ * entry's own type from it.
+ */
+export type BlockRows = {
+  sample: Sample;
+  list: string;
+  rows: Array<{ index: number; html: string }>;
+};
+
 export type Derived = {
   html: string;
   bindings: Binding[];
+  blocks: BlockRows[];
+  /** The sample the template's markup was taken from. */
+  base: Sample;
   areas: TemplateArea[];
   notes: string[];
   samples: number;
@@ -75,6 +90,12 @@ type Unit = {
   area?: TemplateArea;
   /** For a list unit: the list and the signature of the element holding its rows. */
   container?: { list: string; where: string; block: boolean };
+  /** For a list unit: how many entries it found in the page. */
+  count?: number;
+  /** For a list unit: the rows sit among other rows of the same shape that are not in the list. */
+  crowded?: boolean;
+  /** For a block unit: the markup of each row and the index of the list item it shows. */
+  rows?: Array<{ index: number; html: string }>;
 };
 
 const SKIP_ATTRS = new Set([
@@ -154,15 +175,24 @@ export function deriveTemplate(
 
   const claimed: Edit[] = baseUnits.flatMap((unit) => unit.edits);
   const baseDoc = parseHtml(base.html);
-  const extra = dynamicUnits(baseDoc, best, usable, claimed, options);
+  const soft = new Set(baseUnits.filter((unit) => !unit.container).flatMap((unit) => unit.edits));
+  const extra = dynamicUnits(baseDoc, best, usable, claimed, soft, options);
   for (const unit of extra) claimed.push(...unit.edits);
 
-  const all = [...baseUnits, ...extra];
+  // A list of links to other pages replaces any coincidental binding inside it, such as a headline that happens to be in the list.
+  const areaSpans = extra.flatMap((unit) => (unit.area?.kind === "related" ? unit.edits : []));
+  const kept = baseUnits.filter(
+    (unit) =>
+      !unit.edits.every((edit) =>
+        areaSpans.some((span) => edit.start >= span.start && edit.end <= span.end)
+      )
+  );
+  const all = [...kept, ...extra];
   const html = applyEdits(
     base.html,
     all.flatMap((unit) => unit.edits)
   );
-  const bindings: Binding[] = baseUnits
+  const bindings: Binding[] = kept
     .filter((unit) => unit.priority > 0 || unit.path !== "")
     .map((unit) => ({ path: unit.path, where: unit.where, seen: counts.get(unit.key) ?? 0 }));
   const notes: string[] = [];
@@ -171,9 +201,21 @@ export function deriveTemplate(
   if (options.bodyPath && !hasBody) {
     notes.push("The body was not found as one block in the sampled pages.");
   }
+  const blocks: BlockRows[] = [];
+  perSample.forEach((units, index) => {
+    const sample = usable[index];
+    if (!sample) return;
+    for (const unit of units) {
+      if (unit.rows && unit.container && accepted(unit)) {
+        blocks.push({ sample, list: unit.container.list, rows: unit.rows });
+      }
+    }
+  });
   return {
     html,
     bindings,
+    blocks,
+    base,
     areas: extra.flatMap((unit) => (unit.area ? [unit.area] : [])),
     notes,
     samples: total,
@@ -252,9 +294,22 @@ function planSample(
     list.push(candidate);
     lists.set(candidate.item.list, list);
   }
+  const taken = new Set<ElementNode>();
   for (const [list, items] of lists) {
-    const unit = listUnit(doc, list, items, hints.get(list));
-    if (unit) claim(unit);
+    const unit = listUnit(doc, list, items, hints.get(list), taken);
+    if (!unit || !claim(unit)) continue;
+    // Tabs, a menu and its sections: the same entries can be listed twice. A second run of rows
+    // counts only when it covers as many entries as the first, so a coincidence is not taken for one.
+    const again = listUnit(doc, list, items, hints.get(list), taken);
+    if (
+      again &&
+      again.rows === undefined &&
+      !again.crowded &&
+      again.count === unit.count &&
+      (again.count ?? 0) >= 2
+    ) {
+      claim(again);
+    }
   }
 
   const singles = sample.candidates
@@ -497,50 +552,61 @@ function singleUnits(doc: Document, els: ElementNode[], candidate: Candidate): U
     }
     make(attrHits, p, 2);
   } else if (candidate.kind === "asset" && candidate.assetId) {
-    const id = candidate.assetId;
     const p = candidate.path;
-    const found = new Map<string, ElementNode>();
-    const hits: Hit[] = [];
-    for (const el of els) {
-      for (const item of el.attrs) {
-        if (item.start < 0) continue;
-        const raw = doc.html.slice(item.start, item.end);
-        if (!raw.includes(id)) continue;
-        const re = /(?:https?:)?\/\/[^\s"',)]*|\/[^\s"',)]*/g;
-        for (const match of raw.matchAll(re)) {
-          if (!match[0].includes(id)) continue;
-          const at = match.index ?? 0;
-          hits.push({
-            edit: {
-              start: item.start + at,
-              end: item.start + at + match[0].length,
-              text: `{{cf.${p}.src}}`
-            },
-            where: `${path4(el)}@${item.name}`,
-            wrap: wrapperFor(el)
-          });
-          found.set(`${el.start}`, el);
-        }
-      }
-    }
     const seenWrap = new Set<number>();
-    for (const hit of hits) {
+    for (const edit of assetEdits(doc, els, candidate.assetId)) {
       const unit: Unit = {
-        key: `${p}.src|${hit.where}`,
+        key: `${p}.src|${edit.where}`,
         path: `${p}.src`,
-        where: hit.where,
+        where: edit.where,
         priority: 2,
-        edits: [hit.edit]
+        edits: [{ start: edit.start, end: edit.end, text: `{{cf.${p}.src}}` }]
       };
-      if (hit.wrap && !seenWrap.has(hit.wrap.start)) {
-        seenWrap.add(hit.wrap.start);
-        unit.edits.push({ start: hit.wrap.start, end: hit.wrap.start, text: `<!--cf:if ${p}-->` });
-        unit.edits.push({ start: hit.wrap.end, end: hit.wrap.end, text: "<!--cf:end-->" });
+      if (edit.wrap && !seenWrap.has(edit.wrap.start)) {
+        seenWrap.add(edit.wrap.start);
+        unit.edits.push({
+          start: edit.wrap.start,
+          end: edit.wrap.start,
+          text: `<!--cf:if ${p}-->`
+        });
+        unit.edits.push({ start: edit.wrap.end, end: edit.wrap.end, text: "<!--cf:end-->" });
       }
       units.push(unit);
     }
   }
   return units;
+}
+
+type AssetHit = Edit & { where: string; wrap: ElementNode | undefined };
+
+/** Every address in an attribute that names the asset, with the markup that should be dropped when the asset is missing. */
+function assetEdits(doc: Document, els: ElementNode[], id: string, within?: Located): AssetHit[] {
+  const hits: AssetHit[] = [];
+  const re = /(?:https?:)?\/\/[^\s"',)]*|\/[^\s"',)]*/g;
+  for (const el of els) {
+    if (within && (el.start < within.start || el.end > within.end)) continue;
+    for (const item of el.attrs) {
+      if (item.start < 0) continue;
+      const raw = doc.html.slice(item.start, item.end);
+      if (!raw.includes(id)) continue;
+      for (const match of raw.matchAll(re)) {
+        if (!match[0].includes(id)) continue;
+        const at = match.index ?? 0;
+        hits.push({
+          start: item.start + at,
+          end: item.start + at + match[0].length,
+          text: "",
+          where: `${path4(el)}@${item.name}`,
+          wrap: wrapperFor(el)
+        });
+      }
+    }
+  }
+  return hits;
+}
+
+function isAddress(value: string): boolean {
+  return /^(https?:\/\/|\/(?!\/))\S+$/.test(value.trim());
 }
 
 function wrapperFor(el: ElementNode): ElementNode | undefined {
@@ -560,7 +626,8 @@ function listUnit(
   doc: Document,
   list: string,
   items: Candidate[],
-  hint: { where: string; block: boolean } | undefined
+  hint: { where: string; block: boolean } | undefined,
+  taken: Set<ElementNode>
 ): Unit | null {
   const container = hint?.where;
   const byIndex = new Map<number, Candidate[]>();
@@ -570,7 +637,7 @@ function listUnit(
     group.push(candidate);
     byIndex.set(index, group);
   }
-  const leaves: Array<{ index: number; leaf: ElementNode; label: string }> = [];
+  const found: Array<{ index: number; options: Array<{ el: ElementNode; label: string }> }> = [];
   for (const [index, group] of [...byIndex].sort((left, right) => left[0] - right[0])) {
     const labels = group
       .filter(
@@ -581,29 +648,45 @@ function listUnit(
           !candidate.path.endsWith(".slug")
       )
       .sort((left, right) => right.text.length - left.text.length);
+    const options: Array<{ el: ElementNode; label: string }> = [];
+    const nodes = textNodes(doc.root);
     for (const label of labels) {
-      const nodes = textNodes(doc.root);
-      const matches = findText(
+      const hits = findText(
         doc.root,
         [{ text: label.text, placeholder: () => "" }],
         undefined,
         true
       )
-        .filter((found) => !found.where.startsWith("html>head"))
-        .flatMap((found) => {
+        .filter((hit) => !hit.where.startsWith("html>head"))
+        .flatMap((hit) => {
           const at = nodes.find(
-            (candidate) => candidate.start <= found.edit.start && candidate.end >= found.edit.end
+            (candidate) => candidate.start <= hit.edit.start && candidate.end >= hit.edit.end
           );
-          return at?.parent ? [at] : [];
+          return at?.parent && !taken.has(at.parent) ? [at.parent] : [];
         });
-      const node =
-        matches.find((candidate) => candidate.parent && !insideChrome(candidate.parent)) ??
-        matches[0];
-      if (!node?.parent) continue;
-      leaves.push({ index, leaf: node.parent, label: normalizeText(label.text) });
-      break;
+      for (const el of hits) {
+        if (!options.some((option) => option.el === el)) {
+          options.push({ el, label: normalizeText(label.text) });
+        }
+      }
+    }
+    if (options.length > 0) found.push({ index, options });
+  }
+  // The same text can sit in a menu, a byline, and the list. The rows are the matches that share a shape.
+  const shapes = new Map<string, number>();
+  for (const item of found) {
+    for (const shape of new Set(item.options.map((option) => path4(option.el)))) {
+      shapes.set(shape, (shapes.get(shape) ?? 0) + 1);
     }
   }
+  const weight = (el: ElementNode) => (shapes.get(path4(el)) ?? 0) * 2 + (insideChrome(el) ? 0 : 1);
+  const leaves = found.map((item) => {
+    const best = item.options.reduce((top, option) => {
+      const gain = weight(option.el) - weight(top.el);
+      return gain > 0 || (gain === 0 && option.el.start < top.el.start) ? option : top;
+    });
+    return { index: item.index, leaf: best.el, label: best.label };
+  });
   if (leaves.length === 0) return null;
   let rows: Array<{ index: number; row: ElementNode }>;
   if (leaves.length === 1) {
@@ -636,36 +719,35 @@ function listUnit(
   const last = rows[rows.length - 1];
   if (!first || !last) return null;
   const parent = first.row.parent;
-  if (
-    !parent ||
-    rows.some((entry) => entry.row.parent !== parent || entry.row.tag !== first.row.tag)
-  ) {
-    return null;
-  }
-  const siblings = parent.children.filter(
-    (child): child is ElementNode => child.kind === "el" && child.tag === first.row.tag
-  );
-  const from = siblings.indexOf(first.row);
-  const to = siblings.indexOf(last.row);
-  if (from === -1 || to < from) return null;
+  if (!parent || rows.some((entry) => entry.row.parent !== parent)) return null;
   const holder = path4(parent);
   const where = `${holder}>${sig(first.row)}`;
   const run = parent.children.filter((child): child is ElementNode => child.kind === "el");
+  const from = run.indexOf(first.row);
+  const to = run.indexOf(last.row);
+  if (from === -1 || to < from) return null;
   let runStart = run.indexOf(first.row);
   let runEnd = run.indexOf(last.row);
   while (runStart > 0 && sig(run[runStart - 1] ?? null) === sig(first.row)) runStart -= 1;
   while (runEnd < run.length - 1 && sig(run[runEnd + 1] ?? null) === sig(last.row)) runEnd += 1;
   const spanStart = run[runStart]?.start ?? first.row.start;
   const spanEnd = run[runEnd]?.end ?? last.row.end;
+  for (const item of leaves) taken.add(item.leaf);
   const homogeneous = new Set(rows.map((entry) => sig(entry.row))).size === 1;
-  if (!homogeneous || hint?.block) {
+  if (!homogeneous || hint?.block || rows.some((entry) => hasNestedRows(entry.row))) {
     if (rows.length < 2 && !container) return null;
     return {
       key: `block:${list}|${holder}`,
       path: `${list}Html`,
       where: holder,
       priority: 1,
+      count: rows.length,
+      crowded: runEnd - runStart + 1 > rows.length,
       container: { list, where: holder, block: true },
+      rows: rows.map((entry) => ({
+        index: entry.index,
+        html: doc.html.slice(entry.row.start, entry.row.end)
+      })),
       edits: [{ start: first.row.start, end: last.row.end, text: `{{{cf.${list}Html}}}` }]
     };
   }
@@ -706,6 +788,35 @@ function listUnit(
       }
     }
   }
+  for (const candidate of inside) {
+    if (candidate.kind === "asset" && candidate.assetId) {
+      for (const edit of assetEdits(doc, elements(first.row), candidate.assetId, within)) {
+        const text = `{{cf.${candidate.path}.src}}`;
+        if (!kept.some((other) => overlaps(edit, other.edit))) {
+          kept.push({ edit: { ...edit, text }, where: "asset" });
+        }
+      }
+    } else if (
+      candidate.kind === "text" &&
+      candidate.path !== "item.url" &&
+      isAddress(candidate.text)
+    ) {
+      const wanted = candidate.text.trim();
+      for (const el of elements(first.row)) {
+        const href = el.attrs.find((item) => item.name === "href" && item.start >= 0);
+        if (
+          href &&
+          decodeEntities(href.value).trim() === wanted &&
+          !kept.some((other) => overlaps({ start: href.start, end: href.end }, other.edit))
+        ) {
+          kept.push({
+            edit: { start: href.start, end: href.end, text: `{{cf.${candidate.path}|href}}` },
+            where: `${path4(el)}@href`
+          });
+        }
+      }
+    }
+  }
   const label = ordered.find(
     (candidate) =>
       candidate.path.endsWith(".label") ||
@@ -743,6 +854,8 @@ function listUnit(
     path: list,
     where,
     priority: 1,
+    count: rows.length,
+    crowded: runEnd - runStart + 1 > rows.length,
     container: { list, where: holder, block: false },
     edits: [
       {
@@ -752,6 +865,28 @@ function listUnit(
       }
     ]
   };
+}
+
+/**
+ * A row that holds its own repeated rows, such as a strip of stories. Binding
+ * only the row's own text would give every row the sample's inner list, so
+ * the row is rendered as an entry instead.
+ */
+function hasNestedRows(row: ElementNode): boolean {
+  let found = false;
+  walk(row, (node) => {
+    if (found || node.kind !== "el" || node === row) return;
+    const kids = node.children.filter((child): child is ElementNode => child.kind === "el");
+    if (
+      kids.length >= 2 &&
+      new Set(kids.map((kid) => sig(kid))).size === 1 &&
+      !["td", "th"].includes(kids[0]?.tag ?? "") &&
+      kids.every((kid) => kid.children.some((child) => child.kind === "el"))
+    ) {
+      found = true;
+    }
+  });
+  return found;
 }
 
 function rowFor(leaf: ElementNode, label: string): ElementNode {
@@ -798,6 +933,7 @@ function dynamicUnits(
   baseIndex: number,
   samples: Sample[],
   claimed: Edit[],
+  soft: ReadonlySet<Edit>,
   options: {
     looksLikePage: (path: string) => boolean;
     origin: string;
@@ -805,9 +941,12 @@ function dynamicUnits(
   }
 ): Unit[] {
   const out: Unit[] = [];
-  const free = (start: number, end: number) =>
-    !claimed.some((edit) => overlaps({ start, end }, edit)) &&
-    !out.some((unit) => unit.edits.some((edit) => overlaps({ start, end }, edit)));
+  const free = (start: number, end: number, replaceInside = false) =>
+    !claimed.some(
+      (edit) =>
+        overlaps({ start, end }, edit) &&
+        !(replaceInside && soft.has(edit) && edit.start >= start && edit.end <= end)
+    ) && !out.some((unit) => unit.edits.some((edit) => overlaps({ start, end }, edit)));
 
   const sources = (sample: Sample): Set<string> => {
     const found = new Set<string>();
@@ -850,10 +989,12 @@ function dynamicUnits(
 
   const self = options.selfPaths(baseIndex);
   for (const el of elements(doc.root)) {
-    if (["a", "li", "p", "span"].includes(el.tag) || insideChrome(el)) continue;
+    if (["a", "li", "p", "span", "html", "body", "head"].includes(el.tag) || insideChrome(el)) {
+      continue;
+    }
     const anchors: ElementNode[] = [];
     walk(el, (node) => {
-      if (node.kind === "el" && node.tag === "a") anchors.push(node);
+      if (node.kind === "el" && node.tag === "a" && !insideChrome(node)) anchors.push(node);
     });
     if (anchors.length < 3) continue;
     const linked = anchors.filter((anchor) => {
@@ -870,7 +1011,7 @@ function dynamicUnits(
         countAnchors(child) >= linked.length
     );
     if (childCandidate) continue;
-    if (!free(el.start, el.end)) continue;
+    if (!free(el.start, el.end, true)) continue;
     const where = path4(el);
     out.push({
       key: `area:related|${where}`,
@@ -897,7 +1038,7 @@ function dynamicUnits(
 function countAnchors(el: ElementNode): number {
   let count = 0;
   walk(el, (node) => {
-    if (node.kind === "el" && node.tag === "a") count += 1;
+    if (node.kind === "el" && node.tag === "a" && !insideChrome(node)) count += 1;
   });
   return count;
 }

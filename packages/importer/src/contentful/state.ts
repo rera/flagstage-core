@@ -20,6 +20,8 @@ export type SavedTemplate = {
   urls: string[];
   origin: "derived" | "fallback";
   bindings: number;
+  /** Parts of the sampled pages left to a plugin. Kept so a re-import that reuses the template still reports them. */
+  areas?: Array<{ kind: "video" | "embed" | "related"; evidence: string; where: string }>;
 };
 
 export type SavedState = {

@@ -3,6 +3,7 @@ import { isImage } from "./assets";
 import { escapeAttr, escapeHtml, safeHref, type RenderEnv } from "./env";
 import { isLink, type Resolved, type ResolvedAsset } from "./locale";
 import { isRichText, renderRichText } from "./richtext";
+import { renderSection } from "./sections";
 
 /**
  * Embedded entries and assets.
@@ -71,7 +72,7 @@ function scalarConfig(entry: Resolved): Record<string, unknown> {
   return config;
 }
 
-function widget(
+export function widget(
   entry: Resolved,
   env: RenderEnv,
   kind: AreaKind,
@@ -138,6 +139,10 @@ export function renderEmbeddedEntry(entry: Resolved, env: RenderEnv, mode: Embed
   const nested: RenderEnv = { ...env, stack: [...env.stack, entry.id] };
   const custom = registry.get(entry.type)?.(entry, nested, mode);
   if (custom !== null && custom !== undefined) return custom;
+  if (mode === "block") {
+    const derived = nested.embedTemplate?.(entry, nested);
+    if (derived !== null && derived !== undefined) return derived;
+  }
   if (mode === "inline") return renderInline(entry, nested);
   return renderBlock(entry, nested);
 }
@@ -194,6 +199,9 @@ function renderBlock(entry: Resolved, env: RenderEnv): string {
       return `<blockquote><p>${escapeHtml(text)}</p>${credit ? `<footer>${escapeHtml(credit)}</footer>` : ""}</blockquote>`;
     }
   }
+
+  const section = renderSection(entry, env);
+  if (section !== null) return section;
 
   const provider = firstString(entry, ["provider", "platform"]);
   const videoId = firstString(entry, ["id", "videoId", "video_id"]);

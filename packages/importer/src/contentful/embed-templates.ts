@@ -1,0 +1,104 @@
+import { buildData, candidatesOf, type FieldTypes } from "./data";
+import { deriveTemplate, type BlockRows, type Derived, type Sample } from "./derive";
+import type { RenderEnv } from "./env";
+import type { ContentGraph } from "./graph";
+import { isLink, type Resolved } from "./locale";
+import type { ModelAnalysis } from "./model";
+import { refineTemplate } from "./refine";
+import { renderTemplate } from "./template";
+
+/**
+ * Templates for the entries a page is made of.
+ *
+ * A page template renders its sections as one `{{{cf.sectionsHtml}}}` block,
+ * and the generic section markup does not look like the site. But the sampled
+ * pages show each section as the site renders it. This pass takes those rows,
+ * pairs each with the entry it shows, and derives a template for the entry's
+ * content type in the same way a page template is derived. The result is
+ * saved as `_templates/cf-embed-<type>.html`, and an embedded entry of that
+ * type is rendered from it, wherever it is embedded.
+ *
+ * A type that could not be derived, or an entry in a rich text body, keeps the
+ * generic markup.
+ */
+
+export const EMBED_KEY = "embed:";
+
+export function embedTemplatePath(typeId: string): string {
+  return `_templates/cf-embed-${typeId}.html`;
+}
+
+export type PageSample = Sample & { id: string; path: string };
+
+export type EmbedDerived = {
+  typeId: string;
+  html: string;
+  derived: Derived;
+  urls: string[];
+};
+
+export function deriveEmbedTemplates(input: {
+  /** The block rows found in derived page templates. */
+  blocks: ReadonlyArray<BlockRows>;
+  /** Types that already have a template, such as one kept from the previous import. */
+  skip: ReadonlySet<string>;
+  graph: ContentGraph;
+  model: ModelAnalysis;
+  fieldTypes: FieldTypes;
+  origin: string;
+  envFor: (entry: Resolved) => RenderEnv;
+  looksLikePage: (path: string) => boolean;
+}): EmbedDerived[] {
+  const byType = new Map<string, Sample[]>();
+  const seen = new Set<string>();
+  for (const block of input.blocks) {
+    const page = block.sample as PageSample;
+    const owner = input.graph.entry(page.id);
+    const raw = owner?.fields[block.list];
+    if (!Array.isArray(raw)) continue;
+    const links = raw
+      .filter(isLink)
+      .filter((item) => item.sys.linkType === "Entry" && input.graph.entry(item.sys.id));
+    for (const row of block.rows) {
+      const target = input.graph.entry(links[row.index]?.sys.id ?? "");
+      // A form keeps its generated markup: its fields, and the key its submissions are stored under, are per entry.
+      if (!target || input.skip.has(target.type) || seen.has(target.id)) continue;
+      if (/<form[\s>]/i.test(row.html)) continue;
+      seen.add(target.id);
+      const data = buildData(target, input.envFor(target), input.fieldTypes);
+      const list = byType.get(target.type) ?? [];
+      list.push({ url: page.url, html: row.html, data, candidates: candidatesOf(data) });
+      byType.set(target.type, list);
+    }
+  }
+  const out: EmbedDerived[] = [];
+  for (const [typeId, samples] of [...byType].sort(([left], [right]) => (left < right ? -1 : 1))) {
+    const analysis = input.model.types.get(typeId);
+    const derived = deriveTemplate(samples, {
+      bodyPath: analysis?.fields.body ? "body" : undefined,
+      origin: input.origin,
+      looksLikePage: input.looksLikePage,
+      selfPaths: () => ""
+    });
+    if (!derived) continue;
+    out.push({
+      typeId,
+      html: refineTemplate(derived.html, derived.base, input.origin),
+      derived,
+      urls: [...new Set(samples.map((sample) => sample.url))]
+    });
+  }
+  return out;
+}
+
+/** Renders an embedded entry from its type's template, or returns null to use the generic markup. */
+export function embedRenderer(
+  templates: ReadonlyMap<string, string>,
+  fieldTypes: FieldTypes
+): NonNullable<RenderEnv["embedTemplate"]> {
+  return (entry, env) => {
+    const html = templates.get(entry.type);
+    if (html === undefined) return null;
+    return renderTemplate(html, buildData(entry, env, fieldTypes));
+  };
+}
