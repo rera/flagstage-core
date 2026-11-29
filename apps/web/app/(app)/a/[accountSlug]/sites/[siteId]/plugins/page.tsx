@@ -36,45 +36,41 @@ export default async function SitePluginsPage({
             : false;
           const href = row.customHref ?? `${base}/plugins/${row.id}`;
           return (
-            <li
-              key={row.id}
-              className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-border bg-card px-5 py-4"
-            >
-              <span className="min-w-0">
-                <span className="flex items-center gap-2">
-                  <a href={href} className="font-semibold hover:underline">
-                    {row.label}
-                  </a>
-                  <Badge variant={row.enabled ? "success" : "default"}>
-                    {row.enabled ? "On" : "Off"}
-                  </Badge>
-                </span>
-                <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
-                  {row.description || `${row.label} plugin.`}
-                </span>
-                {row.claims.length > 0 ? (
-                  <span className="mt-1 block text-xs text-muted-foreground">
-                    Set up during import: found {row.claims.length}{" "}
-                    {row.claims.length === 1 ? "match" : "matches"}.
+            <li key={row.id} className="flex flex-wrap items-center gap-3">
+              <a
+                href={href}
+                className="flex min-w-0 flex-1 items-center justify-between gap-4 rounded-xl border border-border bg-card px-5 py-4 hover:bg-[var(--wash)]"
+              >
+                <span className="min-w-0">
+                  <span className="flex items-center gap-2">
+                    <span className="font-semibold">{row.label}</span>
+                    <Badge variant={row.enabled ? "success" : "default"}>
+                      {row.enabled ? "On" : "Off"}
+                    </Badge>
                   </span>
-                ) : null}
-              </span>
-              <span className="flex shrink-0 items-center gap-3">
-                {canManage ? (
-                  <form action={setPluginEnabledAction}>
-                    <input type="hidden" name="siteId" value={found.id} />
-                    <input type="hidden" name="pluginId" value={row.id} />
-                    <input type="hidden" name="back" value="list" />
-                    {row.enabled ? null : <input type="hidden" name="enabled" value="on" />}
-                    <Button type="submit" variant="outline" size="sm">
-                      {row.enabled ? "Turn off" : "Turn on"}
-                    </Button>
-                  </form>
-                ) : null}
-                <a href={href} className="text-sm font-medium text-primary">
-                  Open
-                </a>
-              </span>
+                  <span className="mt-1 block text-sm leading-relaxed text-muted-foreground">
+                    {row.description || `${row.label} plugin.`}
+                  </span>
+                  {row.claims.length > 0 ? (
+                    <span className="mt-1 block text-xs text-muted-foreground">
+                      Set up during import: found {row.claims.length}{" "}
+                      {row.claims.length === 1 ? "match" : "matches"}.
+                    </span>
+                  ) : null}
+                </span>
+                <span className="shrink-0 text-sm font-medium text-primary">Open</span>
+              </a>
+              {canManage ? (
+                <form action={setPluginEnabledAction}>
+                  <input type="hidden" name="siteId" value={found.id} />
+                  <input type="hidden" name="pluginId" value={row.id} />
+                  <input type="hidden" name="back" value="list" />
+                  {row.enabled ? null : <input type="hidden" name="enabled" value="on" />}
+                  <Button type="submit" variant="outline" size="sm">
+                    {row.enabled ? "Turn off" : "Turn on"}
+                  </Button>
+                </form>
+              ) : null}
             </li>
           );
         })}

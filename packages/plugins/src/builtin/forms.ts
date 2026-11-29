@@ -19,7 +19,7 @@ const ENDPOINT = /\/f\/[0-9a-f-]{8,}\/([A-Za-z0-9._~-]+)/;
 export const formsPlugin = registerPlugin({
   id: FORMS_PLUGIN_ID,
   label: "Forms",
-  description: "Submissions from forms on this site, and who gets an email for each one.",
+  description: "Submissions from forms on this site.",
   settings: z.object({}),
   defaultEnabled: true,
   hooks: {

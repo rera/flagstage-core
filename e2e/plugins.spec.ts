@@ -101,7 +101,7 @@ test("the Plugins page lists every registered plugin, and a site can turn one on
     page.getByRole("listitem").filter({ hasText: "Example connector" }).getByText("On", { exact: true })
   ).toBeVisible();
 
-  await page.getByRole("link", { name: "Example connector" }).click();
+  await page.getByRole("link", { name: /Example connector/ }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/example-connector$`));
   await expect(page.getByRole("heading", { name: "Example connector", level: 2 })).toBeVisible();
   await expect(page.getByLabel("App id")).toBeVisible();
