@@ -19,6 +19,7 @@
     "./db": "./src/db.ts",
     "./domains": "./src/domains.ts",
     "./importer": "./src/importer.ts",
+    "./plugins": "./src/plugins.ts",
     "./publish": "./src/publish.ts",
     "./sitebuild": "./src/sitebuild.ts",
     "./storage": "./src/storage.ts",
@@ -75,6 +76,10 @@
         "types": "./dist/importer.d.ts",
         "default": "./dist/importer.js"
       },
+      "./plugins": {
+        "types": "./dist/plugins.d.ts",
+        "default": "./dist/plugins.js"
+      },
       "./publish": {
         "types": "./dist/publish.d.ts",
         "default": "./dist/publish.js"
@@ -119,6 +124,7 @@
     "@flagstage/db": "workspace:*",
     "@flagstage/domains": "workspace:*",
     "@flagstage/importer": "workspace:*",
+    "@flagstage/plugins": "workspace:*",
     "@flagstage/publish": "workspace:*",
     "@flagstage/sitebuild": "workspace:*",
     "@flagstage/storage": "workspace:*"

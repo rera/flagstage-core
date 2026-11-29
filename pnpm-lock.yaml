@@ -433,6 +433,9 @@ importers:
       '@flagstage/importer':
         specifier: workspace:*
         version: link:../importer
+      '@flagstage/plugins':
+        specifier: workspace:*
+        version: link:../plugins
       '@flagstage/publish':
         specifier: workspace:*
         version: link:../publish
