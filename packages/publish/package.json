@@ -55,5 +55,8 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.14",
     "typescript": "^5.9.3"
+  },
+  "optionalDependencies": {
+    "sharp": "^0.35.6"
   }
 }

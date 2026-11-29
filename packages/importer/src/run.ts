@@ -5,7 +5,7 @@ import { emitFailure, failureLogger } from "@flagstage/config";
 import { getImporterSettings } from "@flagstage/core";
 import type { Database } from "@flagstage/db";
 import { importRun, site, snapshot } from "@flagstage/db";
-import { ensurePlugins } from "@flagstage/publish";
+import { ensurePlugins, sharpEncoder } from "@flagstage/publish";
 import {
   DISCOVERY_PATH,
   IMAGES_PLUGIN_ID,
@@ -24,6 +24,7 @@ import { deleteCapture, hydrateCaptured } from "./capture";
 import { discoverForImport } from "./discovery";
 import { explainUncertainBlocks } from "./explain";
 import { extractSharedBlocks } from "./extract";
+import { IMPORT_HTML_STEPS, runHtmlSteps } from "./html-steps";
 import { defaultFetch } from "./fetch-page";
 import { scaffoldSite } from "./templates";
 import { storeImport } from "./persist";
@@ -267,7 +268,7 @@ export async function runImport(input: {
         : typeof input.existingPlugins === "string"
           ? parsePluginsFile(input.existingPlugins)
           : (input.existingPlugins ?? undefined);
-    const { result: imported } = await rehostAssets(hydrated, {
+    const { result: imported, map: assetMap } = await rehostAssets(hydrated, {
       sourceUrl: input.sourceUrl,
       hosts: [...row.assetHosts, ...configuredAssetHosts(existing)],
       fetchPage,
@@ -283,7 +284,16 @@ export async function runImport(input: {
       previous: prior.previous,
       ...discovery
     }).result;
-    const scaffolded = await scaffoldSite(extractSharedBlocks(handedOff), {
+    const rewritten = runHtmlSteps(
+      extractSharedBlocks(handedOff),
+      {
+        sourceUrl: input.sourceUrl,
+        assets: assetMap,
+        canMakeVariants: (await sharpEncoder()) !== null
+      },
+      IMPORT_HTML_STEPS
+    );
+    const scaffolded = await scaffoldSite(rewritten, {
       decide: bedrockListingDecide({
         region: input.region ?? "",
         settings

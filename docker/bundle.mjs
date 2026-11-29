@@ -8,6 +8,8 @@ const shared = {
   banner: {
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
   },
+  // Sharp is a native module. The image installs it beside the bundles.
+  external: ["sharp"],
   logLevel: "info"
 };
 
