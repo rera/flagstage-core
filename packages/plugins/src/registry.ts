@@ -3,8 +3,15 @@ import type { z } from "zod";
 import { PLUGIN_API_VERSION } from "./sdk";
 import type { Plugin, PluginDefinition, PluginHooks } from "./types";
 
-const plugins = new Map<string, Plugin>();
-let revision = 0;
+/**
+ * One registry per process, even when a bundler loads this module twice (the
+ * web app has separate bundles for pages, routes, and actions).
+ */
+type State = { plugins: Map<string, Plugin>; revision: number };
+const KEY = Symbol.for("flagstage.plugin-registry");
+const holder = globalThis as unknown as Record<symbol, State | undefined>;
+const state: State = (holder[KEY] ??= { plugins: new Map(), revision: 0 });
+const plugins = state.plugins;
 
 const SECRET_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 const ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -51,7 +58,7 @@ export function registerPlugin<T extends z.ZodTypeAny>(definition: PluginDefinit
     hooks: (definition.hooks ?? {}) as PluginHooks<unknown>
   };
   plugins.set(id, plugin);
-  revision += 1;
+  state.revision += 1;
   return plugin;
 }
 
@@ -68,11 +75,11 @@ export function listPlugins(): Plugin[] {
 
 export function unregisterPlugin(id: string): boolean {
   const removed = plugins.delete(id);
-  if (removed) revision += 1;
+  if (removed) state.revision += 1;
   return removed;
 }
 
 /** Changes whenever the registry does. Caches key on it. */
 export function registryRevision(): number {
-  return revision;
+  return state.revision;
 }

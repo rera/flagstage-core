@@ -38,6 +38,7 @@ Open http://localhost:3000. The first admin comes from `adminEmail` in `flagstag
 | `packages/sitebuild`   | SSI include stitch, listing pages, and a content-hash manifest for publish              |
 | `packages/publish`     | Stitch a snapshot, publish the diff, and roll back                                      |
 | `packages/domains`     | DNS checklist and CloudFront tenants                                                    |
+| `packages/plugins`     | Plugin registry, build hooks, import discovery, routes, and the Forms plugin            |
 | `packages/forms`       | Lead forms                                                                              |
 | `packages/analytics`   | Beacon, collect, rollups                                                                |
 | `packages/ui`          | Shared primitives and the English message catalog                                       |

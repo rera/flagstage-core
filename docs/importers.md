@@ -154,6 +154,27 @@ The run seeds `/` plus every same-origin URL in `/wp-sitemap.xml` and `/sitemap_
 
 Contact Form 7 and Gravity Forms markup is mapped to lead forms. The generic form pass does not map those again. Other forms on the page are still picked up. Comment forms (`wp-comments-post`), login (`wp-login.php`), `tribe-events`, and `wp-calendar` are fidelity notes. The generic crawl still notes site search.
 
+## Plugin discovery
+
+After `run` returns, `runImport` hands the pages to the plugin registry. Every registered plugin has a `discover` function, and each one is asked about the pages. An importer does not detect widgets, pagers, embeds, or scripts itself, so a new plugin finds its content for every source with no change here.
+
+An importer takes part by returning pages. Set `source` on a page file when the source has more than HTML:
+
+```ts
+const page: CapturedFile = {
+  path: "story/one/index.html",
+  body,
+  contentType: "text/html; charset=utf-8",
+  source: { kind: "contentful.entry", data: entry }
+};
+```
+
+`source.kind` names the shape. The WordPress importer sets `wordpress.post` with the post id, type, and link. The public crawl sets nothing. Plugins see `ctx.importer`, the id of the source.
+
+The result is `.flagstage/plugins.json` (per-site enable and settings), `.flagstage/discovery.json` (what was found, rejected, and left out), the pages with claimed regions replaced, and `report.pluginClaims`. See [Write a plugin](plugins.md#import-discovery) for the claim contract, conflict rules, sampling, and re-imports. A plugin from a consuming site's repo takes part like a built-in one.
+
+`runImport` takes an optional `existingPlugins`, the site's current `plugins.json`. An entry a person set is left alone. `import_run.options.discovery` sets `sample` (a number of pages, or `"all"`) and `minConfidence` for one run. `rediscoverFiles(files, { importer })` runs discovery on a stored snapshot's source, so a plugin added later finds its content without a new crawl.
+
 ## Shared blocks
 
 After `run` returns, `runImport` looks for blocks that repeat across the HTML pages: header, nav, footer, alert bar, newsletter, cookie banner, sidebar, and head tags that are the same on every page. Finding those blocks does not call a model.

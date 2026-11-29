@@ -134,6 +134,13 @@ const fixture = createServer((_req, res) => {
     res.end(header);
     return;
   }
+  if (path.startsWith("/api/scores/")) {
+    const ok =
+      _req.headers.origin === "https://www.example.com" && _req.headers["x-api-key"] === "e2e-admin-key";
+    res.writeHead(ok ? 200 : 403, { "content-type": "application/json" });
+    res.end(JSON.stringify(ok ? { event: path.split("/").pop(), leaders: ["A. Player"] } : { error: "forbidden" }));
+    return;
+  }
   if (path !== "/") {
     res.writeHead(404, { "content-type": "text/plain" });
     res.end("not found");
@@ -313,6 +320,7 @@ const env = {
   EMAIL_PASSWORD_ENABLED: "1",
   E2E_EMAIL: "e2e@example.com",
   E2E_PASSWORD: "e2e-password-e2e-password",
+  FLAGSTAGE_CONFIG: join(process.cwd(), "flagstage.e2e.config.json"),
   NODE_ENV: "development",
   LOG_LEVEL: "info",
   NEXT_TELEMETRY_DISABLED: "1"

@@ -48,6 +48,21 @@ describe("loadConfiguredPlugins", () => {
     expect(getPlugin("site-board")?.label).toBe("Board");
   });
 
+  it("hands a function module the host's zod and definePlugin, so it needs no runtime import", async () => {
+    writeFileSync(
+      join(dir, "host.mjs"),
+      `export default ({ z, definePlugin, apiVersion }) =>
+         definePlugin({
+           id: "site-board",
+           label: "Board v" + apiVersion,
+           settings: z.object({ size: z.number().default(3) })
+         });`
+    );
+    await loadConfiguredPlugins(config(["./host.mjs"]));
+    expect(getPlugin("site-board")?.label).toBe("Board v1");
+    expect(getPlugin("site-board")?.settings.parse({})).toEqual({ size: 3 });
+  });
+
   it("loads a module once per process", async () => {
     writeFileSync(
       join(dir, "once.mjs"),

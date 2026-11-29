@@ -3,6 +3,9 @@ import { createRequire } from "node:module";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+import { z } from "zod";
+
+import { PLUGIN_API_VERSION, definePlugin } from "./sdk";
 import { registerPlugin } from "./registry";
 import type { PluginDefinition } from "./types";
 
@@ -50,7 +53,13 @@ async function loadOne(specifier: string, baseDir: string): Promise<Loaded> {
     plugins?: unknown;
   };
   let exported: unknown = module.plugins ?? module.default;
-  if (typeof exported === "function") exported = await (exported as () => unknown)();
+  if (typeof exported === "function") {
+    exported = await (exported as (host: unknown) => unknown)({
+      apiVersion: PLUGIN_API_VERSION,
+      z,
+      definePlugin
+    });
+  }
   const list = Array.isArray(exported) ? exported : [exported];
   const ids: string[] = [];
   for (const entry of list) {

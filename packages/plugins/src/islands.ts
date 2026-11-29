@@ -185,9 +185,15 @@ type Esbuild = {
   buildSync(options: Record<string, unknown>): { outputFiles: Array<{ text: string }> };
 };
 
+/**
+ * esbuild is optional: it is loaded by a name the bundler cannot see, so a
+ * host that bundles this package (the web app) does not try to bundle it.
+ */
 function loadEsbuild(): Esbuild | null {
+  const name = ["es", "build"].join("");
   try {
-    return createRequire(import.meta.url)("esbuild") as Esbuild;
+    const load = createRequire(/* turbopackIgnore: true */ import.meta.url);
+    return load(/* turbopackIgnore: true */ /* webpackIgnore: true */ name) as Esbuild;
   } catch {
     return null;
   }

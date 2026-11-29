@@ -26,12 +26,27 @@ export function definePlugin<T extends z.ZodTypeAny>(
   return definition;
 }
 
+/** What the host passes to a plugin module that exports a function. */
+export type PluginHost = {
+  /** The plugin API version this host provides. */
+  apiVersion: number;
+  /** The host's zod, so the plugin's settings schema is the host's own. */
+  z: typeof import("zod").z;
+  definePlugin: typeof definePlugin;
+};
+
 /**
  * What a plugin module may export as `default`: one definition, a list of
- * them, or a function that returns either. A function lets a consuming site
- * read its own environment before it describes the plugin.
+ * them, or a function that takes the {@link PluginHost} and returns either.
+ *
+ * The function form needs no runtime import from core: the host loads plugin
+ * modules with plain Node, so a module that imports `@flagstage/plugins` (which
+ * is TypeScript) would not load. Import types only, and take `z` and
+ * `definePlugin` from the host.
  */
 export type PluginModule =
   | PluginDefinition
   | PluginDefinition[]
-  | (() => PluginDefinition | PluginDefinition[] | Promise<PluginDefinition | PluginDefinition[]>);
+  | ((
+      host: PluginHost
+    ) => PluginDefinition | PluginDefinition[] | Promise<PluginDefinition | PluginDefinition[]>);

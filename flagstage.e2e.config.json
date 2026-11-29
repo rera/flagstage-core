@@ -1,0 +1,17 @@
+{
+  "$schema": "./flagstage.config.schema.json",
+  "domain": "sites.example.com",
+  "orgName": "Example Organization",
+  "adminEmail": "admin@example.com",
+  "bedrockModelId": "amazon.nova-micro-v1:0",
+  "region": "us-west-2",
+  "sesFrom": "Flagstage <noreply@sites.example.com>",
+  "brand": {
+    "name": "Flagstage",
+    "logo": "brand/logo.svg",
+    "color": "#1f4d3a"
+  },
+  "plugins": [
+    "./e2e/fixtures/example-plugin.mjs"
+  ]
+}

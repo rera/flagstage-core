@@ -1,4 +1,4 @@
-export { PLUGIN_API_VERSION, definePlugin, type PluginModule } from "./sdk";
+export { PLUGIN_API_VERSION, definePlugin, type PluginHost, type PluginModule } from "./sdk";
 export {
   getPlugin,
   listPlugins,
