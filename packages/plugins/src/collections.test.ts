@@ -163,6 +163,9 @@ describe("collection blocks", () => {
     expect(failing('<!--#collection source="related" /-->')).toThrow(
       /source "related", and no plugin that is on provides it/
     );
+    expect(failing('<!--#collection source="constructor" /-->')).toThrow(
+      /source "constructor", and no plugin that is on provides it/
+    );
     expect(failing('<!--#collection where="type=a" template="_templates/none.html" /-->')).toThrow(
       /template "_templates\/none.html" does not exist/
     );

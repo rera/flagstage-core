@@ -237,7 +237,9 @@ function renderBlock(
   if (sourceName === "index") {
     items = selectFromIndex(options.index, args, page).map((item) => ({ page: item }));
   } else {
-    const source = options.sources[sourceName];
+    const source = Object.hasOwn(options.sources, sourceName)
+      ? options.sources[sourceName]
+      : undefined;
     if (!source) {
       throw new CollectionsError(
         `A collection block asks for source "${sourceName}", and no plugin that is on provides it.`
