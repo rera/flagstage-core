@@ -66,13 +66,33 @@ export const LOADER_SOURCE = `(function () {
   };
   window.flagstage = window.flagstage || {};
   window.flagstage.consent = api;
+  var loadQueue = [];
+  var loading = false;
+  var queued = {};
   function run(entry) {
-    if (started[entry.id] || !granted(entry.consent)) return;
+    if (started[entry.id] || !granted(entry.consent)) return Promise.resolve();
     started[entry.id] = true;
-    import(entry.src).then(function (mod) {
+    return import(entry.src).then(function (mod) {
       if (!granted(entry.consent)) { started[entry.id] = false; return; }
       if (mod && typeof mod.default === "function") return mod.default(entry.config || {}, { consent: api });
     }).catch(function (error) { if (window.console) console.error("flagstage: module " + entry.id + " failed", error); });
+  }
+  function queue(entry) {
+    if (started[entry.id] || queued[entry.id] || !granted(entry.consent)) return;
+    queued[entry.id] = true;
+    loadQueue.push(entry);
+    drain();
+  }
+  function drain() {
+    if (loading) return;
+    var entry = loadQueue.shift();
+    if (!entry) return;
+    delete queued[entry.id];
+    loading = true;
+    run(entry).then(function () {
+      loading = false;
+      drain();
+    });
   }
   function whenVisible(entry) {
     var nodes = entry.selector ? document.querySelectorAll(entry.selector) : [];
@@ -90,7 +110,7 @@ export const LOADER_SOURCE = `(function () {
       else if (entry.when === "idle") {
         if (window.requestIdleCallback) requestIdleCallback(function () { run(entry); });
         else setTimeout(function () { run(entry); }, 200);
-      } else run(entry);
+      } else queue(entry);
     });
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", schedule);

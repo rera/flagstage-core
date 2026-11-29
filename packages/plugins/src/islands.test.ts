@@ -219,6 +219,31 @@ describe("the loader", () => {
     expect(ran).toEqual([]);
   });
 
+  it("runs load modules in manifest order even when imports resolve at different times", async () => {
+    let finishFirst: ((module: { default?: () => void }) => void) | undefined;
+    const ran: string[] = [];
+    const first = new Promise<{ default?: () => void }>((resolve) => {
+      finishFirst = resolve;
+    });
+    const { imported } = runLoader(
+      [mod("first", "necessary"), mod("second", "necessary")],
+      {},
+      {},
+      undefined,
+      (src) =>
+        src.endsWith("/first.js")
+          ? first
+          : Promise.resolve({ default: () => void ran.push("second") })
+    );
+
+    expect(imported).toEqual(["/_flagstage/m/first.js"]);
+    finishFirst?.({ default: () => void ran.push("first") });
+    await first;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(imported).toEqual(["/_flagstage/m/first.js", "/_flagstage/m/second.js"]);
+    expect(ran).toEqual(["first", "second"]);
+  });
+
   it("never lets a visitor switch off necessary", () => {
     const { window } = runLoader([], {});
     window.flagstage?.consent.revoke("necessary");
