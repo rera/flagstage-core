@@ -184,6 +184,27 @@ export {
 } from "./builtin/redirects";
 export { SEO_PLUGIN_ID, seoPlugin, type SeoFacts } from "./builtin/seo";
 export {
+  MAX_SITEMAP_BYTES,
+  MAX_URLS_PER_SITEMAP,
+  PageSeoError,
+  SCHEMA_TYPES,
+  SeoSettingsError,
+  enhanceHtml,
+  readPageSeo,
+  robotsFile,
+  seoSettingsFrom,
+  seoSettingsSchema,
+  setPageSeo,
+  sitemapFiles,
+  type EnhanceMode,
+  type PageSeo,
+  type PageSeoView,
+  type SchemaType,
+  type SeoSettings,
+  type SitemapFiles,
+  type SitemapLimits
+} from "./seo";
+export {
   detectPageMoves,
   formatRule,
   makeRule,
