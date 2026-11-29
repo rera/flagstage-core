@@ -891,9 +891,12 @@ Resources:
 
   Service:
     Type: AWS::ECS::Service
+    # New tasks publish to live/. The viewer-response function has to know that
+    # prefix first, so a stack update publishes it before rolling the tasks.
     DependsOn:
       - HttpsListener
       - Database
+      - ViewerResponseFunction
     Properties:
       ServiceName: !Ref Name
       Cluster: !Ref Cluster
@@ -1073,6 +1076,9 @@ Resources:
 
   ChatFunction:
     Type: AWS::Lambda::Function
+    # Scheduled publishes run here and write to live/, like the web service.
+    DependsOn:
+      - ViewerResponseFunction
     Properties:
       FunctionName: !Sub "${Name}-chat"
       PackageType: Image

@@ -62,4 +62,14 @@ describe("viewer-response on the live prefix", () => {
     });
     expect(result.headers).toEqual({});
   });
+
+  it("is updated before the web service and the chat function start publishing to live/", () => {
+    for (const name of ["Service", "ChatFunction"]) {
+      const from = template.indexOf(`\n  ${name}:\n`);
+      expect(from).toBeGreaterThan(-1);
+      const next = template.slice(from + 1).search(/\n {2}[A-Za-z]+:\n/);
+      const block = template.slice(from, next === -1 ? undefined : from + 1 + next);
+      expect(block).toMatch(/DependsOn:(\n {6}- [A-Za-z]+)*\n {6}- ViewerResponseFunction\n/);
+    }
+  });
 });
