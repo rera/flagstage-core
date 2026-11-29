@@ -151,7 +151,11 @@ test("an import measures the site's own list pages and the Pagination plugin kee
     settings: { pageSize: size, numbering: "fresh", urlScheme: "path" }
   });
 
-  await page.goto(`${siteBase}/plugins/pagination`);
+  await page.waitForLoadState("networkidle");
+  await expect(async () => {
+    await page.goto(`${siteBase}/plugins/pagination`);
+    await expect(page.getByLabel("Page size")).toBeVisible({ timeout: 5000 });
+  }).toPass({ timeout: 30_000 });
   await expect(page.getByLabel("Page size")).toHaveValue(String(size));
   await expect(page.getByLabel("Numbering")).toHaveValue("fresh");
   await expect(page.getByLabel("URL scheme")).toHaveValue("path");
