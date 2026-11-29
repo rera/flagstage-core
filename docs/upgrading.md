@@ -20,6 +20,13 @@ docker compose up -d
 
 That file is not the production layout. On AWS, upgrading is running `./deploy.sh` for the new version. This repository does not deploy from CI.
 
+## Snapshot source manifests
+
+From the version that stores a snapshot's source as a manifest, an edit, a skill save, or an import writes `.flagstage/source.json` and shared blobs instead of a `src/` tree. Earlier images read only `src/`, so to them such a snapshot is a site with no files.
+
+1. While `./deploy.sh` runs, the old web task and the new chat function can both be up for a few minutes. Ask editors not to chat, save skills, or import until `/api/ready` on the new version returns 200. If an edit made during the deploy dropped pages, undo it. Its parent snapshot is unchanged.
+2. Do not redeploy an earlier image once this version has written snapshots. Restore the backup instead, the same as after a migration.
+
 ## Rolling back
 
 Redeploy the previous image only if that image's schema matches the database. If the new version ran a migration, restore the backup instead of starting the old image against the new schema. Published snapshots are files in the bucket or `FS_STORAGE_DIR`. Restoring the database without those files, or the files without the database, leaves sites pointing at missing snapshots.
