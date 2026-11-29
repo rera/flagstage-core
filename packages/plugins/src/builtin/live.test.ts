@@ -267,7 +267,7 @@ describe("poller module", () => {
     expect(pb?.page("a.html", "<html></html>")).not.toContain("islands.js");
   });
 
-  type Feed = { posts: Array<Record<string, string>>; older: string | null };
+  type Feed = { posts: Array<Record<string, string>>; older: string | null; total?: number };
 
   class Node {
     children: Node[] = [];
@@ -434,11 +434,31 @@ describe("poller module", () => {
 
   it("starts over from the head when more posts came in than one page holds", async () => {
     const view = page();
-    view.responses.set("/live/final/posts.json", head(3, 2, 1));
+    view.responses.set("/live/final/posts.json", { ...head(3, 2, 1), total: 3 });
     await view.mount();
-    view.responses.set("/live/final/posts.json", head(9, 8, 7));
+    view.responses.set("/live/final/posts.json", { ...head(9, 8, 7), total: 9 });
     await view.tick();
     expect(view.ids()).toEqual(["p9", "p8", "p7"]);
+  });
+
+  it("keeps the list when exactly one page of posts came in between two polls", async () => {
+    const view = page();
+    view.responses.set("/live/final/posts.json", { ...head(3, 2, 1), total: 3 });
+    await view.mount();
+    view.responses.set("/live/final/posts.json", { ...head(6, 5, 4), total: 6 });
+    await view.tick();
+    expect(view.ids()).toEqual(["p6", "p5", "p4", "p3", "p2", "p1"]);
+  });
+
+  it("puts each new post on top when a page holds one post", async () => {
+    const view = page();
+    view.responses.set("/live/final/posts.json", { ...head(1), total: 1 });
+    await view.mount();
+    view.responses.set("/live/final/posts.json", { ...head(2), total: 2 });
+    await view.tick();
+    view.responses.set("/live/final/posts.json", { ...head(3), total: 3 });
+    await view.tick();
+    expect(view.ids()).toEqual(["p3", "p2", "p1"]);
   });
 
   it("keeps showing what is on the page when the feed fails, and tries again", async () => {

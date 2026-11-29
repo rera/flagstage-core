@@ -258,6 +258,7 @@ const POLLER_MODULE = `export default function (config) {
     var cursor = null;
     var loaded = false;
     var busy = false;
+    var total = null;
     function announce(added) {
       try { root.dispatchEvent(new CustomEvent("flagstage:live", { bubbles: true, detail: { added: added } })); } catch (e) {}
     }
@@ -265,7 +266,9 @@ const POLLER_MODULE = `export default function (config) {
     function poll() {
       return fetchJson(entry.feed).then(function (feed) {
         var fresh = (feed.posts || []).filter(function (post) { return !shown[post.id]; });
-        var gap = loaded && fresh.length > 0 && fresh.length === (feed.posts || []).length && Object.keys(shown).length > 0;
+        var gap = loaded && fresh.length > 0 && fresh.length === (feed.posts || []).length && Object.keys(shown).length > 0 &&
+          !(typeof feed.total === "number" && typeof total === "number" && feed.total - total <= fresh.length);
+        if (typeof feed.total === "number") total = feed.total;
         if (!loaded || gap) {
           if (gap) { list.textContent = ""; shown = {}; fresh = feed.posts || []; }
           setCursor(feed.older);
