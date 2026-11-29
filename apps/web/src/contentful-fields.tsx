@@ -66,7 +66,13 @@ export function typeSettings(rows: readonly Row[]): Record<string, unknown> {
   return out;
 }
 
-export function ContentfulFields({ sourceUrl }: { sourceUrl: string }) {
+export function ContentfulFields({
+  accountId,
+  sourceUrl
+}: {
+  accountId: string;
+  sourceUrl: string;
+}) {
   const [space, setSpace] = useState("");
   const [environment, setEnvironment] = useState("master");
   const [token, setToken] = useState("");
@@ -103,7 +109,7 @@ export function ContentfulFields({ sourceUrl }: { sourceUrl: string }) {
     setError("");
     setReport(null);
     startChecking(async () => {
-      const result = await inspectContentfulAction(form);
+      const result = await inspectContentfulAction(accountId, form);
       if (!result.ok) {
         setRows(null);
         setError(result.error);
@@ -117,7 +123,7 @@ export function ContentfulFields({ sourceUrl }: { sourceUrl: string }) {
   function preview() {
     setError("");
     startRunning(async () => {
-      const result = await dryRunContentfulAction(form, sourceUrl);
+      const result = await dryRunContentfulAction(accountId, form, sourceUrl);
       if (!result.ok) {
         setReport(null);
         setError(result.error);

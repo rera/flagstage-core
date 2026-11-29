@@ -1,5 +1,6 @@
 "use server";
 
+import { can } from "@flagstage/core";
 import {
   ContentfulApiError,
   ContentfulConfigError,
@@ -31,12 +32,21 @@ function explain(error: unknown, token: string): string {
   return "Contentful could not be read. Check the space ID, environment, and token.";
 }
 
+const NOT_ALLOWED = "You cannot add sites to this account.";
+
+async function canAddSite(accountId: string): Promise<boolean> {
+  return can(await requirePrincipal(), "site.manage", { accountId });
+}
+
 /**
  * Connects with the entered token and lists the space's content types, so the
  * form can offer them as a checklist. The token is used for this request only.
  */
-export async function inspectContentfulAction(form: ContentfulForm): Promise<InspectResult> {
-  await requirePrincipal();
+export async function inspectContentfulAction(
+  accountId: string,
+  form: ContentfulForm
+): Promise<InspectResult> {
+  if (!(await canAddSite(accountId))) return { ok: false, error: NOT_ALLOWED };
   const settings = contentfulSettings({ ...form, types: "" });
   if (typeof settings === "string") return { ok: false, error: settings };
   try {
@@ -49,10 +59,11 @@ export async function inspectContentfulAction(form: ContentfulForm): Promise<Ins
 
 /** Reads, writes nothing. See `dryRun` in the importer. */
 export async function dryRunContentfulAction(
+  accountId: string,
   form: ContentfulForm,
   sourceUrl: string
 ): Promise<DryRunResult> {
-  await requirePrincipal();
+  if (!(await canAddSite(accountId))) return { ok: false, error: NOT_ALLOWED };
   const settings = contentfulSettings(form);
   if (typeof settings === "string") return { ok: false, error: settings };
   try {

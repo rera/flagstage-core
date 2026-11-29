@@ -37,6 +37,7 @@ export function NewSiteDialog({
   const [detected, setDetected] = useState<Choice | null>(null);
   const [source, setSource] = useState("");
   const [ownerId, setOwnerId] = useState(people[0]?.id ?? "");
+  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
 
   useEffect(() => {
     void listImporterChoicesAction()
@@ -135,7 +136,9 @@ export function NewSiteDialog({
               </p>
             </div>
           ) : null}
-          {selected === "contentful" ? <ContentfulFields sourceUrl={url.trim()} /> : null}
+          {selected === "contentful" ? (
+            <ContentfulFields accountId={accountId} sourceUrl={url.trim()} />
+          ) : null}
           {people.length > 0 ? (
             <div className="space-y-2">
               <Label htmlFor="owner">Owner</Label>
@@ -166,7 +169,14 @@ export function NewSiteDialog({
           ) : (
             <div className="space-y-2">
               <Label htmlFor="accountId">Account</Label>
-              <select id="accountId" name="accountId" required className={fieldClass}>
+              <select
+                id="accountId"
+                name="accountId"
+                required
+                className={fieldClass}
+                value={accountId}
+                onChange={(event) => setAccountId(event.target.value)}
+              >
                 {accounts.map((row) => (
                   <option key={row.id} value={row.id}>
                     {row.name}
