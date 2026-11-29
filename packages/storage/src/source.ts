@@ -154,6 +154,8 @@ export type SourceFileRef = {
   size: number;
   key: string;
   contentType: string;
+  /** The hash a manifest lists. A read whose bytes do not match it fails. */
+  hash?: string;
 };
 
 export type OpenSource = {
@@ -177,6 +179,7 @@ export async function openSource(store: BlobStore, storagePrefix: string): Promi
         path,
         size: entry.size,
         key: blobKey(manifest.blobs, entry.hash),
+        hash: entry.hash,
         contentType: contentTypeForKey(path)
       });
     }
@@ -206,6 +209,9 @@ export async function openSource(store: BlobStore, storagePrefix: string): Promi
       if (!ref) return null;
       const object = await store.get(ref.key);
       if (!object) throw new Error(`Snapshot object is missing: ${ref.key}`);
+      if (ref.hash && hashBytes(object.body) !== ref.hash) {
+        throw new Error(`Snapshot object does not match its hash: ${ref.key}`);
+      }
       return { body: object.body, contentType: ref.contentType };
     }
   };

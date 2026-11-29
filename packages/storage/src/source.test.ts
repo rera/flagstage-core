@@ -222,6 +222,20 @@ describe("content-addressed source", () => {
     await expect(readSourceFiles(store, prefix)).rejects.toThrow(/no source/);
   });
 
+  it("refuses a blob whose bytes do not match the hash the manifest lists", async () => {
+    const store = new MemoryBlobStore();
+    const prefix = snapshotPrefix(SITE, "a");
+    const committed = await commitSourceTree(store, {
+      siteId: SITE,
+      storagePrefix: prefix,
+      parent: null,
+      files: tree({ "index.html": "original" })
+    });
+    const entry = committed.manifest.files["index.html"];
+    await store.put(blobKey(committed.manifest.blobs, entry?.hash ?? ""), encoder.encode("corrupt!"));
+    await expect(readSourceFiles(store, prefix)).rejects.toThrow(/does not match/);
+  });
+
   it("refuses to read a manifest it cannot parse instead of treating the site as empty", async () => {
     const store = new MemoryBlobStore();
     const prefix = snapshotPrefix(SITE, "bad");
