@@ -722,6 +722,84 @@ function headingOf(html: string): string {
 
 type DiscoveredGroup = { id: string; title: string; match: "all"; base: string };
 
+/**
+ * A list an importer measured on the crawled site, in the importer's own
+ * terms. The plugin turns it into its settings, so the importer needs no
+ * knowledge of this plugin's schema.
+ */
+export type MeasuredList = {
+  match: "all" | "section" | "tag";
+  /** Where the list lives, with its token for a section or tag list: `/sections/{section}`. */
+  base: string;
+  title: string;
+  pageSize: number;
+  /** The order the crawled pages ran in: page 1 the newest, or page 1 the oldest. */
+  order: "newest-first" | "oldest-first";
+  /** The query parameter the crawled list numbered its pages with, or null for path addresses. */
+  query: "page" | "offset" | null;
+};
+
+export type MeasuredSettings = {
+  settings: {
+    pageSize: number;
+    numbering: Settings["numbering"];
+    urlScheme: Scheme;
+    groups: Array<{
+      id: string;
+      title: string;
+      match: Group["match"];
+      base: string;
+      pageSize: number;
+    }>;
+  };
+  /**
+   * Per list: true when the plugin numbers it the way the crawl did, so a crawled
+   * page number is the same page here. A list that was numbered the other way
+   * cannot keep its page numbers, and its old pages belong at the landing page.
+   */
+  conforms: boolean[];
+};
+
+/**
+ * The settings that reproduce measured lists. The first list sets the style
+ * for the site: numbering and address scheme are site-wide, page size is per
+ * list. Newest-first crawled pages keep their numbers with fresh numbering. A
+ * list that ran oldest-first is stable, whose pages also keep their numbers,
+ * and stable lists use path addresses. Returns null when the lists do not make
+ * valid settings.
+ */
+export function measuredListSettings(lists: readonly MeasuredList[]): MeasuredSettings | null {
+  const lead = lists[0];
+  if (!lead) return null;
+  const numbering: Settings["numbering"] = lead.order === "oldest-first" ? "stable" : "fresh";
+  const urlScheme: Scheme = numbering === "stable" ? "path" : (lead.query ?? "path");
+  const used = new Set<string>();
+  const groups = lists.map((list) => {
+    const root =
+      list.match === "section"
+        ? "section"
+        : list.match === "tag"
+          ? "tag"
+          : slugify(list.base) || "all";
+    let id = root;
+    for (let n = 2; used.has(id); n += 1) id = `${root}-${n}`;
+    used.add(id);
+    return {
+      id,
+      title: list.title,
+      match: list.match,
+      base: list.base,
+      pageSize: list.pageSize
+    };
+  });
+  const settings = { pageSize: lead.pageSize, numbering, urlScheme, groups };
+  if (!settingsSchema.safeParse(settings).success) return null;
+  return {
+    settings,
+    conforms: lists.map((list) => (list.order === "oldest-first") === (numbering === "stable"))
+  };
+}
+
 function mostCommon<T extends string | number>(
   claims: Claim[],
   pick: (claim: Claim) => T | undefined
@@ -780,6 +858,24 @@ export const paginationPlugin = registerPlugin({
           config: {},
           evidence: `${page.path} is dated ${facts.date}.`
         });
+        if (facts.section) {
+          claims.push({
+            confidence: 0.6,
+            region: null,
+            label: "section",
+            config: {},
+            evidence: `${page.path} is in the section "${facts.section}".`
+          });
+        }
+        if (facts.tags.length > 0) {
+          claims.push({
+            confidence: 0.6,
+            region: null,
+            label: "tags",
+            config: {},
+            evidence: `${page.path} has the tags ${facts.tags.join(", ")}.`
+          });
+        }
       }
       const pager = inferPager(page.html, publicUrl(page.path));
       if (pager) {
@@ -841,14 +937,21 @@ export const paginationPlugin = registerPlugin({
         used.add(id);
         return { ...entry, id };
       });
-      if (lists.length > 0) {
-        const bases = new Set(lists.map((entry) => entry.base));
-        for (const entry of settingsSchema.parse({}).groups) {
-          if (entry.match === "all" || bases.has(entry.base) || used.has(entry.id)) continue;
-          lists.push(entry);
-          bases.add(entry.base);
-          used.add(entry.id);
-        }
+      const starter = settingsSchema.parse({}).groups;
+      const sectioned = claims.filter((claim) => claim.label === "section").length >= 2;
+      const tagged = claims.filter((claim) => claim.label === "tags").length >= 2;
+      const bases = new Set(lists.map((entry) => entry.base));
+      for (const entry of starter) {
+        const wanted =
+          entry.match === "all"
+            ? lists.length === 0
+            : entry.match === "section"
+              ? sectioned
+              : tagged;
+        if (!wanted || bases.has(entry.base) || used.has(entry.id)) continue;
+        lists.push(entry);
+        bases.add(entry.base);
+        used.add(entry.id);
       }
       return {
         enabled: true,

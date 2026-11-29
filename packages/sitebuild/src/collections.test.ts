@@ -106,7 +106,7 @@ describe("collection blocks in a build", () => {
   it("keeps the content index and the pages that have blocks in the build index", () => {
     const { index } = full(site());
     expect(index.collectionPages).toEqual(["index.html"]);
-    expect(index.content?.map((record) => record.path)).toEqual([
+    expect(index.plugins?.pages?.map((record) => record.path)).toEqual([
       "about/index.html",
       "index.html",
       "news/1/index.html",
@@ -116,7 +116,9 @@ describe("collection blocks in a build", () => {
       "news/5/index.html",
       "news/6/index.html"
     ]);
-    expect(index.content?.find((record) => record.path === "news/5/index.html")).toMatchObject({
+    expect(
+      index.plugins?.pages?.find((record) => record.path === "news/5/index.html")
+    ).toMatchObject({
       type: "article",
       title: "Story 5",
       author: "Ada",
@@ -129,7 +131,7 @@ describe("collection blocks in a build", () => {
     const tree = site();
     delete tree[".flagstage/collections.json"];
     const { index } = full({ ...tree, "index.html": "<html><body>Home</body></html>" });
-    expect(index.content).toBeUndefined();
+    expect(index.plugins?.pages).toBeUndefined();
     expect(index.collectionPages).toBeUndefined();
   });
 
@@ -238,13 +240,13 @@ describe("incremental build with collections", () => {
     expect(result?.diff.changed).toEqual(["news/2/index.html"]);
     expect(reads).not.toContain("index.html");
     expect(reads).not.toContain("news/3/index.html");
-    const records = result?.index.content ?? [];
-    expect(records).toHaveLength(previous.index.content?.length ?? 0);
+    const records = result?.index.plugins?.pages ?? [];
+    expect(records).toHaveLength(previous.index.plugins?.pages?.length ?? 0);
     expect(
       records.filter(
         (record) =>
           JSON.stringify(record) !==
-          JSON.stringify(previous.index.content?.find((old) => old.path === record.path))
+          JSON.stringify(previous.index.plugins?.pages?.find((old) => old.path === record.path))
       )
     ).toEqual([]);
   });
@@ -257,10 +259,10 @@ describe("incremental build with collections", () => {
     expect([...(result?.diff.changed ?? [])].sort()).toEqual(["index.html", "news/6/index.html"]);
     expect(result?.outputs.get("index.html")?.toString("utf8")).toContain("Story six, retitled");
     expect(reads.filter((path) => path.startsWith("news/"))).toEqual(["news/6/index.html"]);
-    const changedRecords = (result?.index.content ?? []).filter(
+    const changedRecords = (result?.index.plugins?.pages ?? []).filter(
       (record) =>
         JSON.stringify(record) !==
-        JSON.stringify(previous.index.content?.find((old) => old.path === record.path))
+        JSON.stringify(previous.index.plugins?.pages?.find((old) => old.path === record.path))
     );
     expect(changedRecords.map((record) => record.path)).toEqual(["news/6/index.html"]);
   });

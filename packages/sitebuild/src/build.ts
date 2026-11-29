@@ -126,6 +126,8 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
         hashes.set(file.rel, sha256(outputBody));
       }
     }
+    const generatedKeys: string[] = [];
+    const held = new Set(plugins?.collectionPages() ?? []);
     if (plugins) {
       const generated = withPlugins(() =>
         plugins.finish({
@@ -146,6 +148,7 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
         const outputBody = Buffer.from(file.body);
         writeOutput(temp, file.path, outputBody, made);
         hashes.set(file.path, sha256(outputBody));
+        if (!held.has(file.path)) generatedKeys.push(file.path);
       }
     }
     const manifest = manifestFrom(hashes);
@@ -154,8 +157,13 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
       includes,
       nested: nestedIncludes(source),
       ...(wantsListings ? { articles } : {}),
-      listings: listingKeys.sort(),
-      ...(plugins ? { content: plugins.records(), collectionPages: plugins.collectionPages() } : {})
+      listings: [...new Set([...listingKeys, ...generatedKeys])].sort(),
+      ...(plugins
+        ? {
+            plugins: { fingerprint: plugins.fingerprint, pages: plugins.indexed() },
+            collectionPages: plugins.collectionPages()
+          }
+        : {})
     };
     const diff: BuildDiff = options.previous
       ? diffManifests(options.previous, manifest)
@@ -199,6 +207,15 @@ function nestedIncludes(source: string): Record<string, string[]> {
   return nested;
 }
 
+/** The plugin run for a site's config, or null when no enabled plugin has a build hook. */
+export function pluginBuildFor(
+  configText: string | null,
+  site: { siteId?: string; appOrigin?: string } | undefined,
+  readFile: (rel: string) => string | null
+): PluginBuild | null {
+  return withPlugins(() => PluginBuild.create({ configText, site, readFile }));
+}
+
 function pluginsFor(source: string, site: { siteId?: string; appOrigin?: string } | undefined) {
   const file = join(source, ".flagstage", "plugins.json");
   let configText: string | null = null;
@@ -223,7 +240,7 @@ function pluginsFor(source: string, site: { siteId?: string; appOrigin?: string 
   );
 }
 
-function withPlugins<T>(run: () => T): T {
+export function withPlugins<T>(run: () => T): T {
   try {
     return run();
   } catch (error) {

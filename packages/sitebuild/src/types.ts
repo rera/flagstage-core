@@ -14,15 +14,14 @@ export interface BuildIndex {
   nested: Record<string, string[]>;
   /** Listing facts for each dated HTML page. Absent when the site has no listings config. */
   articles?: Record<string, ListingArticle>;
-  /** Public keys the listings wrote, and that replaced a page of the same name. */
+  /** Public keys the build generated, such as listings, which may replace a page of the same name. */
   listings: string[];
   /**
-   * The content index: one record per public page. Present when the site has
-   * `.flagstage/collections.json` or a plugin with a build hook is on. The next
-   * build starts from it and replaces only the records of pages that changed.
+   * What the plugins indexed. Absent when no plugin has a build hook. Facts
+   * must be JSON, since this is stored between builds.
    */
-  content?: PageFacts[];
-  /** Source paths of the pages that have collection blocks. */
+  plugins?: { fingerprint: string; pages: PageFacts[] };
+  /** Source paths of the pages that have collection blocks. Absent when no plugin run took part. */
   collectionPages?: string[];
 }
 

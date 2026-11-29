@@ -219,40 +219,32 @@ describe("PluginBuild with the content index", () => {
     expect(files).toHaveLength(1);
     expect(files[0]).toMatchObject({ path: "index.html", replaces: true });
     expect(files[0]?.body).toContain("<body>A</body>");
-    expect(build?.records().map((record) => record.path)).toEqual(["a.html", "index.html"]);
+    expect(build?.indexed().map((record) => record.path)).toEqual(["a.html", "index.html"]);
   });
 
-  it("starts from the previous records, and a changed page replaces only its own", () => {
+  it("starts from seeded records, and a page fed again replaces only its own", () => {
     const files = { [COLLECTIONS_PATH]: config({}) };
     const first = PluginBuild.create({ configText: null, readFile: read(files) });
     for (const [path, html] of Object.entries(SITE)) first?.page(path, html);
     first?.finish();
-    const before = first?.records() ?? [];
+    const before = first?.indexed() ?? [];
 
-    const next = PluginBuild.create({
-      configText: null,
-      readFile: read(files),
-      previous: before
-    });
-    next?.page("news/a.html", SITE["news/a.html"] ?? "");
-    expect([...(next?.changedRecords() ?? [])]).toEqual([]);
+    const next = PluginBuild.create({ configText: null, readFile: read(files) });
+    expect(next?.fingerprint).toBe(first?.fingerprint);
+    next?.seed(before);
+    expect(next?.indexed()).toEqual(before);
 
     next?.page(
       "news/b.html",
       story("Bravo, retitled", "2026-02-01", "", { articleSection: "News" })
     );
-    expect([...(next?.changedRecords() ?? [])]).toEqual(["news/b.html"]);
-    const after = next?.records() ?? [];
+    const after = next?.indexed() ?? [];
     expect(after).toHaveLength(before.length);
     for (const record of after) {
       const old = before.find((candidate) => candidate.path === record.path);
       if (record.path === "news/b.html") expect(record.title).toBe("Bravo, retitled");
       else expect(record).toBe(old);
     }
-
-    next?.remove("about.html");
-    expect([...(next?.changedRecords() ?? [])].sort()).toEqual(["about.html", "news/b.html"]);
-    expect(next?.records().some((record) => record.path === "about.html")).toBe(false);
   });
 
   it("gives a plugin's collection source to blocks, with a slot per item", () => {

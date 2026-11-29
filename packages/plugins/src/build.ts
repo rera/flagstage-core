@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import {
   COLLECTIONS_PATH,
   CollectionsError,
@@ -48,12 +50,6 @@ export type PluginBuildOptions = {
   site?: SiteInfo;
   /** Read one source file as text. */
   readFile(path: string): string | null;
-  /**
-   * The content index of an earlier build. A build that feeds only the pages
-   * that changed starts from it, and {@link PluginBuild.remove}s the ones
-   * that are gone.
-   */
-  previous?: readonly PageFacts[];
 };
 
 export type FinishOptions = {
@@ -68,8 +64,12 @@ export type FinishOptions = {
  * and transformed as it passes, so memory does not grow with the site.
  */
 export class PluginBuild {
+  /**
+   * Names the config and the plugins this build ran. Pages indexed and
+   * transformed under one fingerprint are still right under the same one.
+   */
+  readonly fingerprint: string;
   private readonly facts = new Map<string, PageFacts>();
-  private readonly touched = new Set<string>();
   /** Pages with collection blocks, held until the index is whole. */
   private readonly deferred = new Map<string, string>();
   private readonly collections: CollectionsFile | null;
@@ -91,10 +91,18 @@ export class PluginBuild {
         files.push(built.file);
       }
     }
+    this.fingerprint = createHash("sha256")
+      .update(
+        JSON.stringify([
+          options.configText,
+          site,
+          active.map((item) => [item.plugin.id, item.plugin.version, item.plugin.priority])
+        ])
+      )
+      .digest("hex");
     this.clientEntries = entries;
     this.clientFiles = files;
     this.consent = this.consentDefaults();
-    for (const page of options.previous ?? []) this.facts.set(page.path, page);
     this.collections = parseCollections(options.readFile);
   }
 
@@ -114,25 +122,23 @@ export class PluginBuild {
     return new PluginBuild(active, options, options.site ?? {});
   }
 
-  /** The content index as it stands: one record per page fed so far, sorted by path. */
-  records(): PageFacts[] {
+  /** The index records of every page so far, in path order. */
+  indexed(): PageFacts[] {
     return [...this.facts.values()].sort(byPath);
   }
 
-  /** Paths whose record is new, different, or gone since `previous`. */
-  changedRecords(): ReadonlySet<string> {
-    return this.touched;
+  /**
+   * Add pages indexed by an earlier build under the same fingerprint, without
+   * reading them again. A page fed later with {@link PluginBuild.page} takes
+   * the place of its record.
+   */
+  seed(pages: readonly PageFacts[]): void {
+    for (const page of pages) this.facts.set(page.path, page);
   }
 
   /** Source paths of the pages that carry collection blocks. */
   collectionPages(): string[] {
     return [...this.deferred.keys()].sort();
-  }
-
-  /** Drop the record of a page that is gone. */
-  remove(path: string): void {
-    if (this.facts.delete(path)) this.touched.add(path);
-    this.deferred.delete(path);
   }
 
   /** Index one public page and return its HTML as the output should have it. */
@@ -145,11 +151,7 @@ export class PluginBuild {
       const added = this.guard(item, () => hook({ path, html, facts }, this.context(item)));
       if (added) facts.fields[item.plugin.id] = added;
     }
-    const before = this.facts.get(path);
-    if (!before || JSON.stringify(before) !== JSON.stringify(facts)) {
-      this.touched.add(path);
-      this.facts.set(path, facts);
-    }
+    this.facts.set(path, facts);
     const out = this.transform(path, html);
     if (hasCollections(out)) this.deferred.set(path, out);
     else this.deferred.delete(path);
@@ -174,7 +176,7 @@ export class PluginBuild {
    * whole index was known.
    */
   finish(finish: FinishOptions = {}): GeneratedFile[] {
-    const pages = this.records();
+    const pages = this.indexed();
     const index: SiteIndex = { pages };
     this.sources = this.collectionSources();
     this.index = index;
