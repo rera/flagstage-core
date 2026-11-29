@@ -189,7 +189,8 @@ export async function runImport(input: {
       store: input.store,
       siteId: input.siteId,
       importRunId: input.importRunId,
-      result
+      result,
+      appOrigin: input.appOrigin
     });
     await deleteCapture(input.store, result.capturePrefix);
     await notify(input.db, input.siteId);

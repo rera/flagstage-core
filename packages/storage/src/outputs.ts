@@ -1,0 +1,90 @@
+import { contentTypeForKey } from "./content-type";
+import { blobKey, manifestKey, outputPrefix } from "./paths";
+import { resolveRequestPath } from "./resolve";
+import type { BlobStore, StoredObject } from "./types";
+
+/**
+ * The public files of one snapshot: output key to sha256 of the built bytes.
+ * `blobs` names the pool the bytes are stored in. A manifest without it is
+ * from before outputs were shared: its bytes are a per-snapshot `out/` tree.
+ */
+export type OutputManifest = {
+  files: Record<string, string>;
+  blobs?: string;
+};
+
+const decoder = new TextDecoder();
+
+export async function readOutputManifest(
+  store: BlobStore,
+  storagePrefix: string
+): Promise<OutputManifest | null> {
+  const object = await store.get(manifestKey(storagePrefix));
+  if (!object) return null;
+  return parseOutputManifest(object.body);
+}
+
+export function parseOutputManifest(body: Uint8Array): OutputManifest | null {
+  let parsed: { files?: unknown; blobs?: unknown };
+  try {
+    parsed = JSON.parse(decoder.decode(body)) as { files?: unknown; blobs?: unknown };
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed.files !== "object" || parsed.files === null) return null;
+  if (Array.isArray(parsed.files)) return null;
+  const files: Record<string, string> = {};
+  for (const [key, value] of Object.entries(parsed.files)) {
+    if (typeof value !== "string") return null;
+    files[key] = value;
+  }
+  if (parsed.blobs === undefined) return { files };
+  if (typeof parsed.blobs !== "string" || !parsed.blobs.endsWith("/")) return null;
+  return { files, blobs: parsed.blobs };
+}
+
+/** Where the built bytes of `key` are stored. */
+export function outputObjectKey(
+  storagePrefix: string,
+  manifest: OutputManifest,
+  key: string
+): string {
+  const hash = manifest.files[key];
+  if (manifest.blobs && hash) return blobKey(manifest.blobs, hash);
+  return `${outputPrefix(storagePrefix)}${key}`;
+}
+
+export async function readOutputFile(
+  store: BlobStore,
+  storagePrefix: string,
+  manifest: OutputManifest,
+  key: string
+): Promise<StoredObject | null> {
+  if (!Object.hasOwn(manifest.files, key)) return null;
+  const object = await store.get(outputObjectKey(storagePrefix, manifest, key));
+  if (!object) return null;
+  return { body: object.body, contentType: contentTypeForKey(key) };
+}
+
+/**
+ * The file a visitor to this snapshot would get for `requestPath`, by the
+ * same path rules as the CloudFront viewer-request function.
+ * Pass the manifest when the caller already holds it. A snapshot with no
+ * manifest, from before builds, is served from its root.
+ */
+export async function readPublicFile(
+  store: BlobStore,
+  storagePrefix: string,
+  requestPath: string,
+  known?: OutputManifest | null
+): Promise<StoredObject | null> {
+  const manifest = known === undefined ? await readOutputManifest(store, storagePrefix) : known;
+  if (!manifest) {
+    const root = storagePrefix.endsWith("/") ? storagePrefix : `${storagePrefix}/`;
+    const resolved = resolveRequestPath(root, requestPath);
+    return resolved.ok ? store.get(resolved.key) : null;
+  }
+  const resolved = resolveRequestPath("p/", requestPath);
+  if (!resolved.ok) return null;
+  return readOutputFile(store, storagePrefix, manifest, resolved.key.slice("p/".length));
+}

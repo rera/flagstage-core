@@ -19,6 +19,7 @@ Flagstage Core is the self-hosted edition. An organization runs accounts. An acc
 | [Importing](importing.md)                        | How a crawl becomes a snapshot              |
 | [Write your own importer](importers.md)          | Register a source and its detector          |
 | [Contentful importer](contentful-importer.md)    | Import a Contentful space                   |
+| [Consume Core as packages](packages.md)          | Published packages, site-private plugins    |
 | [Upgrading](upgrading.md)                        | Versions and breaking changes               |
 | [Backup and restore](backup-restore.md)          | Database and files                          |
 | [Troubleshooting](troubleshooting.md)            | Common failures                             |

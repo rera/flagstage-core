@@ -30,6 +30,16 @@ export interface Baseline {
 
 export const BASELINE_PATH = ".flagstage/baseline.json";
 
+/**
+ * The paths from the baseline's `covered` list, on their own. The baseline
+ * holds the text of every crawled page, so a publish reads this instead.
+ */
+export const COVERED_PATH = ".flagstage/covered.json";
+
+export function serializeCovered(baseline: Baseline): string {
+  return `${JSON.stringify({ paths: baseline.covered.map((item) => item.path) })}\n`;
+}
+
 const STATE_CLASS = new Set(["active", "current", "selected", "is-active", "is-current", "open"]);
 const RAW = new Set(["script", "style", "textarea", "noscript"]);
 const BLOCK = new Set([

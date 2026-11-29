@@ -1,11 +1,10 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { siteSnapshots, type SnapshotSource } from "./source";
+
 const corpus = `http://127.0.0.1:${process.env.E2E_CORPUS_PORT ?? "4000"}/`;
-const storage = process.env.FS_STORAGE_DIR ?? "/tmp/flagstage-e2e-storage";
 
 function fetchLive(host: string, path: string): Promise<{ status: number; body: string }> {
   const port = Number(process.env.DEV_SITES_PORT ?? 8088);
@@ -25,13 +24,10 @@ function fetchLive(host: string, path: string): Promise<{ status: number; body: 
   });
 }
 
-function sourceDir(siteId: string): string {
-  const root = join(storage, "snapshots", siteId);
-  const found = readdirSync(root).find((id) =>
-    existsSync(join(root, id, "src", "_inc", "header.html"))
-  );
+function sourceOf(siteId: string): SnapshotSource {
+  const found = siteSnapshots(siteId).find((source) => source.has("_inc/header.html"));
   if (!found) throw new Error(`No extracted source for ${siteId}`);
-  return join(root, found, "src");
+  return found;
 }
 
 test("import extracts a shared header and preview and live highlight the current page", async ({
@@ -66,25 +62,25 @@ test("import extracts a shared header and preview and live highlight the current
 
   const siteId = page.url().match(/\/sites\/([^/]+)\/edit/)?.[1];
   expect(siteId).toBeTruthy();
-  const src = sourceDir(siteId ?? "");
-  const include = readFileSync(join(src, "_inc", "header.html"), "utf8");
+  const src = sourceOf(siteId ?? "");
+  const include = src.read("_inc/header.html");
   expect(include).toContain("Grove header");
   expect(include).toContain('<a href="/visit">');
   expect(include).not.toContain("aria-current");
-  const homeSource = readFileSync(join(src, "index.html"), "utf8");
+  const homeSource = src.read("index.html");
   expect(homeSource).toContain('<!--#include virtual="/_inc/header.html" active="/" -->');
   expect(homeSource).not.toContain("Grove header");
-  const storySource = readFileSync(join(src, "stories", "01", "index.html"), "utf8");
+  const storySource = src.read("stories/01/index.html");
   expect(storySource).toContain('<!--#include virtual="/_inc/header.html" active="/news" -->');
-  expect(existsSync(join(src, "_templates", "article.html"))).toBe(true);
-  expect(existsSync(join(src, "_templates", "listing.html"))).toBe(true);
-  expect(existsSync(join(src, "_templates", "page.html"))).toBe(true);
-  const skill = readFileSync(join(src, ".flagstage", "skills", "site", "SKILL.md"), "utf8");
+  expect(src.has("_templates/article.html")).toBe(true);
+  expect(src.has("_templates/listing.html")).toBe(true);
+  expect(src.has("_templates/page.html")).toBe(true);
+  const skill = src.read(".flagstage/skills/site/SKILL.md");
   expect(skill).toContain("Grove header");
   expect(skill).toContain("Prefer an include when the same block is on many pages.");
   expect(skill).toContain("find_pages");
-  expect(existsSync(join(src, ".flagstage", "drift.json"))).toBe(true);
-  expect(existsSync(join(src, ".flagstage", "listings.json"))).toBe(true);
+  expect(src.has(".flagstage/drift.json")).toBe(true);
+  expect(src.has(".flagstage/listings.json")).toBe(true);
 
   const home = await page.request.get(`/sites/${siteId}/live`);
   expect(home.ok()).toBe(true);

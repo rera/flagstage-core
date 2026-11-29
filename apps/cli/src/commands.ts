@@ -8,7 +8,12 @@ import { setUserPassword } from "@flagstage/auth";
 import type { Database } from "@flagstage/db";
 import { account, authAccount, importRun, membership, site, snapshot, user } from "@flagstage/db";
 import { runImport } from "@flagstage/importer";
-import { publicPrefixFor, type BlobStore } from "@flagstage/storage";
+import {
+  publicPrefixFor,
+  readOutputFile,
+  readOutputManifest,
+  type BlobStore
+} from "@flagstage/storage";
 
 import { packTarGz } from "./archive";
 
@@ -349,17 +354,26 @@ export async function exportSiteArchive(input: {
     .limit(1);
   const current = snaps[0];
   if (!current) throw new Error("The published snapshot is missing.");
-  const prefix = await publicPrefixFor(input.store, current.storagePrefix);
-  const listed = await input.store.list(prefix);
   const files: Array<{ name: string; body: Uint8Array }> = [];
   const paths: string[] = [];
-  for (const item of listed) {
-    const relative = item.key.slice(prefix.length).replace(/^\/+/, "");
-    if (!relative || relative.endsWith("/")) continue;
-    const object = await input.store.get(item.key);
-    if (!object) continue;
-    paths.push(relative);
-    files.push({ name: `files/${relative}`, body: object.body });
+  const manifest = await readOutputManifest(input.store, current.storagePrefix);
+  if (manifest) {
+    for (const key of Object.keys(manifest.files).sort()) {
+      const object = await readOutputFile(input.store, current.storagePrefix, manifest, key);
+      if (!object) continue;
+      paths.push(key);
+      files.push({ name: `files/${key}`, body: object.body });
+    }
+  } else {
+    const prefix = await publicPrefixFor(input.store, current.storagePrefix);
+    for (const item of await input.store.list(prefix)) {
+      const relative = item.key.slice(prefix.length).replace(/^\/+/, "");
+      if (!relative || relative.endsWith("/")) continue;
+      const object = await input.store.get(item.key);
+      if (!object) continue;
+      paths.push(relative);
+      files.push({ name: `files/${relative}`, body: object.body });
+    }
   }
   const content = {
     site: {

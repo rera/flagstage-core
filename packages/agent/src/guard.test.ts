@@ -18,12 +18,7 @@ import {
   type Database
 } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
-import {
-  snapshotPrefix,
-  sourcePrefix,
-  type BlobStore,
-  type StoredObject
-} from "@flagstage/storage";
+import { openSource, snapshotPrefix, type BlobStore, type StoredObject } from "@flagstage/storage";
 
 import { postMessage } from "./turn";
 import { HAND_EDIT_GUIDANCE } from "./site-tools/guard";
@@ -170,9 +165,9 @@ const TOOL_NAMES = [
   "hand_edit_guard"
 ];
 
-function textOf(store: ReturnType<typeof memoryStore>, key: string): string {
-  const body = store.files.get(key)?.body;
-  return body ? new TextDecoder().decode(body) : "";
+async function sourceText(store: BlobStore, storagePrefix: string, path: string): Promise<string> {
+  const object = await (await openSource(store, storagePrefix)).get(path);
+  return object ? new TextDecoder().decode(object.body) : "";
 }
 
 describe("hand-edit guard", () => {
@@ -237,9 +232,9 @@ describe("hand-edit guard", () => {
       expect(log[0]?.files).toHaveLength(9);
       const draft = await draftId(db);
       expect(draft).toBeTruthy();
-      const prefix = sourcePrefix(snapshotPrefix("site-1", draft ?? ""));
-      expect(textOf(store, `${prefix}p/0.html`)).not.toContain("<!-- edited -->");
-      expect(textOf(store, `${prefix}_inc/0.html`)).toBe("<p>shared</p>");
+      const prefix = snapshotPrefix("site-1", draft ?? "");
+      expect(await sourceText(store, prefix, "p/0.html")).not.toContain("<!-- edited -->");
+      expect(await sourceText(store, prefix, "_inc/0.html")).toBe("<p>shared</p>");
     } finally {
       await client.close();
     }

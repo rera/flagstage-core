@@ -1,0 +1,29 @@
+{
+  "name": "flagstage-site-consumer-example",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A site repository that depends on Flagstage Core as packages and registers a site-private importer.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "@flagstage/auth": "^0.1.0",
+    "@flagstage/config": "^0.1.0",
+    "@flagstage/core": "^0.1.0",
+    "@flagstage/db": "^0.1.0",
+    "@flagstage/domains": "^0.1.0",
+    "@flagstage/importer": "^0.1.0",
+    "@flagstage/publish": "^0.1.0",
+    "@flagstage/sitebuild": "^0.1.0",
+    "@flagstage/storage": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "typescript": "^5.9.3"
+  }
+}

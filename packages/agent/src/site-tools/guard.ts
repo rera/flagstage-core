@@ -59,22 +59,34 @@ function sameBytes(left: Uint8Array | undefined, right: Uint8Array | undefined):
 /**
  * Page files whose bytes differ and that no applied tool call listed.
  * Includes, templates, and tool-written pages are not hand-edits.
+ *
+ * `partial` says `after` holds only the files that differ from the snapshot,
+ * and which of those were deleted. A page missing from `after` was not touched.
  */
 export function handEditedPages(
   before: Map<string, Uint8Array>,
   after: Map<string, Uint8Array>,
-  toolLog: readonly { mode: string; files: readonly string[] }[]
+  toolLog: readonly { mode: string; files: readonly string[] }[],
+  partial?: { removed: readonly string[] }
 ): string[] {
   const touched = new Set<string>();
   for (const call of toolLog) {
     if (call.mode !== "apply") continue;
     for (const file of call.files) touched.add(file.replaceAll("\\", "/").replace(/^\.\//, ""));
   }
-  const paths = new Set<string>([...before.keys(), ...after.keys()]);
+  const removed = new Set(
+    (partial?.removed ?? []).map((path) => path.replaceAll("\\", "/").replace(/^\.\//, ""))
+  );
+  const paths = new Set<string>([...before.keys(), ...after.keys(), ...removed]);
   const hand: string[] = [];
   for (const path of paths) {
     const normal = path.replaceAll("\\", "/").replace(/^\.\//, "");
     if (!isPageFile(normal) || touched.has(normal)) continue;
+    if (partial) {
+      if (removed.has(normal)) hand.push(normal);
+      else if (after.has(path) && !sameBytes(before.get(path), after.get(path))) hand.push(normal);
+      continue;
+    }
     if (!sameBytes(before.get(path) ?? before.get(normal), after.get(path) ?? after.get(normal))) {
       hand.push(normal);
     }

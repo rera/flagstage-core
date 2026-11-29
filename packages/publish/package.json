@@ -1,15 +1,44 @@
 {
   "name": "@flagstage/publish",
   "version": "0.1.0",
-  "private": true,
+  "description": "Flagstage Core publish, rollback, schedules, and redirects.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rera/flagstage-core.git",
+    "directory": "packages/publish"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
     "./when": "./src/when.ts"
   },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "./when": {
+        "types": "./dist/when.d.ts",
+        "default": "./dist/when.js"
+      }
+    }
+  },
   "scripts": {
-    "build": "tsc --noEmit",
-    "typecheck": "tsc --noEmit"
+    "build": "tsup --config ../../tsup.config.ts",
+    "typecheck": "tsc --noEmit",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.940.0",

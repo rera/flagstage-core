@@ -1,10 +1,8 @@
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { expect, test, type Page } from "@playwright/test";
 
+import { siteSnapshots } from "./source";
+
 const fixture = `http://127.0.0.1:${process.env.E2E_FIXTURE_PORT ?? "3999"}/`;
-const storage = process.env.FS_STORAGE_DIR ?? "/tmp/flagstage-e2e-storage";
 
 test("a clean import goes live", async ({ page }) => {
   const stamp = Date.now().toString(36);
@@ -22,13 +20,10 @@ test("the first publish is blocked when a paragraph was removed from the import"
   await importSite(page, `Loss ${stamp}`);
   const siteId = page.url().match(/\/sites\/([^/]+)\/edit/)?.[1];
   expect(siteId).toBeTruthy();
-  const snaps = readdirSync(join(storage, "snapshots", siteId ?? ""));
   let edited = false;
-  for (const snap of snaps) {
-    const file = join(storage, "snapshots", siteId ?? "", snap, "src", "index.html");
-    const html = readFileSync(file, "utf8");
-    if (!html.includes("Welcome to the parks.")) continue;
-    writeFileSync(file, html.replace("<p>Welcome to the parks.</p>", ""));
+  for (const source of siteSnapshots(siteId ?? "")) {
+    if (!source.read("index.html").includes("Welcome to the parks.")) continue;
+    source.rewrite("index.html", (html) => html.replace("<p>Welcome to the parks.</p>", ""));
     edited = true;
   }
   expect(edited).toBe(true);

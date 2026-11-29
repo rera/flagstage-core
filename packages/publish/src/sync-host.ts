@@ -4,9 +4,10 @@ import { loadConfig } from "@flagstage/config";
 import type { Database } from "@flagstage/db";
 import { site, siteSchedule, snapshot } from "@flagstage/db";
 import { cloudfrontKeyValueStore, writeHostPrefix } from "@flagstage/domains";
-import { createBlobStore, publicPrefixFor } from "@flagstage/storage";
+import { createBlobStore } from "@flagstage/storage";
 
-import { invalidatePublishedKeys } from "./invalidate";
+import { invalidateLive } from "./invalidate";
+import { syncSiteLive } from "./live";
 import { writeHostMap } from "./publish";
 import { publishRedirects, redirectEdge } from "./redirects";
 
@@ -26,7 +27,10 @@ export async function syncScheduleHost(db: Database, scheduleId: string) {
   if (!storagePrefix) return;
   const config = loadConfig();
   const store = createBlobStore(config);
-  const prefix = await publicPrefixFor(store, storagePrefix);
+  const live = await syncSiteLive(db, store, current.id, (sync) =>
+    invalidateLive({ distributionId: config.CLOUDFRONT_DISTRIBUTION_ID, sync })
+  );
+  const prefix = live.publicPrefix;
   const host =
     config.NODE_ENV === "production" && config.product?.domain
       ? `${current.slug}.${config.product.domain}`
@@ -37,15 +41,4 @@ export async function syncScheduleHost(db: Database, scheduleId: string) {
     await writeHostPrefix(cloudfrontKeyValueStore(config.CLOUDFRONT_KVS_ARN), host, prefix);
     await publishRedirects({ db, siteId: current.id, host, store: edge.store });
   }
-  const fromId = row.status === "reverted" ? row.snapshotId : row.revertToSnapshotId;
-  const fromRows =
-    fromId && fromId !== current.currentSnapshotId
-      ? await db.select().from(snapshot).where(eq(snapshot.id, fromId)).limit(1)
-      : [];
-  await invalidatePublishedKeys({
-    store,
-    distributionId: config.CLOUDFRONT_DISTRIBUTION_ID,
-    fromPrefix: fromRows[0]?.storagePrefix,
-    toPrefix: storagePrefix
-  });
 }

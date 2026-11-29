@@ -1,15 +1,40 @@
 {
   "name": "@flagstage/config",
   "version": "0.1.0",
-  "private": true,
+  "description": "Flagstage Core configuration schema, loader, and logger.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rera/flagstage-core.git",
+    "directory": "packages/config"
+  },
   "type": "module",
   "exports": {
     ".": "./src/index.ts"
   },
+  "files": [
+    "dist",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      }
+    }
+  },
   "scripts": {
-    "build": "tsc --noEmit",
+    "build": "tsup --config ../../tsup.config.ts",
     "typecheck": "tsc --noEmit",
-    "docs": "tsx scripts/generate-docs.ts"
+    "docs": "tsx scripts/generate-docs.ts",
+    "prepack": "pnpm run build"
   },
   "dependencies": {
     "pino": "^9.14.0",

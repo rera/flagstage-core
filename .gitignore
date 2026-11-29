@@ -20,3 +20,6 @@ infra/opentofu/**/.terraform.lock.hcl
 playwright-report/
 test-results/
 apps/web/AGENTS.md
+packages/*/NOTICE
+.packs/
+.consumer/

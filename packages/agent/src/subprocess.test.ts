@@ -4,10 +4,13 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
+import { hashBytes } from "@flagstage/storage";
+
 import { buildPrompt, formatAccountSkills } from "./prompt";
 import { buildAgentEnv } from "./runner";
 import { HAND_EDIT_GUIDANCE } from "./site-tools/guard";
 import { assistantReply, runSubprocessEdit, skillsDirectory } from "./subprocess";
+import type { WorkspaceSource } from "./workspace";
 
 describe("subprocess editor", () => {
   it("keeps a hand-edit retry outside the untrusted request", () => {
@@ -175,5 +178,104 @@ describe("subprocess editor", () => {
       "replace_text:apply"
     ]);
     expect(result.toolLog[1]?.files).toEqual(["index.html"]);
+  });
+
+  describe("with part of the site", () => {
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const site: Record<string, string> = {
+      "index.html": "<html>home</html>",
+      "old.html": "<html>old</html>",
+      "news/2/index.html": "<html>two</html>",
+      "news/3/index.html": "<html>three</html>",
+      "news/4/index.html": "<html>four</html>",
+      "_inc/header.html": "<header></header>"
+    };
+
+    function sourceOf(reads: string[]): WorkspaceSource {
+      return {
+        entries: new Map(
+          Object.entries(site).map(([path, text]) => [
+            path,
+            { hash: hashBytes(encode(text)), size: text.length }
+          ])
+        ),
+        async read(path) {
+          reads.push(path);
+          const text = site[path];
+          return text === undefined ? null : encode(text);
+        }
+      };
+    }
+
+    const staged = () =>
+      new Map(
+        ["index.html", "old.html", "_inc/header.html"].map((path) => [
+          path,
+          encode(site[path] ?? "")
+        ])
+      );
+
+    const script = [
+      "const fs=require('fs');",
+      "const cfg=JSON.parse(fs.readFileSync('.flagstage/tool-server.json','utf8'));",
+      "const call=(tool,input)=>fetch('http://127.0.0.1:'+cfg.port+'/tool',{method:'POST',headers:{authorization:'Bearer '+cfg.token,'content-type':'application/json'},body:JSON.stringify({tool,input})}).then((r)=>r.json());",
+      "(async()=>{",
+      "if(!fs.readFileSync('.flagstage/files.txt','utf8').includes('news/4/index.html')) process.exit(3);",
+      "if(fs.existsSync('news/2/index.html')) process.exit(4);",
+      "const page=await call('read_page',{path:'news/2/index.html'});",
+      "if(!page.text||!fs.existsSync('news/2/index.html')) process.exit(5);",
+      "fs.appendFileSync('news/2/index.html','<!-- edited -->');",
+      "fs.appendFileSync('index.html','<!-- home -->');",
+      "fs.rmSync('old.html');",
+      "await call('find_pages',{glob:'news/3/*'});",
+      "if(!fs.existsSync('news/3/index.html')) process.exit(6);",
+      "if(fs.existsSync('news/4/index.html')) process.exit(7);",
+      "})();"
+    ].join("");
+
+    it("brings a page in when a tool asks for it, and returns only what differs", async () => {
+      const reads: string[] = [];
+      const result = await runSubprocessEdit({
+        bin: process.execPath,
+        args: ["-e", script],
+        files: staged(),
+        source: sourceOf(reads),
+        request: "Edit news 2",
+        env: buildAgentEnv({ PATH: process.env.PATH }),
+        timeoutMs: 20_000
+      });
+      expect(result.partial).toBe(true);
+      expect(result.changed).toBe(true);
+      expect([...result.files.keys()].sort()).toEqual(["index.html", "news/2/index.html"]);
+      expect(new TextDecoder().decode(result.files.get("news/2/index.html"))).toBe(
+        "<html>two</html><!-- edited -->"
+      );
+      expect(result.removed).toEqual(["old.html"]);
+      expect(reads.sort()).toEqual(["news/2/index.html", "news/3/index.html"]);
+      expect(result.toolLog.map((entry) => entry.tool)).toEqual(["read_page", "find_pages"]);
+    });
+
+    it("reports no change when nothing differs from the snapshot", async () => {
+      const result = await runSubprocessEdit({
+        bin: process.execPath,
+        args: ["-e", "0"],
+        files: staged(),
+        source: sourceOf([]),
+        request: "Nothing",
+        env: buildAgentEnv({ PATH: process.env.PATH }),
+        timeoutMs: 20_000
+      });
+      expect(result.changed).toBe(false);
+      expect(result.files.size).toBe(0);
+      expect(result.removed).toEqual([]);
+    });
+
+    it("tells the editor the directory holds part of the site, and only then", () => {
+      const partial = buildPrompt("Change it", undefined, undefined, undefined, true);
+      const whole = buildPrompt("Change it");
+      expect(partial).toContain("holds part of the site");
+      expect(partial).toContain(".flagstage/files.txt");
+      expect(whole).not.toContain("part of the site");
+    });
   });
 });

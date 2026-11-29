@@ -11,6 +11,7 @@ import {
   normalizeNav,
   parseBaseline,
   subtract,
+  COVERED_PATH,
   type Baseline,
   type PageInventory
 } from "./content";
@@ -39,6 +40,11 @@ export interface PublishChecks {
   /** First import publish with lost content. Later publishes stay false. */
   blocked: boolean;
   drift: DriftFinding[];
+  /**
+   * Set when drift was checked on these pages only. Drift on any other page is
+   * as the previous publish reported it.
+   */
+  driftScope?: string[];
   missing: MissingFinding[];
   /** Wall time for the drift and loss checks together. */
   ms: number;
@@ -53,6 +59,11 @@ export interface ReviewOptions {
   diff?: BuildDiff;
   /** `import` compares against the stored baseline and can block. `later` warns. */
   mode: "import" | "later";
+  /**
+   * Check drift on these pages only. Use it when the rest of the source was
+   * not read: a page that did not change keeps the drift it had.
+   */
+  driftPages?: ReadonlySet<string>;
 }
 
 /** A later edit warns once this much visible text is gone. A short rewrite stays quiet. */
@@ -68,7 +79,7 @@ const MARK = "<!--#include";
  */
 export function reviewPublish(options: ReviewOptions): PublishChecks {
   const started = performance.now();
-  const drift = capDrift(checkDrift(options.sourceDir));
+  const drift = capDrift(checkDrift(options.sourceDir, options.driftPages));
   const missing =
     options.mode === "import"
       ? capMissing(checkEquivalence(options.sourceDir, options.outputDir))
@@ -84,12 +95,13 @@ export function reviewPublish(options: ReviewOptions): PublishChecks {
   return {
     blocked: options.mode === "import" && missing.length > 0,
     drift,
+    ...(options.driftPages ? { driftScope: [...options.driftPages].sort() } : {}),
     missing,
     ms: performance.now() - started
   };
 }
 
-export function checkDrift(sourceDir: string): DriftFinding[] {
+export function checkDrift(sourceDir: string, pages?: ReadonlySet<string>): DriftFinding[] {
   const manifest = readDrift(sourceDir);
   if (!manifest) return [];
   const expected = new Map<string, Array<{ virtual: string; block: string; count: number }>>();
@@ -110,6 +122,7 @@ export function checkDrift(sourceDir: string): DriftFinding[] {
   const findings: DriftFinding[] = [];
   const bodies = new Map<string, string | null>();
   for (const page of [...expected.keys()].sort()) {
+    if (pages && !pages.has(page)) continue;
     const html = readText(join(sourceDir, page));
     const want = expected.get(page) ?? [];
     if (html === null) {
@@ -201,7 +214,19 @@ function missingContent(
   return findings;
 }
 
+/** Pages the import replaced on purpose. `covered.json` is the short copy of what `baseline.json` lists. */
 function coveredPaths(sourceDir: string): Set<string> {
+  const short = readText(join(sourceDir, COVERED_PATH));
+  if (short !== null) {
+    try {
+      const parsed = JSON.parse(short) as { paths?: unknown };
+      if (Array.isArray(parsed.paths) && parsed.paths.every((item) => typeof item === "string")) {
+        return new Set(parsed.paths as string[]);
+      }
+    } catch {
+      // Fall back to the full baseline.
+    }
+  }
   return new Set(readBaseline(sourceDir)?.covered.map((item) => item.path) ?? []);
 }
 
