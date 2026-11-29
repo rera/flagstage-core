@@ -22,10 +22,14 @@ import {
   type SettingField
 } from "@flagstage/plugins";
 import { ensurePlugins } from "@flagstage/publish";
-import { createBlobStore, sourcePrefix } from "@flagstage/storage";
+import { createBlobStore } from "@flagstage/storage";
 
 import { database } from "./guard";
-import { livePluginsCacheHit, type LivePluginsCacheEntry } from "./plugin-live-cache";
+import {
+  livePluginsCacheHit,
+  readSnapshotPluginsFile,
+  type LivePluginsCacheEntry
+} from "./plugin-live-cache";
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
@@ -194,8 +198,7 @@ export async function readLivePluginsFile(siteId: string): Promise<PluginsFile |
   const snaps = await db.select().from(snapshot).where(eq(snapshot.id, snapshotId)).limit(1);
   const prefix = snaps[0]?.storagePrefix;
   if (!prefix) return null;
-  const object = await createBlobStore(loadConfig()).get(`${sourcePrefix(prefix)}${PLUGINS_PATH}`);
-  const file = parsePluginsFile(object ? decoder.decode(object.body) : null);
+  const file = await readSnapshotPluginsFile(createBlobStore(loadConfig()), prefix);
   liveCache.set(siteId, { snapshotId, file });
   return file;
 }
