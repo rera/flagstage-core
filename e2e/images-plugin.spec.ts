@@ -119,6 +119,7 @@ test("a site names the hosts an import copies images from and sets up responsive
   await expect(page.getByRole("heading", { name: "Images", level: 2 })).toBeVisible();
   await expect(page.getByLabel("Sizes")).toHaveValue("(min-width: 960px) 960px, 100vw");
   await expect(page.getByLabel("Eager")).toHaveValue("1");
+  await page.waitForLoadState("networkidle");
 
   await page.getByLabel("Rehost hosts").fill("cdn.example.net\nimages.example.org");
   await page.getByLabel("Resizer").fill("https://img.example.com/{width}{src}");
@@ -127,6 +128,7 @@ test("a site names the hosts an import copies images from and sets up responsive
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
   await page.goto(`${base}/images`);
+  await page.waitForLoadState("networkidle");
   await expect(page.getByLabel("Rehost hosts")).toHaveValue("cdn.example.net\nimages.example.org");
   await expect(page.getByLabel("Resizer")).toHaveValue("https://img.example.com/{width}{src}");
   await expect(page.getByLabel("Providers")).toHaveValue(/photos\.example\.net/);
