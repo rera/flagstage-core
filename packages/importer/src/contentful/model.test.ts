@@ -63,7 +63,14 @@ describe("content model analysis", () => {
   });
 
   it("imports every page type when none is listed, and only listed types once any is", () => {
-    expect(model.included).toEqual(["customPage", "event", "page", "series", "storiesPage", "story"]);
+    expect(model.included).toEqual([
+      "customPage",
+      "event",
+      "page",
+      "series",
+      "storiesPage",
+      "story"
+    ]);
     const chosen = analyzeModel(
       CONTENT_TYPES,
       config({ story: {}, tag: { role: "data" }, page: { include: false }, nope: {} })

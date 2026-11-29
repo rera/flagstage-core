@@ -219,7 +219,7 @@ const IFRAME_HOSTS = [
 ];
 
 const TOPICAL =
-  /\b(form|contact|request|quote|book|booking|rsvp|apply|application|survey|order|inquiry|enquiry|newsletter|sign|signup|question|message|schedule|reserve|reservation|appointment|register|registration|subscribe|subscription|upload|feedback|support|help|visit|tee|event|guest|party|demo|consult|estimate|ticket|donation|volunteer|waitlist|callback|info|information|lesson|class|workshop|table|room|stay|tour)\b/i;
+  /\b(form|contact|request|quote|book|booking|rsvp|apply|application|survey|order|inquiry|enquiry|newsletter|sign|signup|question|message|schedule|reserve|reservation|appointment|register|registration|subscribe|subscription|upload|feedback|support|help|visit|event|guest|party|demo|consult|estimate|ticket|donation|volunteer|waitlist|callback|info|information|lesson|class|workshop|table|room|stay|tour)\b/i;
 
 type Field = { name: string; type: string };
 

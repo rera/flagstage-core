@@ -300,9 +300,9 @@ describe("templates from public pages", () => {
     const assets = result.assets.map((file) => file.path);
     expect(assets).toContain("_next/static/css/app.css");
     expect(assets).toContain("site.js");
-    expect(textOf(result, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html")).toContain(
-      '<link rel="stylesheet" href="/_next/static/css/app.css">'
-    );
+    expect(
+      textOf(result, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html")
+    ).toContain('<link rel="stylesheet" href="/_next/static/css/app.css">');
   });
 
   it("leaves out the client runtime of a Next.js page, which would redraw the wrong content", async () => {

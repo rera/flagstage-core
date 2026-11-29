@@ -272,7 +272,15 @@ const doc = (...content: RichTextNode[]): RichTextDocument => ({
 });
 
 /** Every embedded entry type a story body can carry in this fixture space. */
-const EMBED_IDS = ["quote1", "table1", "social1", "specialistPromo1", "cardA", "faq1", "promoStory"];
+const EMBED_IDS = [
+  "quote1",
+  "table1",
+  "social1",
+  "specialistPromo1",
+  "cardA",
+  "faq1",
+  "promoStory"
+];
 
 function articleBody(index: number, summary: string): RichTextDocument {
   const embeds = EMBED_IDS.filter((_, at) => index === 1 || (index + at) % 3 === 0).map((id) =>

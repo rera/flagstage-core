@@ -99,7 +99,11 @@ describe("flagstage commands", () => {
         "--config",
         "acme.json"
       ])
-    ).toEqual({ kind: "contentful-dry-run", url: "https://www.example.com", configFile: "acme.json" });
+    ).toEqual({
+      kind: "contentful-dry-run",
+      url: "https://www.example.com",
+      configFile: "acme.json"
+    });
     expect(() => parseCommand(["contentful", "dry-run", "--config", "acme.json"])).toThrow(
       /flagstage contentful dry-run/
     );

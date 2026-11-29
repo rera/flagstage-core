@@ -40,7 +40,7 @@ const rich = [
   "- Do not guess a start time.",
   "  - Do not guess a hole.",
   "    - Do not guess a yardage.",
-  "- Do not name a player unless the page is a player page.",
+  "- Do not name an entrant unless the page is an entrant page.",
   "",
   "* Star list",
   "  * Nested star",
@@ -80,7 +80,7 @@ describe("skill document round trip", () => {
       [0, "Do not guess a start time."],
       [1, "Do not guess a hole."],
       [2, "Do not guess a yardage."],
-      [0, "Do not name a player unless the page is a player page."]
+      [0, "Do not name an entrant unless the page is an entrant page."]
     ]);
     const stars = doc.blocks.find((item) => item.kind === "list" && item.items[0]?.marker === "*");
     expect(stars && stars.kind === "list" ? stars.items.map((item) => item.text) : []).toEqual([

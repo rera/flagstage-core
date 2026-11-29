@@ -1,10 +1,10 @@
 # Contentful importer
 
-The `contentful` importer reads a Contentful space through the Content Delivery API and writes pages, a template for each page type, and the files those pages use. It is generic. It reads the space's content model and does not name any customer's types. The first target is pga.com (space `56u5qdsjym8c`, environment `master`). See [the importer guide](importers.md) for the framework it plugs into.
+The `contentful` importer reads a Contentful space through the Content Delivery API and writes pages, a template for each page type, and the files those pages use. It is generic. It reads the space's content model and does not name any customer's types. The examples in this guide use a made-up space for a fictional organization, Acme. See [the importer guide](importers.md) for the framework it plugs into.
 
 Only the space you configure is read. Nothing is written to Contentful. The importer does not read anything behind a member login or any secured content. An embargoed asset is skipped, and a sampled page that shows a sign-in form is not used.
 
-Everything below about pga.com's model comes from an inventory of the site's GraphQL documents. It has not been checked against the space, because no token was available when this was built. The fixtures follow that inventory. See [What changes when the token arrives](#when-the-token-arrives).
+The fixtures describe a made-up space. They have not been checked against a real one. See [Before a first real import](#before-a-first-real-import).
 
 ## Design from the API backwards
 
@@ -19,7 +19,7 @@ Everything below about pga.com's model comes from an inventory of the site's Gra
 | GraphQL Content API                   | Not used. See below.                                                                                                                                                                                                                 |
 | `@contentful/rich-text-html-renderer` | Not imported. Its node-to-HTML mapping is reimplemented in `richtext.ts`, so links and embeds go through the page index and asset plan.                                                                                              |
 
-**Why REST and not GraphQL.** The GraphQL schema is generated per space, so a generic importer would have to introspect it and write queries for every type. It has a query complexity limit (about 11,000 entities per request, 100 per collection by default), an 8 KB request limit, and no sync or delta read. The REST API returns every field of every locale in one shape, resolves links with `include`, and has the Sync API. The pga.com site reads Contentful through GraphQL, so its field names come from that site's queries, but this importer does not need those queries.
+**Why REST and not GraphQL.** The GraphQL schema is generated per space, so a generic importer would have to introspect it and write queries for every type. It has a query complexity limit (about 11,000 entities per request, 100 per collection by default), an 8 KB request limit, and no sync or delta read. The REST API returns every field of every locale in one shape, resolves links with `include`, and has the Sync API. A site's front end may read Contentful through GraphQL, but this importer does not need those queries.
 
 **Limits it respects** (from the Contentful docs):
 
@@ -68,12 +68,12 @@ Per content type (`contentTypes.<id>`):
 
 ```json
 {
-  "spaceId": "56u5qdsjym8c",
+  "spaceId": "acmespace001",
   "environment": "master",
   "sampleLimit": 300,
   "contentTypes": {
     "story": { "urlPattern": "/story/{slug}" },
-    "page": { "urlPattern": "/pga-of-america/{slug}", "limit": null },
+    "page": { "urlPattern": "/acme/{slug}", "limit": null },
     "customPage": { "urlPattern": "/{route}/{slug}" },
     "storiesPage": { "urlPattern": "/stories" }
   }
@@ -93,7 +93,7 @@ A pattern maps an entry to the path of its published page.
 | `{yyyy}` `{mm}` `{dd}` | Year, month, and day of the entry's date field, or of its first publication. |
 | `{type}` `{id}`        | The content type ID and the entry ID.                                        |
 
-A slash inside a field value is kept, so `route: "partner/golf"` works. A value is decoded before it is split, so `%2F` is a slash too. A value with a `..` segment, plain or encoded, gives no path and the entry is skipped. A pattern is a plain path: settings with `?`, `#`, `\`, or a `.` or `..` segment are rejected, because pages are stored by path. A pattern with no `{token}` is one page, such as `/stories`. If a pattern has no value for an entry, the entry is listed under skipped pages. If two entries give the same path, the older keeps it, the other gets a short ID suffix, and the report lists both.
+A slash inside a field value is kept, so `route: "partner/garden"` works. A value is decoded before it is split, so `%2F` is a slash too. A value with a `..` segment, plain or encoded, gives no path and the entry is skipped. A pattern is a plain path: settings with `?`, `#`, `\`, or a `.` or `..` segment are rejected, because pages are stored by path. A pattern with no `{token}` is one page, such as `/stories`. If a pattern has no value for an entry, the entry is listed under skipped pages. If two entries give the same path, the older keeps it, the other gets a short ID suffix, and the report lists both.
 
 When no pattern is set, a page type gets `/<type-id-in-kebab-case>/{slug}` and a warning. Set the pattern to match the live site.
 
@@ -127,7 +127,7 @@ An embedded entry becomes what its fields show, in three tiers:
 
 1. A renderer registered for the content type with `registerEmbedRenderer(typeId, fn)`. Return `null` to fall through.
 2. Static content the model makes obvious: a table (an Object field of rows), a pull quote, a card (a title with a summary, text, an image, and a link), a list of links to pages from a many-reference field, and a page type entry shown as a link card. Nested entries (the cards in a section) are rendered inside. Sections made of small objects are recognised by shape and name: a list of links with labels (quick links, sub-navigation), questions and answers in an accordion or FAQ, steps with a year in a timeline, entries shown as tabs or as a grid of cards, and a form described by its field rows. A form posts to the site's form endpoint under the key `entry-<entry id>`, with the honeypot field, and is recorded for the Forms plugin. An entry that asks for a collection (a type or field named like a collection, listing, or feed) is written as a `listing` area, because the importer does not build lists.
-3. Anything that looks like a widget is not rebuilt. It is written as an element with `data-flagstage-area`, `data-flagstage-kind`, and `data-flagstage-config` attributes, and recorded in `.flagstage/contentful/areas.json`. That covers a video provider with an ID, raw embed markup (kept inside the element), a form with no field rows, and an entry that is only an ID, such as a coach promo. The next section says who takes them.
+3. Anything that looks like a widget is not rebuilt. It is written as an element with `data-flagstage-area`, `data-flagstage-kind`, and `data-flagstage-config` attributes, and recorded in `.flagstage/contentful/areas.json`. That covers a video provider with an ID, raw embed markup (kept inside the element), a form with no field rows, and an entry that is only an ID, such as a specialist promo. The next section says who takes them.
 
 A type that has a template of its own (see [Templates](#templates)) is rendered from it before any of these.
 
@@ -142,7 +142,7 @@ Contentful stores content. The layout lives in the site's front end. So each pag
 1. For each page type, up to `templateSamples` imported entries are chosen, spread across the imported set. Each one's public URL is the type's pattern on `publicOrigin`. The existing public-site crawl (`crawlSite`, with an explicit URL list) fetches them. That brings along the pages' stylesheets, scripts, fonts, and images, honors `robots.txt`, paces itself per host, and maps forms to lead forms.
 2. Each sampled page is paired with its entry. Every value of the entry is searched for in the page: text nodes, attribute values (meta tags, `alt`, `datetime`), JSON-LD, dates in a few formats, and asset URLs by asset ID. A match is replaced by a placeholder by splicing the original markup, so everything else stays byte for byte. The rich text field is found as the smallest element that contains the start and the end of the body text.
 3. Linked entries are searched too (`author.name`). A list of linked entries (tags, authors, related pages, sections) that appears as a run of sibling rows becomes one repeated row. A list of different kinds of rows (page sections), or of rows that hold rows of their own (a strip of stories), becomes a single `{{{cf.<field>Html}}}` block that renders each linked entry. When the same text sits in a menu, a byline, and the list, the rows are the matches that share a shape. The same entries listed twice, such as tabs and their panels, become two repeated rows when the second list covers every entry and nothing else. A tag link's address is bound from the tag label when the address ends in its slug.
-4. The values found in the sampled pages are compared. A binding stays only if the same value is found in the same place in enough pages: one page is enough for a long value, two are needed for a short one. That is what keeps a tag called "Golf" from binding to a menu item called "Golf".
+4. The values found in the sampled pages are compared. A binding stays only if the same value is found in the same place in enough pages: one page is enough for a long value, two are needed for a short one. That is what keeps a tag called "Gardening" from binding to a menu item called "Gardening".
 5. Things that change from page to page and are not an entry value are not copied. An embedded player that differs between pages, and a list of three or more links to other pages that the entry does not reference, are replaced by an element with `data-flagstage-area` and recorded as an area. A "More stories" list that is the entry's own reference field is bound as a repeated row instead.
 6. Finishing passes cover what a page shows in its markup and not its text. A link whose address is one of the entry's fields, or a linked page's address, reads that field (`{{cf.lead.url|href}}`). A taxonomy link whose text is a bound field keeps its slug in step (`/topics/{{cf.section|slug}}`). An image address in JSON-LD reads the entry's image. An element that holds only one field is dropped when the field is empty, and so is a list with its heading, so an entry with no related stories shows no empty "Related stories" block. The page's own address is not bound here. Canonical links and sitemaps belong to the SEO work.
 7. The result is saved as `_templates/cf-<type id>.html`. If nothing could be sampled (no public page, a page that did not load, a sign-in form, or `templateSamples: 0`), a plain template is generated from the content model instead and the report says so. The plain template shows the title, date, summary, image, body, the other plain fields, and every reference (a list of links for pages, the entry's own markup for the rest).
@@ -180,7 +180,7 @@ The templates are meant to work for the groups of pages a site is made of, not o
 | -------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Articles and stories | Article, hub               | Hero, byline, author block, taxonomy link, tags, rich text with every embedded type, related and recommended lists, JSON-LD, a hub's curated lead | A hub's newest-first list. The Pagination plugin builds its pages. |
 | Landing and custom   | Section page, home page    | Sub-navigation, quick links, and CTA, testimonial, FAQ, card, and tab sections in the site's markup, curated strips of stories                    | A collection block and the newest list on the home page            |
-| Events and live      | Event, tour                | Tour link, venue, dates, related stories, partner cards with their logos and links                                                                | A third-party scoreboard, and a live collection                    |
+| Events and live      | Event, series              | Series link, venue, dates, related stories, partner cards with their logos and links                                                              | A third-party results widget, and a live collection                |
 | Long-form landings   | Long page, partner landing | Timeline, FAQ, a form that posts to the site's form endpoint, a promo, and partner cards                                                          | Nothing. Forms are the Forms plugin's.                             |
 
 `groups.test.ts` imports the fixtures and checks, for every group, that each page renders with no placeholder left, that the fidelity report names no placeholder a page has no value for (`unbound-placeholder`), and what is specific to the group. `e2e/template-groups.spec.ts` draws the sampled page and the imported page in Chromium at 1100 pixels, counts the pixels that differ, and attaches both screenshots and a diff. Plugin areas and third-party widgets are hidden on both sides, because they are not part of a template. `SHOTS_DIR=/tmp/shots pnpm e2e` also writes the images to a folder.
@@ -194,11 +194,11 @@ Measured on the fixtures:
 | Landing and custom   | A section page          | 0.0%               |
 | Landing and custom   | The home page           | 0.0%               |
 | Events and live      | An event                | 0.0%               |
-| Events and live      | A tour                  | 0.0%               |
+| Events and live      | A series                | 0.0%               |
 | Long-form landings   | A long page with a form | 3.4%               |
 | Long-form landings   | A partner landing       | 0.0%               |
 
-The article differs where a card in the body is the importer's generic card and not the site's, and in the missing card image. The long page differs by the height of the generated form: its button has no class from the site. These fixtures are a stand-in written for this, not a copy of any site. The comparison against a real site's pages is a Wave 3 step. See [When the token arrives](#when-the-token-arrives).
+The article differs where a card in the body is the importer's generic card and not the site's, and in the missing card image. The long page differs by the height of the generated form: its button has no class from the site. These fixtures are a stand-in written for this, not a copy of any site. Comparing the output with a real site's pages is a separate step. See [Before a first real import](#before-a-first-real-import).
 
 What a template cannot do, and what to do about it:
 
@@ -252,9 +252,9 @@ To re-import, run the import again against an existing site. With the command li
 
 ```bash
 export CONTENTFUL_ACCESS_TOKEN=...   # a read-only Content Delivery API token
-pnpm flagstage contentful dry-run --url https://www.pga.com --config pga.json
-pnpm flagstage import https://www.pga.com --account pga --name "PGA" --source contentful --config pga.json
-pnpm flagstage import https://www.pga.com --account pga --source contentful --config pga.json --site <site id>
+pnpm flagstage contentful dry-run --url https://www.example.com --config acme.json
+pnpm flagstage import https://www.example.com --account acme --name "Acme" --source contentful --config acme.json
+pnpm flagstage import https://www.example.com --account acme --source contentful --config acme.json --site <site id>
 ```
 
 **Dry run.** It makes read requests only: the content types, an entry count and a few entries per included type, and a request for each sampled public page. It writes nothing. Run it first.
@@ -264,20 +264,20 @@ pnpm flagstage import https://www.pga.com --account pga --source contentful --co
 ## What it does not do
 
 - It does not read the Content Management API or any space it was not given a token for.
-- It does not import content behind a member login, embargoed assets, or the dynamic apps' data (leaderboards, coach tools). Those stay on the site that serves them.
+- It does not import content behind a member login, embargoed assets, or the dynamic apps' data (live results, lookup tools). Those stay on the site that serves them.
 - It does not build listings, pagers, search, or related content. See areas, and the plugins that take them.
 - It does not read Contentful's preview or draft content unless `preview` is set with a Preview API token.
 - It does not carry over redirects or the site's other URLs. Slug changes between imports are redirected.
 - It does not keep Contentful's tags, taxonomy, or scheduled publishing. Only published content is read.
 
-## When the token arrives
+## Before a first real import
 
-A read-only Content Delivery API token for space `56u5qdsjym8c`, environment `master`, is all that is needed. Then:
+The fixtures describe a made-up space, so nothing here has been checked against a real one. With a read-only Content Delivery API token for the space and environment you want to import:
 
-1. Run `flagstage contentful dry-run` with no `contentTypes`. It lists every type the space has. Compare the inferred roles and field mapping with the inventory and set `contentTypes` where they differ. Types that the pga.com code never queries will show up here.
+1. Run `flagstage contentful dry-run` with no `contentTypes`. It lists every type the space has. Compare the inferred roles and field mapping with what you expect, and set `contentTypes` where they differ.
 2. Confirm each page type's URL pattern against the live site. The report prints the first paths and the status of the public page for each.
-3. Check the field names the inventory guessed: `slug` and `route` on `Page` and `CustomPage`, `publishDateOverride`, `person`, `tags`, `recommended`, and `related` on `Story`, and what the rich text embeds are called. Anything the importer cannot place appears in the report.
-4. Run a sampled import (`sampleLimit` around 300) and review the templates. Look at `_templates/cf-story.html` and at the areas.
-5. Remove the limit for a full import. The 4,400 or so stories are about nine Sync requests at 500 per page, plus ID lookups for the linked entries and one download for each asset file.
+3. Check the field names the importer picked for the slug, title, date, summary, image, and body of each page type, and what the rich text embeds are called. Anything the importer cannot place appears in the report.
+4. Run a sampled import (`sampleLimit` around 300) and review the templates and the areas. Open the template for your main article type under `_templates/`.
+5. Remove the limit for a full import. The Sync API reads 500 entries per page, then the importer looks up the linked entries by ID and downloads each asset file once.
 
-Open questions the token will answer: the real type IDs and field IDs, how many entries each type has, whether the space has more than the default locale in use, whether rich text bodies embed types the inventory does not list, whether any asset is embargoed, and whether cursor pagination is enabled on the space.
+Open questions a first run answers: the real type IDs and field IDs, how many entries each type has, whether the space has more than the default locale in use, whether rich text bodies embed types you did not expect, whether any asset is embargoed, and whether cursor pagination is enabled on the space.

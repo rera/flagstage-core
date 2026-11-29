@@ -342,10 +342,7 @@ async function ensureAccountSkill(input: {
   body: string;
   history: Array<{ userId: string; action: string; at: string; note: string }>;
 }) {
-  const existing = await db
-    .select()
-    .from(accountSkill)
-    .where(eq(accountSkill.accountId, eventsId));
+  const existing = await db.select().from(accountSkill).where(eq(accountSkill.accountId, eventsId));
   if (existing.some((row) => row.slug === input.slug)) return;
   await db.insert(accountSkill).values({
     id: randomUUID(),

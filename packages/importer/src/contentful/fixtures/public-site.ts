@@ -275,8 +275,7 @@ ${sections.join("\n")}
     const type = entry.sys.contentType?.sys.id;
     if (type === "story")
       routes.set(`/story/${field<string>(entry, "slug")}`, () => storyPage(entry));
-    if (type === "page")
-      routes.set(`/acme/${field<string>(entry, "slug")}`, () => pagePage(entry));
+    if (type === "page") routes.set(`/acme/${field<string>(entry, "slug")}`, () => pagePage(entry));
     if (type === "customPage") {
       routes.set(`/${field<string>(entry, "route")}/${field<string>(entry, "slug")}`, () =>
         customPage(entry)

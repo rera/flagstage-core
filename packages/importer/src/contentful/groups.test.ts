@@ -138,7 +138,9 @@ describe("template groups", () => {
     it("gives a hub its own curated lead, and leaves the newest-first list to a plugin", () => {
       const news = page("hubs/news/index.html");
       const instruction = page("hubs/instruction/index.html");
-      expect(news).toContain('<section class="lead"><a href="/articles/the-seed-starting-routine">');
+      expect(news).toContain(
+        '<section class="lead"><a href="/articles/the-seed-starting-routine">'
+      );
       expect(instruction).toContain('<a href="/articles/reading-soil">');
       expect(instruction).toContain("<h2>How to read soil like a head gardener</h2>");
       expect(news).toContain("Editors' picks");

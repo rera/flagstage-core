@@ -71,9 +71,7 @@ test("writes the skill editor screenshots", async ({ browser }, testInfo) => {
   await expect(page.getByText(/ET/).first()).toBeVisible();
   await shot(page, "site-skill-desktop");
 
-  await page
-    .getByLabel("Description")
-    .fill("Dates, the venue, and the facts for this event.");
+  await page.getByLabel("Description").fill("Dates, the venue, and the facts for this event.");
   await bullet(page, "Event: Acme Open").fill("Event: The Acme Open");
   await expect(heading(page, "This event")).toBeVisible();
   await expect(bullet(page, "Event: The Acme Open")).toBeVisible();
@@ -101,9 +99,7 @@ test("writes the skill editor screenshots", async ({ browser }, testInfo) => {
   await expect(bullet(phone, "Venue: Fernwood Garden Club")).toBeVisible();
   await expect(phone.getByText(/ET/).first()).toBeVisible();
   await shot(phone, "site-skill-390");
-  await phone
-    .getByLabel("Description")
-    .fill("Dates, the venue, and the facts for this event.");
+  await phone.getByLabel("Description").fill("Dates, the venue, and the facts for this event.");
   await bullet(phone, "Event: Acme Open").fill("Event: The Acme Open");
   await expect(heading(phone, "How to use them")).toBeVisible();
   await shot(phone, "site-skill-390-unsaved");

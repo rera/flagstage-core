@@ -293,10 +293,7 @@ const TOPICS = [
     "Maple Grove holds off the field at Lakeside",
     "Maple Grove closed with a score of 66 to win by two points."
   ],
-  [
-    "Inside the Acme Open setup",
-    "Designers explain the choices behind this year's layout."
-  ],
+  ["Inside the Acme Open setup", "Designers explain the choices behind this year's layout."],
   ["How to read soil like a head gardener", "Three habits that save time on every planting."],
   [
     "Junior gardening numbers keep climbing",
@@ -307,7 +304,10 @@ const TOPICS = [
     "Preparation and equipment changes for winter planting."
   ],
   ["Open Day volunteers get ready", "Thousands of volunteers start training in the new year."],
-  ["The seed-starting routine every beginner needs", "A ten-minute routine to build a reliable start."],
+  [
+    "The seed-starting routine every beginner needs",
+    "A ten-minute routine to build a reliable start."
+  ],
   [
     "Youth spotlight: the rise of the Junior Fair",
     "A look at the fastest growing events in the hobby."
@@ -322,14 +322,7 @@ const PEOPLE = [
   ["Aisha Brooks", "Director of Instruction", "Hillcrest Garden Club"]
 ] as const;
 
-const TAGS = [
-  "Acme Open",
-  "Instruction",
-  "Junior Gardening",
-  "Equipment",
-  "Open Day",
-  "Gardens"
-];
+const TAGS = ["Acme Open", "Instruction", "Junior Gardening", "Equipment", "Open Day", "Gardens"];
 
 const imageUrl = (assetId: string, name: string, base?: string) =>
   `${base ?? "//images.ctfassets.net"}/${FIXTURE_SPACE}/${assetId}/9c0b${assetId.slice(-4)}e1/${name}`;
@@ -702,12 +695,8 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
       description: en("A competitive series.")
     });
     add(`event${index}`, "event", {
-      name: en(
-        ["Acme Open", "Senior Acme Open", "Acme Women's Open"][index - 1] ?? "Event"
-      ),
-      slug: en(
-        ["acme-open", "senior-acme-open", "acme-womens-open"][index - 1] ?? "event"
-      ),
+      name: en(["Acme Open", "Senior Acme Open", "Acme Women's Open"][index - 1] ?? "Event"),
+      slug: en(["acme-open", "senior-acme-open", "acme-womens-open"][index - 1] ?? "event"),
       startDate: en("2026-05-14T00:00:00Z"),
       endDate: en("2026-05-17T00:00:00Z"),
       venue: en("Fernwood Garden Club"),

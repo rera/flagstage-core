@@ -123,12 +123,12 @@ function sourceSite(origin: string) {
     },
     [`${origin}/wp-json/wp/v2/pages`]: { body: "[]", type: "application/json" },
     [`${origin}/`]: {
-      body: page(`<a href="/hello/">hello</a><img src="${CDN}" alt="Home tee">`),
+      body: page(`<a href="/hello/">hello</a><img src="${CDN}" alt="Home photo">`),
       type: "text/html"
     },
     [`${origin}/hello/`]: {
       body: page(
-        `<p>Hi</p><img src="${CDN}" alt="A tee"><figure><img src="/wp-content/uploads/local.png" alt="Local"><figcaption>Caption</figcaption></figure>`
+        `<p>Hi</p><img src="${CDN}" alt="A photo"><figure><img src="/wp-content/uploads/local.png" alt="Local"><figcaption>Caption</figcaption></figure>`
       ),
       type: "text/html"
     },
@@ -198,7 +198,7 @@ describe("the same asset pipeline for every importer", () => {
           readFile: (path) => (files.has(path) ? text(path) : null)
         });
         const html = built?.page("hello/index.html", text("hello/index.html")) ?? "";
-        expect(html).toContain(`src="/${hosted}" alt="A tee" width="1200" height="800"`);
+        expect(html).toContain(`src="/${hosted}" alt="A photo" width="1200" height="800"`);
         expect(html).toMatch(
           /<img src="\/wp-content\/uploads\/local.png" alt="Local" width="40" height="30" loading="lazy"/
         );

@@ -53,13 +53,13 @@ describe("transform", () => {
     const out = build(
       { eager: 0 },
       page(
-        '<figure><img src="/assets/a.jpg" alt="A \\"quoted\\" tee"><figcaption>Tee box</figcaption></figure>'
+        '<figure><img src="/assets/a.jpg" alt="A \\"quoted\\" photo"><figcaption>Photo box</figcaption></figure>'
       )
     );
     expect(out).toContain(
-      '<img src="/assets/a.jpg" alt="A \\"quoted\\" tee" width="1200" height="800" loading="lazy" decoding="async">'
+      '<img src="/assets/a.jpg" alt="A \\"quoted\\" photo" width="1200" height="800" loading="lazy" decoding="async">'
     );
-    expect(out).toContain("<figcaption>Tee box</figcaption>");
+    expect(out).toContain("<figcaption>Photo box</figcaption>");
   });
 
   it("leaves the first images eager and lazy-loads the rest, and respects what the page says", () => {
