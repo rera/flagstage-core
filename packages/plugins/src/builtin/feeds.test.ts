@@ -109,6 +109,7 @@ function run(
     configText: JSON.stringify({ version: 1, plugins: { feeds: { enabled: true, settings } } }),
     readFile: (path) => files[path] ?? null
   });
+  if (!pb) throw new Error("expected a build");
   for (const [path, html] of Object.entries(pages)) pb.page(path, html);
   const out = new Map(pb.finish().map((file) => [file.path, String(file.body)]));
   const read = <T>(path: string): T => {

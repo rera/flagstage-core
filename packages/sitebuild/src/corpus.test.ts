@@ -192,7 +192,9 @@ describe("generated corpus", () => {
     }
     const checkMs = performance.now() - checkedAt;
     expect(missed).toBe(0);
-    expect(readFileSync(join(out, "about/plain.html"), "utf8")).toBe("<h1>Plain</h1>\n");
+    expect(readFileSync(join(out, "about/plain.html"), "utf8")).toBe(
+      `<h1>Plain</h1>\n\n<script src="/_flagstage/alerts.js" defer></script>\n`
+    );
     expect(readFileSync(join(out, "about/plain.html"), "utf8")).not.toContain("nav-rev-2");
 
     const target = pages[100];

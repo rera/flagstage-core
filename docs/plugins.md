@@ -477,7 +477,7 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 | `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category                                       |
 | `search`        | Search        | A search box over an index built at publish, native or in Algolia                                        |
 | `images`        | Images        | Responsive `srcset`, width and height, lazy loading, and image rehosting                                 |
-| `feeds`         | Feeds         | `chrome.json` and per-type JSON feeds for an outside front end                                           |
+| `feeds`         | Feeds         | Per-type JSON feeds for an outside front end                                                             |
 | `seo`           | SEO           | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
 | `redirects`     | Redirects     | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
 | `origin-routes` | Origin routes | Selected paths, such as `/app/*`, that stay on an existing app origin                                    |
@@ -595,7 +595,7 @@ Discovery turns Images on for any site with an `<img>`. It runs on the page HTML
 
 ### Feeds
 
-Feeds publishes the site's navigation, footer, and alerts as `_content/chrome.json`, and a feed for each page and a paged list for each content type under `_content/`, for a front end that is not Flagstage. It is off until a site turns it on. It has a `generate` hook and no `discover`, because nothing in a crawled page says that a site wants a headless feed. See [Headless JSON feeds](feeds.md) for the formats, the settings, and a Next.js example.
+Feeds publishes a feed for each page and a paged list for each content type under `_content/`, for a front end that is not Flagstage. Alerts are not part of it: they are a core feature, see [Alerts](alerts.md). It is off until a site turns it on. It has a `generate` hook and no `discover`, because nothing in a crawled page says that a site wants a headless feed. See [Headless JSON feeds](feeds.md) for the formats, the settings, and a Next.js example.
 
 ### SEO
 

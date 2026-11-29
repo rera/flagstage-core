@@ -35,7 +35,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
     "Overview",
     "Plugins",
     "Analytics",
-    "Scheduled",
+    "Schedule",
     "Settings"
   ]);
   await expect(page.getByRole("link", { name: "Make changes", exact: true })).toBeVisible();
@@ -105,7 +105,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
     await page.goto(site);
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
     await expect(page.locator("aside")).toHaveAttribute("data-collapsed", "true");
-    for (const label of ["Overview", "Plugins", "Analytics", "Scheduled", "Settings"]) {
+    for (const label of ["Overview", "Plugins", "Analytics", "Schedule", "Settings"]) {
       await expect(
         page
           .getByRole("navigation", { name: "Site" })

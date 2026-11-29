@@ -202,7 +202,7 @@ export function AppShell({
         ...(canAnalytics
           ? [{ href: `${siteBase}/analytics`, label: "Analytics", icon: "analytics" }]
           : []),
-        { href: `${siteBase}/scheduled`, label: "Scheduled", icon: "scheduled" },
+        { href: `${siteBase}/schedule`, label: "Schedule", icon: "scheduled" },
         { href: `${siteBase}/settings`, label: "Settings", icon: "settings" }
       ]
     : [];

@@ -227,6 +227,13 @@ export function localInputToUtc(
   );
 }
 
+/** The value a `datetime-local` input takes for an instant, read in a time zone. */
+export function utcToLocalInput(date: Date, timeZone: string): string {
+  const wall = parts(date, timeZone);
+  const pad = (value: number, size = 2) => String(value).padStart(size, "0");
+  return `${pad(wall.y, 4)}-${pad(wall.m)}-${pad(wall.d)}T${pad(wall.h)}:${pad(wall.min)}`;
+}
+
 export function confirmSchedule(intent: ScheduleIntent, timeZone: string): string {
   const when = describeInstant(intent.at, timeZone);
   if (intent.action === "revert") return `I'll take it down on ${when}.`;

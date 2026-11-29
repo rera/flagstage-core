@@ -61,9 +61,7 @@ function liveFile(siteId: string, path: string): number {
   return statSync(join(storageDir, "live", siteId, path)).mtimeMs;
 }
 
-test("an outside front end can read the chrome and content feeds from the live host", async ({
-  page
-}) => {
+test("an outside front end can read the content feeds from the live host", async ({ page }) => {
   test.setTimeout(240_000);
   const stamp = Date.now().toString(36);
   const siteName = `Feeds ${stamp}`;
@@ -109,49 +107,22 @@ test("an outside front end can read the chrome and content feeds from the live h
   await page.getByRole("link", { name: /Feeds/ }).click();
   await expect(page).toHaveURL(new RegExp(`${siteBase}/plugins/feeds$`));
   await page.getByLabel("Page size").fill("10");
-  await page
-    .getByLabel("Alerts")
-    .fill(
-      JSON.stringify([
-        { id: "weather", message: "Garden closed today", level: "warning", href: "/visit" }
-      ])
-    );
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
 
-  const draft = await page.request.get(`/sites/${siteId}/live/_content/chrome.json`);
+  const draft = await page.request.get(`/sites/${siteId}/live/_content/index.json`);
   expect(draft.status()).toBe(200);
-  expect(await draft.text()).toContain("Garden closed today");
-  expect((await fetchLive(live, "/_content/chrome.json")).status).toBe(404);
+  expect(await draft.text()).toContain("stories");
+  expect((await fetchLive(live, "/_content/index.json")).status).toBe(404);
   expect((await fetchLive(live, "/_content/stories/01.json")).status).toBe(404);
 
   await publish(page, siteId, false);
-  let chromeBody = "";
   await expect(async () => {
-    const chrome = await fetchLive(live, "/_content/chrome.json");
-    expect(chrome.status).toBe(200);
-    chromeBody = chrome.body;
+    expect((await fetchLive(live, "/_content/index.json")).status).toBe(200);
   }).toPass({ timeout: 30_000 });
-
-  const chromeFeed = JSON.parse(chromeBody) as {
-    version: number;
-    kind: string;
-    navigation: Array<{ label: string; href?: string }>;
-    footer: { text: string[] };
-    alerts: Array<{ id: string; message: string; level: string }>;
-  };
-  expect(chromeFeed).toMatchObject({ version: 1, kind: "chrome" });
-  expect(chromeFeed.navigation.map((item) => item.label)).toEqual(
-    expect.arrayContaining(["Home", "News", "Visit", "About"])
-  );
-  expect(chromeFeed.navigation.find((item) => item.label === "News")?.href).toBe("/news");
-  expect(chromeFeed.footer.text).toEqual(["Grove footer for every page."]);
-  expect(chromeFeed.alerts).toEqual([
-    { id: "weather", message: "Garden closed today", level: "warning", href: "/visit" }
-  ]);
-
-  const chromeResponse = await fetchLive(live, "/_content/chrome.json");
-  expect(chromeResponse.type).toContain("application/json");
+  // The chrome export is not part of core any more, and nothing else writes the file.
+  expect((await fetchLive(live, "/_content/chrome.json")).status).toBe(404);
+  expect((await fetchLive(live, "/_content/schema/chrome.schema.json")).status).toBe(404);
 
   const entry = await fetchLive(live, "/_content/stories/01.json");
   expect(entry.status).toBe(200);
@@ -220,26 +191,22 @@ test("an outside front end can read the chrome and content feeds from the live h
   expect(JSON.parse(schema.body)).toMatchObject({ type: "object" });
 
   const entryBefore = liveFile(siteId, "_content/stories/01.json");
-  const chromeBefore = liveFile(siteId, "_content/chrome.json");
+  const listBefore = liveFile(siteId, "_content/stories.json");
   await new Promise((resolve) => setTimeout(resolve, 50));
 
   await page.goto(`${siteBase}/plugins/feeds`);
-  await page
-    .getByLabel("Alerts")
-    .fill(JSON.stringify([{ id: "weather", message: "Garden reopens at noon", level: "info" }]));
+  await page.getByLabel("Page size").fill("20");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
-  expect(JSON.parse((await fetchLive(live, "/_content/chrome.json")).body).alerts[0].message).toBe(
-    "Garden closed today"
-  );
+  expect(JSON.parse((await fetchLive(live, "/_content/stories.json")).body).pageSize).toBe(10);
   await publish(page, siteId, false);
   await expect(async () => {
-    const chrome = JSON.parse((await fetchLive(live, "/_content/chrome.json")).body) as {
-      alerts: Array<{ message: string }>;
+    const stories = JSON.parse((await fetchLive(live, "/_content/stories.json")).body) as {
+      pageSize: number;
     };
-    expect(chrome.alerts[0]?.message).toBe("Garden reopens at noon");
+    expect(stories.pageSize).toBe(20);
   }).toPass({ timeout: 30_000 });
 
-  expect(liveFile(siteId, "_content/chrome.json")).toBeGreaterThan(chromeBefore);
+  expect(liveFile(siteId, "_content/stories.json")).toBeGreaterThan(listBefore);
   expect(liveFile(siteId, "_content/stories/01.json")).toBe(entryBefore);
 });

@@ -10,6 +10,8 @@ export {
 } from "./alerts";
 export { parseAlertPhrase } from "./alert-phrase";
 export type { AlertIntent } from "./alert-phrase";
+export { buildTimeline, describeAlertWindow } from "./timeline";
+export type { Timeline, TimelineGroup, TimelineRow } from "./timeline";
 export { armSchedule, disarmSchedule } from "./arm";
 export { invalidateDistribution, invalidateLive, invalidationPaths } from "./invalidate";
 export type { InvalidationSend } from "./invalidate";

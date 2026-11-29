@@ -499,7 +499,7 @@ export async function schedulePublishAction(formData: FormData) {
     summary: "Scheduled from the builder",
     timeZone: zone
   });
-  redirect(await siteHref(siteId, "/scheduled"));
+  redirect(await siteHref(siteId, "/schedule"));
 }
 
 export async function cancelScheduleAction(formData: FormData) {
@@ -513,7 +513,7 @@ export async function cancelScheduleAction(formData: FormData) {
     .update(siteSchedule)
     .set({ status: "cancelled", updatedAt: new Date() })
     .where(eq(siteSchedule.id, id));
-  redirect(await siteHref(siteId, "/scheduled"));
+  redirect(await siteHref(siteId, "/schedule"));
 }
 
 export async function rescheduleAction(formData: FormData) {
@@ -524,7 +524,7 @@ export async function rescheduleAction(formData: FormData) {
   const rows = await database().select().from(site).where(eq(site.id, siteId)).limit(1);
   const zone = rows[0]?.timeZone || "UTC";
   const publish = localInputToUtc(String(formData.get("publishAt") ?? ""), zone);
-  if (!publish) redirect(`${await siteHref(siteId, "/scheduled")}?error=1`);
+  if (!publish) redirect(`${await siteHref(siteId, "/schedule")}?error=1`);
   const revertRaw = String(formData.get("revertAt") ?? "");
   const revert = revertRaw ? localInputToUtc(revertRaw, zone) : null;
   await database()
@@ -539,7 +539,7 @@ export async function rescheduleAction(formData: FormData) {
   const { armSchedule } = await import("@flagstage/publish");
   await armSchedule(id, publish.date, "publish").catch(() => undefined);
   if (revert) await armSchedule(id, revert.date, "revert").catch(() => undefined);
-  redirect(await siteHref(siteId, "/scheduled"));
+  redirect(await siteHref(siteId, "/schedule"));
 }
 
 export async function updateSiteTimeZoneAction(formData: FormData) {

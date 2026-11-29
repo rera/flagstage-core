@@ -48,6 +48,15 @@ Migration `0011_plugin_secret` adds the `plugin_secret` table for plugin secrets
 
 An import now writes `.flagstage/plugins.json` and `.flagstage/discovery.json` into the snapshot when the registered plugins find something. Sites imported earlier have neither file, and build as before.
 
+## Alerts in core, and no `chrome.json`
+
+Migration `0012_site_alerts` adds the `site_alert` table. It applies at startup like any migration.
+
+1. Every public page now loads `/_flagstage/alerts.js`, and the build writes that file. The first build of each site after the upgrade is a full build, and each HTML page is stored once more, because it no longer matches its source byte for byte. Publish writes every page the first time. The pages after that change only what was edited.
+2. `_content/chrome.json`, the `chrome` schema, the Feeds plugin's `header`, `footer`, and `alerts` settings, and the `ChromeFeed` and `NavItem` types are removed. A saved `.flagstage/plugins.json` that still has the old settings loads without error, and the keys are ignored. The next publish of a site with Feeds on removes `chrome.json` from the live tree. If something reads that file, publish it from a plugin in the site's own repository first.
+3. Alerts in the old `alerts` setting are not carried over. Add them again on the site's Schedule page before the publish that removes `chrome.json` from the live tree, or an alert disappears for a while. See [Alerts](alerts.md#move-from-the-feeds-plugin).
+4. The admin page `Scheduled` is now `Schedule`, at `/a/<account>/sites/<site>/schedule`. `/scheduled` redirects to it.
+
 ## Rolling back
 
 Redeploy the previous image only if that image's schema matches the database. If the new version ran a migration, restore the backup instead of starting the old image against the new schema. Published snapshots are files in the bucket or `FS_STORAGE_DIR`, and the live tree is a copy of one of them. Restoring the database without those files, or the files without the database, leaves sites pointing at missing snapshots.
