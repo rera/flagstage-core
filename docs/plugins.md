@@ -678,7 +678,7 @@ A site repository consumes Core through one `flagstage` dependency, pinned to a 
 
 The plugin gets everything a built-in one gets: discovery on every import, per-site settings and secrets in the admin UI, routes, browser modules, editor tools. Nothing in Core knows its name.
 
-To run it in the image, put the modules and their `node_modules` where the config says. The image copies `flagstage.config.json`, so build a thin image on top of the Core image:
+To run it in the image, put the modules and their `node_modules` where the config says. The core image carries its own `flagstage.config.json`, so build a thin image on top of the Core image. [Consumer images](consumer-images.md) shows the whole overlay, with the config and brand as well, and sets `FLAGSTAGE_CONFIG` so one copy serves every process. Copying plugins alone looks like this:
 
 ```dockerfile
 FROM registry.example.com/flagstage-core:vX.Y.Z
