@@ -131,10 +131,12 @@ export function upgradeEmbeds(
   return upgraded ? injectEmbedStyle(out) : out;
 }
 
+const DARK = ".fs-embed[data-embed=facade],.fs-embed[data-embed=card],.fs-embed[data-embed=player]";
+
 export const EMBED_STYLE =
-  ".fs-embed{position:relative;box-sizing:border-box;max-width:100%;margin:1em 0;overflow:hidden;background:#111;color:#fff}" +
-  ".fs-embed-link{position:relative;display:block;width:100%;height:100%;color:inherit;text-decoration:none}" +
-  ".fs-embed[data-embed=card] .fs-embed-link{display:flex;flex-direction:column;gap:.25em;padding:.75em}" +
+  `${DARK}{position:relative;box-sizing:border-box;max-width:100%;margin:1em 0;overflow:hidden;background:#111;color:#fff}` +
+  ".fs-embed[data-embed=facade] .fs-embed-link,.fs-embed[data-embed=card] .fs-embed-link{position:relative;display:block;width:100%;height:100%;color:inherit;text-decoration:none}" +
+  ".fs-embed[data-embed=card] .fs-embed-link{display:flex;flex-direction:column}" +
   ".fs-embed-thumb{display:block;width:100%;height:100%;object-fit:cover}" +
   ".fs-embed[data-embed=card] .fs-embed-thumb{height:auto;max-height:16em}" +
   ".fs-embed-title{display:block;padding:.75em 1em 0;font-weight:600}" +
@@ -146,7 +148,8 @@ export const EMBED_STYLE =
   ".fs-embed-play .fs-embed-thumb{position:absolute;inset:0}" +
   ".fs-embed-play-label{position:absolute;left:50%;top:50%;z-index:1;transform:translate(-50%,-50%);padding:.6em 1.2em;border-radius:2em;background:rgba(0,0,0,.75);font-weight:600}" +
   ".fs-embed-play:focus-visible{outline:3px solid #fff;outline-offset:-6px}" +
-  ".fs-embed-frame{position:absolute;inset:0;width:100%;height:100%;border:0}";
+  ".fs-embed-frame{position:absolute;inset:0;width:100%;height:100%;border:0}" +
+  ".fs-embed [hidden]{display:none!important}";
 
 const STYLE_MARKER = "data-flagstage-embed-style";
 
