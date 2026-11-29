@@ -525,7 +525,9 @@ describe("site-edit tools", () => {
           "set_meta",
           "retag",
           "replace_text",
-          "list_links"
+          "list_links",
+          "seo_get_page",
+          "seo_set_page"
         ]);
         const preview = await fetch(`http://127.0.0.1:${server.port}/tool`, {
           method: "POST",

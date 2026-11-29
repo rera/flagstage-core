@@ -414,6 +414,71 @@ const images = createServer((req, res) => {
 });
 await new Promise((resolve) => images.listen(Number(imagesPort), "127.0.0.1", resolve));
 
+const seoPort = process.env.E2E_SEO_PORT ?? "4006";
+const seoLive = "https://harbor.example.com";
+const seoLd = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  headline: "Ferry timetable changes",
+  datePublished: "2026-03-01"
+});
+
+function seoPage(head, main) {
+  return `<!doctype html><html lang="en"><head>${head}</head><body><header><a href="/">Harbor</a> <a href="/visit/hours">Hours</a> <a href="/news/ferry-changes">News</a> <a href="/private">Private</a></header>${main}<footer>Harbor footer</footer></body></html>`;
+}
+
+// A site written before SEO was a default. The home page names its live address, one page has every tag of its own, one has none, and one is hidden from search.
+const seoPages = new Map([
+  [
+    "/",
+    seoPage(
+      `<title>Acme Harbor</title><link rel="canonical" href="${seoLive}/">`,
+      `<main><h1>Acme Harbor</h1><p>Ferries, moorings, and a fish market on the quay since 1904.</p></main>`
+    )
+  ],
+  [
+    "/visit/hours",
+    seoPage(
+      "",
+      `<main><h1>Harbor hours</h1><p>The harbor opens at six every morning, and the first ferry leaves for the island at seven sharp.</p></main>`
+    )
+  ],
+  [
+    "/news/ferry-changes",
+    seoPage(
+      `<title>Ferry changes | Acme Harbor</title><meta name="description" content="The island ferry moves to a winter timetable."><link rel="canonical" href="${seoLive}/news/ferry-changes/"><meta property="og:type" content="article"><meta property="article:published_time" content="2026-03-01">\n<script type="application/ld+json">${seoLd}</script>`,
+      `<main><article><h1>Ferry timetable changes</h1><p>From March the island ferry leaves one hour later on weekdays, and twice on Saturdays.</p></article></main>`
+    )
+  ],
+  [
+    "/private",
+    seoPage(
+      '<title>Private</title><meta name="robots" content="noindex">',
+      `<main><h1>Private</h1><p>Staff only notes, kept out of search engines on purpose.</p></main>`
+    )
+  ]
+]);
+
+const seoSource = createServer((req, res) => {
+  const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname.replace(/(.)\/+$/, "$1");
+  if (path === "/sitemap.xml") {
+    res.writeHead(200, { "content-type": "application/xml" });
+    res.end(
+      `<urlset>${[...seoPages.keys()].map((key) => `<url><loc>http://127.0.0.1:${seoPort}${key}</loc></url>`).join("")}</urlset>`
+    );
+    return;
+  }
+  const body = seoPages.get(path);
+  if (!body) {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("not found");
+    return;
+  }
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(body);
+});
+await new Promise((resolve) => seoSource.listen(Number(seoPort), "127.0.0.1", resolve));
+
 const env = {
   ...process.env,
   FLAGSTAGE_CONTENTFUL_API_BASE: `http://127.0.0.1:${contentfulPort}`,
@@ -456,6 +521,7 @@ function shutdown(code) {
   corpus.close();
   stories.close();
   images.close();
+  seoSource.close();
   wordpress.close();
   for (const child of children) child.kill("SIGTERM");
   setTimeout(() => process.exit(code), 500);
