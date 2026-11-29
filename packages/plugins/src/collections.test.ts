@@ -155,6 +155,9 @@ describe("collection blocks", () => {
     expect(failing('<!--#collection name="nope" /-->')).toThrow(
       /Collection "nope" is not in \.flagstage\/collections\.json\. \(in index\.html\)/
     );
+    expect(failing('<!--#collection name="nope" where="type=article" /-->')).toThrow(
+      /Collection "nope" is not in \.flagstage\/collections\.json/
+    );
     expect(failing('<!--#collection source="related" /-->')).toThrow(
       /source "related", and no plugin that is on provides it/
     );

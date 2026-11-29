@@ -227,8 +227,7 @@ function renderBlock(
     );
   }
   const defined = name === "" ? undefined : options.config?.collections[name];
-  const adhoc = ["source", "where", "type"].some((key) => block.attrs[key] !== undefined);
-  if (name !== "" && !defined && !adhoc) {
+  if (name !== "" && !defined) {
     throw new CollectionsError(`Collection "${name}" is not in ${COLLECTIONS_PATH}.`);
   }
   const args = { ...defined, ...block.attrs };
