@@ -3,6 +3,21 @@ import { describe, expect, it } from "vitest";
 import { downloadAssets } from "./asset-download";
 
 describe("downloadAssets", () => {
+  it("does not store a redirect response that has no destination", async () => {
+    const result = await downloadAssets(
+      [{ id: "redirect", url: "https://cdn.example/old", path: "assets/hosted/id/old" }],
+      async () => ({
+        status: 302,
+        body: new Uint8Array(),
+        contentType: "image/png"
+      }),
+      { maxAssets: 1 }
+    );
+
+    expect(result.files).toEqual([]);
+    expect(result.missing).toEqual(["/assets/hosted/id/old"]);
+  });
+
   it("does not store a file larger than the asset byte limit", async () => {
     const result = await downloadAssets(
       [{ id: "large", url: "https://cdn.example/large", path: "assets/hosted/id/large" }],

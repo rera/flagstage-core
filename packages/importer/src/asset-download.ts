@@ -61,7 +61,7 @@ export async function downloadAssets(
         }
         try {
           const response = await fetchPage(request.url);
-          if (!response || response.status >= 400) {
+          if (!response || response.status < 200 || response.status >= 300) {
             notes.push({ id: request.id, reason: "The file did not download." });
             missing.push(`/${request.path}`);
             continue;
