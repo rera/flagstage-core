@@ -77,7 +77,7 @@ export function handEditedPages(
   const removed = new Set(
     (partial?.removed ?? []).map((path) => path.replaceAll("\\", "/").replace(/^\.\//, ""))
   );
-  const paths = new Set<string>([...before.keys(), ...after.keys()]);
+  const paths = new Set<string>([...before.keys(), ...after.keys(), ...removed]);
   const hand: string[] = [];
   for (const path of paths) {
     const normal = path.replaceAll("\\", "/").replace(/^\.\//, "");

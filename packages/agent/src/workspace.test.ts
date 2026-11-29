@@ -167,6 +167,12 @@ describe("the hand-edit guard with part of the site", () => {
     ]);
   });
 
+  it("counts a page deleted by hand that was never staged", () => {
+    expect(handEditedPages(staged, new Map(), [], { removed: ["far/page.html"] })).toEqual([
+      "far/page.html"
+    ]);
+  });
+
   it("leaves out pages a tool changed, and includes", () => {
     const after = new Map([
       ["a.html", encode("a2")],
