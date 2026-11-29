@@ -400,6 +400,14 @@ describe("the Feeds plugin", () => {
         alerts: [{ id: "a", message: "x", href: "java\nscript:alert(1)" }]
       }).success
     ).toBe(false);
+    expect(
+      schema?.safeParse({
+        alerts: [
+          { id: "same", message: "First" },
+          { id: "same", message: "Second" }
+        ]
+      }).success
+    ).toBe(false);
   });
 
   it("only reads chrome from public include files", () => {

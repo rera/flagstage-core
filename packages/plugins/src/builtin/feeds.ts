@@ -68,6 +68,10 @@ const settingsSchema = z.object({
     .describe("The include that holds the footer links and text."),
   alerts: z
     .array(alertSchema)
+    .refine(
+      (alerts) => new Set(alerts.map((alert) => alert.id)).size === alerts.length,
+      "Each alert ID must be unique."
+    )
     .default([])
     .describe(
       "Site-wide notices. Each has an id, a message, a level, and an optional link and time window."
