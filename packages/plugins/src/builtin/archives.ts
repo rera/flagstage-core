@@ -42,6 +42,12 @@ const archive = z.object({
   template: z
     .string()
     .regex(/^(_templates\/[^\\]+)?$/, "A template is a file under _templates/.")
+    .refine(
+      (value) =>
+        value === "" ||
+        !value.split("/").some((part) => part === "" || part === "." || part === ".."),
+      "A template is a file under _templates/."
+    )
     .default("")
     .describe(
       "A page template under _templates/. Empty uses _templates/archive.html, then a plain page."

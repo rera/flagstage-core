@@ -128,6 +128,21 @@ describe("archive generation", () => {
     ).toThrow(/Archive collection "ghost" is not in/);
   });
 
+  it("rejects a template path that escapes _templates", () => {
+    const schema = getPlugin("archives")?.settings;
+    expect(
+      schema?.safeParse({
+        archives: [
+          {
+            taxonomy: "category",
+            base: "/category/{term}",
+            template: "_templates/../.flagstage/plugins.json"
+          }
+        ]
+      }).success
+    ).toBe(false);
+  });
+
   it("declares its pages as claimed, so a crawled archive page is replaced and not lost", () => {
     const plugin = getPlugin("archives");
     const settings = plugin?.settings.parse({
