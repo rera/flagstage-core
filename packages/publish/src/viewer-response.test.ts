@@ -44,6 +44,11 @@ describe("viewer-response on the live prefix", () => {
     expect(asset["cache-control"]?.value).toBe("public, max-age=31536000, immutable");
     expect(asset["content-type"]?.value).toBe(contentTypeForKey("assets/app.js"));
 
+    const feed = respond("/live/site-1/_content/stories/01.json");
+    expect(feed["cache-control"]?.value).toBe("public, max-age=60, stale-while-revalidate=300");
+    expect(feed["cache-control"]?.value).toBe(cacheControlForKey("_content/stories/01.json"));
+    expect(feed["content-type"]?.value).toBe("application/json; charset=utf-8");
+
     const image = respond("/live/site-1/img/logo.png");
     expect(image["cache-control"]?.value).toBe("public, max-age=86400");
     expect(image["content-type"]?.value).toBe("image/png");
