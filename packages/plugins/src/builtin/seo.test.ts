@@ -567,6 +567,29 @@ describe("import discovery", () => {
     });
   });
 
+  it("is not taken from one page whose canonical link names another site", () => {
+    const found = discoverPlugins({
+      importer: "crawl",
+      pages: [
+        { path: "about.html", html: doc(`<link rel="canonical" href="https://partner.test/a">`) },
+        { path: "index.html", html: doc(`<link rel="canonical" href="${ORIGIN}/">`) }
+      ]
+    });
+    expect(found.config.plugins.seo?.settings).toEqual({
+      origin: ORIGIN,
+      productionHosts: ["www.example.com"]
+    });
+    const homeless = discoverPlugins({
+      importer: "crawl",
+      pages: [
+        { path: "a.html", html: doc(`<link rel="canonical" href="https://partner.test/a">`) },
+        { path: "b.html", html: doc(`<link rel="canonical" href="${ORIGIN}/b">`) },
+        { path: "c.html", html: doc(`<link rel="canonical" href="${ORIGIN}/c">`) }
+      ]
+    });
+    expect(homeless.config.plugins.seo?.settings).toMatchObject({ origin: ORIGIN });
+  });
+
   it("falls back to the address the site was imported from", () => {
     const found = discoverPlugins({
       importer: "crawl",

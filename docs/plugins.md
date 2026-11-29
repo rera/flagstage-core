@@ -506,7 +506,7 @@ Flagstage's own analytics beacon is not routed through Tags yet.
 
 ### SEO
 
-SEO keeps search indexing intact when a site moves to Flagstage. It needs one setting to be useful: `origin`, the address of the live site, such as `https://www.example.com`. Discovery sets it from the canonical links of the imported pages, or from the address the site was imported from, and sets `productionHosts` to that host. Edit both on the plugin's page.
+SEO keeps search indexing intact when a site moves to Flagstage. It needs one setting to be useful: `origin`, the address of the live site, such as `https://www.example.com`. Discovery sets it from the canonical links of the imported pages (the home page's, or else the origin most pages name), or from the address the site was imported from, and sets `productionHosts` to that host. Edit both on the plugin's page.
 
 - Sitemaps are built from the pages of each build, so a publish regenerates them. `sitemap.xml` is an index. Each collection has its own file, `sitemap-{collection}.xml`, split at 50,000 URLs. A collection is the first part of the address (`groupBy` `path`) or the page's section (`section`). A page is left out when it has `noindex` or a canonical link that names another page. The site's own `404.html` and `410.html` are left out too.
 - The news sitemap, `news-sitemap.xml`, lists NewsArticle pages dated within `newsMaxAgeDays` (default 2), in the Google News format. A page is a NewsArticle when its JSON-LD says so, or when a `schemas` rule says so.

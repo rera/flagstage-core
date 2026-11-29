@@ -562,6 +562,26 @@ function discoverOrigin(
   return claims;
 }
 
+/**
+ * The home page's canonical origin, else the one most canonical links name,
+ * else the address the site was imported from. One page that names another
+ * site as canonical, such as a syndicated story, does not decide it.
+ */
+function chooseOrigin(claims: Claim[]): string | undefined {
+  const origins = (list: Claim[]) =>
+    list
+      .map((claim) => claim.config?.origin)
+      .filter((value): value is string => typeof value === "string");
+  const canonical = claims.filter((claim) => claim.label === "canonical");
+  const home = origins(canonical.filter((claim) => claim.page === "index.html"))[0];
+  if (home) return home;
+  const votes = new Map<string, number>();
+  for (const origin of origins(canonical)) votes.set(origin, (votes.get(origin) ?? 0) + 1);
+  let best: string | undefined;
+  for (const [origin, count] of votes) if (count > (votes.get(best ?? "") ?? 0)) best = origin;
+  return best ?? origins(claims)[0];
+}
+
 export const seoPlugin = registerPlugin({
   id: SEO_PLUGIN_ID,
   label: "SEO",
@@ -598,9 +618,7 @@ export const seoPlugin = registerPlugin({
     },
     discover: (page, ctx) => discoverOrigin(page, ctx.sourceUrl),
     importHints(claims: Claim[], ctx) {
-      const origin = claims
-        .map((claim) => claim.config?.origin)
-        .find((value): value is string => typeof value === "string");
+      const origin = chooseOrigin(claims);
       if (!origin) return null;
       const host = hostOf(origin);
       return {
