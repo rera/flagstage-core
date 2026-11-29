@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { DataObject } from "./data";
-import { fallbackTemplate, renderTemplate } from "./template";
+import { fallbackTemplate, renderTemplate, unboundPaths } from "./template";
 import { parseContentfulConfig } from "./config";
 import { CONTENT_TYPES } from "./fixtures";
 import { analyzeType } from "./model";
@@ -98,11 +98,102 @@ describe("template language", () => {
     expect(renderTemplate("a<!--cf:if image-->unclosed", data)).toBe("a<!--cf:if image-->unclosed");
   });
 
+  it("picks a branch with else and unless", () => {
+    expect(renderTemplate("<!--cf:if image-->a<!--cf:else-->b<!--cf:end-->", data)).toBe("a");
+    expect(renderTemplate("<!--cf:if nothing-->a<!--cf:else-->b<!--cf:end-->", data)).toBe("b");
+    expect(renderTemplate("<!--cf:unless nothing-->a<!--cf:end-->", data)).toBe("a");
+    expect(renderTemplate("<!--cf:unless image-->a<!--cf:else-->b<!--cf:end-->", data)).toBe("b");
+    expect(renderTemplate("<!--cf:each nothing-->x<!--cf:else-->none<!--cf:end-->", data)).toBe(
+      "none"
+    );
+    expect(
+      renderTemplate(
+        "<!--cf:if image--><!--cf:if nothing-->1<!--cf:else-->2<!--cf:end--><!--cf:else-->3<!--cf:end-->",
+        data
+      )
+    ).toBe("2");
+  });
+
+  it("leaves a stray else or end as text", () => {
+    expect(renderTemplate("a<!--cf:else-->b<!--cf:end-->c", data)).toBe(
+      "a<!--cf:else-->b<!--cf:end-->c"
+    );
+    expect(renderTemplate("<!--cf:if image-->a<!--cf:else-->b", data)).toBe(
+      "<!--cf:if image-->a<!--cf:else-->b"
+    );
+  });
+
+  it("names the item, limits rows, and numbers them", () => {
+    expect(
+      renderTemplate(
+        "<!--cf:each tags as tag limit=1-->{{cf.tag.label}}/{{cf.loop.index}} of {{cf.loop.count}}<!--cf:end-->",
+        data
+      )
+    ).toBe("Golf Tips/1 of 1");
+    expect(
+      renderTemplate(
+        "<!--cf:each tags--><!--cf:if loop.first-->first <!--cf:end-->{{cf.loop.index}}<!--cf:unless loop.last-->, <!--cf:end--><!--cf:end-->",
+        data
+      )
+    ).toBe("first 1, 2");
+    expect(
+      renderTemplate(
+        "<!--cf:each tags as tag--><!--cf:each words as word-->{{cf.tag.label}}{{cf.word}}{{cf.loop.index}} <!--cf:end--><!--cf:end-->",
+        data
+      )
+    ).toBe("Golf Tipsa1 Golf Tipsb2 Newsa1 Newsb2 ");
+  });
+
+  it("only lets safe addresses into a link", () => {
+    const links: DataObject = {
+      a: "https://example.com/x?y=1&z=2",
+      b: "javascript:alert(1)",
+      c: "/stories",
+      d: 'https://example.com/"onmouseover="x'
+    };
+    expect(renderTemplate('<a href="{{cf.a|href}}">', links)).toBe(
+      '<a href="https://example.com/x?y=1&amp;z=2">'
+    );
+    expect(renderTemplate('<a href="{{cf.b|href}}">', links)).toBe('<a href="#">');
+    expect(renderTemplate('<a href="{{cf.c|href}}">', links)).toBe('<a href="/stories">');
+    expect(renderTemplate('<a href="{{cf.d|href}}">', links)).not.toContain('"onmouseover');
+  });
+
+  it("lists the placeholders that have no value on a page", () => {
+    const template =
+      "{{cf.title}}{{cf.summary}}<!--cf:if image-->{{cf.image.src}}<!--cf:end--><!--cf:if nothing-->{{cf.gone}}<!--cf:end--><!--cf:each tags-->{{cf.item.nope}}<!--cf:end--><p>{{cf.author.role}}</p>";
+    expect(unboundPaths(template, data)).toEqual(["author.role", "summary"]);
+    expect(unboundPaths("{{cf.title}}", data)).toEqual([]);
+  });
+
   it("writes JSON strings safe for a script tag", () => {
     expect(renderTemplate('{"h":"{{cf.title|json}}"}', data)).toBe(
       '{"h":"Tom & \\"Jerry\\" \\u003cb>"}'
     );
     expect(() => JSON.parse(renderTemplate('{"h":"{{cf.title|json}}"}', data))).not.toThrow();
+  });
+
+  it("lists plain fields and references in a plain page, and leaves each out when empty", () => {
+    const config = parseContentfulConfig({ spaceId: "56u5qdsjym8c" });
+    const event = CONTENT_TYPES.find((type) => type.sys.id === "event");
+    if (!event) throw new Error("fixture");
+    const template = fallbackTemplate(analyzeType(event, config), "en");
+    const full = renderTemplate(template, {
+      title: "Open",
+      venue: "Lakeside",
+      endDate: { iso: "2026-05-17T00:00:00Z" },
+      tour: { title: "Pro Tour" },
+      tourHtml: { html: "<aside>Pro Tour</aside>", text: "" }
+    });
+    expect(full).toContain("<dt>venue</dt><dd>Lakeside</dd>");
+    expect(full).toContain("<dt>endDate</dt><dd>May 17, 2026</dd>");
+    expect(full).toContain(
+      '<section class="cf-references"><h2>Tour</h2><aside>Pro Tour</aside></section>'
+    );
+    const bare = renderTemplate(template, { title: "Open" });
+    expect(bare).not.toContain("<dt>");
+    expect(bare).not.toContain("cf-references");
+    expect(unboundPaths(template, { title: "Open" })).toEqual([]);
   });
 
   it("builds a plain page from a content type", () => {

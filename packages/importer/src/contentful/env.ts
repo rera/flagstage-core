@@ -1,6 +1,7 @@
 import type { AreaCollector } from "./areas";
 import type { AssetPlan } from "./assets";
 import type { ContentGraph } from "./graph";
+import type { Resolved } from "./locale";
 import type { ModelAnalysis } from "./model";
 import type { PageIndex } from "./pages";
 
@@ -9,6 +10,12 @@ export type RenderNote = {
   page: string;
   kind: string;
   detail: string;
+};
+
+/** Where embedded forms post, and a place to record them so the Forms plugin can list them. */
+export type FormSink = {
+  action(formKey: string): string;
+  add(form: { formKey: string; name: string; page: string }): void;
 };
 
 /** Everything a renderer reads. Renderers never fetch. */
@@ -23,6 +30,10 @@ export type RenderEnv = {
   page: { id: string; path: string; type: string };
   /** Embedded entries being rendered, outermost first. Stops a cycle. */
   stack: string[];
+  /** Renders an embedded entry from a template derived for its type. Null means use the generic markup. */
+  embedTemplate?: (entry: Resolved, env: RenderEnv) => string | null;
+  /** Set by an import that can store form submissions. Without it, an embedded form is left as an area. */
+  forms?: FormSink;
 };
 
 export function escapeHtml(value: string): string {

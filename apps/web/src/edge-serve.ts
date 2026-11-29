@@ -1,4 +1,10 @@
-import { EDGE_FILE, parseEdgeRules, resolveEdge, type EdgeAction } from "@flagstage/plugins";
+import {
+  EDGE_FILE,
+  edgeHeaders,
+  parseEdgeRules,
+  resolveEdge,
+  type EdgeAction
+} from "@flagstage/plugins";
 import type { BlobStore } from "@flagstage/storage";
 
 import { servePublicFile } from "./public-file";
@@ -6,6 +12,17 @@ import { servePublicFile } from "./public-file";
 const decoder = new TextDecoder();
 const cache = new Map<string, { at: number; rules: ReturnType<typeof parseEdgeRules> }>();
 const TTL_MS = 5_000;
+
+async function edgeRulesFor(store: BlobStore, storagePrefix: string) {
+  let hit = cache.get(storagePrefix);
+  if (!hit || Date.now() - hit.at > TTL_MS) {
+    const object = await servePublicFile(store, storagePrefix, `/${EDGE_FILE}`);
+    hit = { at: Date.now(), rules: object ? parseEdgeRules(decoder.decode(object.body)) : [] };
+    if (cache.size > 200) cache.clear();
+    cache.set(storagePrefix, hit);
+  }
+  return hit.rules;
+}
 
 /**
  * The edge rules a snapshot's build emitted, applied to one request. The app's
@@ -18,13 +35,50 @@ export async function edgeActionFor(
   request: Request,
   requestPath: string
 ): Promise<EdgeAction | null> {
-  let hit = cache.get(storagePrefix);
-  if (!hit || Date.now() - hit.at > TTL_MS) {
-    const object = await servePublicFile(store, storagePrefix, `/${EDGE_FILE}`);
-    hit = { at: Date.now(), rules: object ? parseEdgeRules(decoder.decode(object.body)) : [] };
-    if (cache.size > 200) cache.clear();
-    cache.set(storagePrefix, hit);
+  const rules = await edgeRulesFor(store, storagePrefix);
+  if (rules.length === 0) return null;
+  return resolveEdge(rules, requestPath, new URL(request.url).searchParams);
+}
+
+/**
+ * Serve one path of a snapshot the way a published host does: edge rules
+ * first, then the file, then the site's `404.html` or `410.html` with the
+ * right status. Headers from `response-header` rules apply to the request's
+ * own host, which is never a production host, so a preview is never indexed.
+ * `base` is the route's own path, so a redirect stays inside the preview.
+ */
+export async function servePreview(input: {
+  store: BlobStore;
+  storagePrefix: string;
+  request: Request;
+  requestPath: string;
+  base: string;
+  headers?: Record<string, string>;
+}): Promise<Response> {
+  const rules = await edgeRulesFor(input.store, input.storagePrefix);
+  const url = new URL(input.request.url);
+  const extra = { ...input.headers, ...edgeHeaders(rules, url.hostname) };
+  const respond = (body: BodyInit | null, status: number, type: string) =>
+    new Response(body, { status, headers: { "content-type": type, ...extra } });
+  const failed = async (status: 404 | 410, fallback: string) => {
+    const page = await servePublicFile(input.store, input.storagePrefix, `/${status}.html`);
+    return page
+      ? respond(Buffer.from(page.body), status, page.contentType)
+      : respond(fallback, status, "text/plain; charset=utf-8");
+  };
+  let requestPath = input.requestPath;
+  const action = rules.length > 0 ? resolveEdge(rules, requestPath, url.searchParams) : null;
+  if (action?.type === "gone") return failed(410, "Gone");
+  if (action?.type === "redirect") {
+    const inside = action.to.startsWith("/") && !action.to.startsWith("//");
+    const location = new URL(inside ? `${input.base}${action.to}` : action.to, input.request.url);
+    return new Response(null, {
+      status: action.status,
+      headers: { location: location.toString(), ...extra }
+    });
   }
-  if (hit.rules.length === 0) return null;
-  return resolveEdge(hit.rules, requestPath, new URL(request.url).searchParams);
+  if (action?.type === "rewrite") requestPath = action.path;
+  const object = await servePublicFile(input.store, input.storagePrefix, requestPath);
+  if (!object) return failed(404, "Not found");
+  return respond(Buffer.from(object.body), 200, object.contentType);
 }

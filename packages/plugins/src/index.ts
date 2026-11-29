@@ -38,6 +38,7 @@ export {
   EDGE_FILE,
   matchesOriginPath,
   parseEdgeRules,
+  edgeHeaders,
   parseOrigin,
   resolveEdge,
   resolveOrigin,
@@ -128,3 +129,21 @@ export {
 } from "./builtin/feeds-schema";
 export { LIVE_PLUGIN_ID, feedFiles, livePlugin } from "./builtin/live";
 export { ORIGIN_ROUTES_PLUGIN_ID, originRoutesPlugin } from "./builtin/origin-routes";
+export {
+  REDIRECTS_PLUGIN_ID,
+  REDIRECT_MAP_KIND,
+  followsMoves,
+  redirectsAfterMoves,
+  redirectsPlugin
+} from "./builtin/redirects";
+export { SEO_PLUGIN_ID, seoPlugin, type SeoFacts } from "./builtin/seo";
+export {
+  detectPageMoves,
+  formatRule,
+  makeRule,
+  mergeRules,
+  parseRedirectMap,
+  parseRuleLine,
+  parseRuleLines,
+  type RedirectRule
+} from "./redirect-rules";

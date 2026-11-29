@@ -52,6 +52,23 @@ describe("planEdgeKeys", () => {
     expect([...keys.keys()].filter((key) => key.includes("example.com"))).toEqual([]);
   });
 
+  it("writes no key for a rule the viewer-request function cannot apply", () => {
+    const keys = planEdgeKeys(
+      ["a.example.com"],
+      [
+        { kind: "redirect", from: "/old/*", to: "/new/$1" },
+        { kind: "redirect", from: "/?p=42", to: "/news/hello/" },
+        { kind: "gone", from: "/retired" },
+        { kind: "response-header", name: "X-Robots-Tag", value: "noindex" },
+        { kind: "redirect", from: "/exact", to: "/there" }
+      ]
+    );
+    expect(Object.fromEntries(keys)).toEqual({
+      "@r:a.example.com/exact": "301 /there",
+      "@e:a.example.com": "r"
+    });
+  });
+
   it("keeps the first rule for a path, as resolveEdge does", () => {
     const keys = planEdgeKeys(
       ["a.example.com"],
