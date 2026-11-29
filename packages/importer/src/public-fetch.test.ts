@@ -74,6 +74,14 @@ describe("public fetch", () => {
     expect(seen).toEqual(["https://www.example.com/a"]);
   });
 
+  it("refuses a response whose declared size exceeds the public fetch limit", async () => {
+    const fetch = async () =>
+      new Response("x", { headers: { "content-length": String(32 * 1024 * 1024 + 1) } });
+    await expect(
+      publicFetch({ fetch, resolve, env: {} })("https://www.example.com/large")
+    ).rejects.toThrow(/32 MB/);
+  });
+
   it.each([
     "http://localhost:8080/",
     "http://127.0.0.1/",

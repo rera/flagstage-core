@@ -1,4 +1,5 @@
 import type { CapturedFile, PageFetch } from "./types";
+import { MAX_PUBLIC_FETCH_BYTES } from "./public-fetch";
 
 export type AssetRequest = {
   id: string;
@@ -66,6 +67,14 @@ export async function downloadAssets(
             continue;
           }
           const contentType = request.contentType || response.contentType;
+          if (response.body.byteLength > MAX_PUBLIC_FETCH_BYTES) {
+            notes.push({
+              id: request.id,
+              reason: "The file is larger than the 32 MB asset limit."
+            });
+            missing.push(`/${request.path}`);
+            continue;
+          }
           if (isActiveContent(contentType)) {
             notes.push({
               id: request.id,
