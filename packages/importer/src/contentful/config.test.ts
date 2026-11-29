@@ -29,7 +29,18 @@ describe("Contentful settings", () => {
     [
       { spaceId: "56u5qdsjym8c", contentTypes: { story: { urlPattern: "story/{slug}" } } },
       /Start the URL pattern with/
-    ]
+    ],
+    ...[
+      "/story?slug={slug}",
+      "/story/{slug}#top",
+      "/story\\{slug}",
+      "/../outside/{slug}",
+      "/a/./{slug}",
+      "/%2e%2e/{slug}"
+    ].map((urlPattern): [object, RegExp] => [
+      { spaceId: "56u5qdsjym8c", contentTypes: { story: { urlPattern } } },
+      /contentTypes\.story\.urlPattern: A URL pattern is a plain path/
+    ])
   ])("rejects %j", (input, message) => {
     expect(() => parseContentfulConfig(input)).toThrow(ContentfulConfigError);
     expect(() => parseContentfulConfig(input)).toThrow(message);

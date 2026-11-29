@@ -93,7 +93,7 @@ A pattern maps an entry to the path of its published page.
 | `{yyyy}` `{mm}` `{dd}` | Year, month, and day of the entry's date field, or of its first publication. |
 | `{type}` `{id}`        | The content type ID and the entry ID.                                        |
 
-A slash inside a field value is kept, so `route: "partner/golf"` works. A value is decoded before it is split, so `%2F` is a slash too. A value with a `..` segment, plain or encoded, gives no path and the entry is skipped. A pattern with no `{token}` is one page, such as `/stories`. If a pattern has no value for an entry, the entry is listed under skipped pages. If two entries give the same path, the older keeps it, the other gets a short ID suffix, and the report lists both.
+A slash inside a field value is kept, so `route: "partner/golf"` works. A value is decoded before it is split, so `%2F` is a slash too. A value with a `..` segment, plain or encoded, gives no path and the entry is skipped. A pattern is a plain path: settings with `?`, `#`, `\`, or a `.` or `..` segment are rejected, because pages are stored by path. A pattern with no `{token}` is one page, such as `/stories`. If a pattern has no value for an entry, the entry is listed under skipped pages. If two entries give the same path, the older keeps it, the other gets a short ID suffix, and the report lists both.
 
 When no pattern is set, a page type gets `/<type-id-in-kebab-case>/{slug}` and a warning. Set the pattern to match the live site.
 

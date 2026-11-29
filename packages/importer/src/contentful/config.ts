@@ -110,8 +110,28 @@ export function parseContentfulConfig(value: unknown): ContentfulConfig {
         `Invalid Contentful settings. contentTypes.${id}.urlPattern: Start the URL pattern with /.`
       );
     }
+    if (pattern && !isPlainPathPattern(pattern)) {
+      throw new ContentfulConfigError(
+        `Invalid Contentful settings. contentTypes.${id}.urlPattern: A URL pattern is a plain path. Leave out ?, #, \\, and . or .. segments.`
+      );
+    }
   }
   return parsed.data;
+}
+
+/**
+ * Pages are stored by path, so a query or fragment in the pattern would give
+ * two entries the same file. The `{token}` values are cleaned separately.
+ */
+function isPlainPathPattern(pattern: string): boolean {
+  let text = pattern.replace(/\{[^{}]*\}/g, "x");
+  try {
+    text = decodeURIComponent(text);
+  } catch {
+    return false;
+  }
+  if (/[?#\\]/.test(text)) return false;
+  return !text.split("/").some((segment) => segment === "." || segment === "..");
 }
 
 const HOSTS = {
