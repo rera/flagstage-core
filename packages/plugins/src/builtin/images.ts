@@ -251,7 +251,8 @@ function srcsetProviders(tag: string): Provider[] {
       if (value !== width) continue;
       const rest = new URL(url);
       rest.searchParams.delete(param);
-      const key = `${url.hostname.toLowerCase()}\n${param}\n${rest.origin}${rest.pathname}`;
+      rest.searchParams.sort();
+      const key = `${url.hostname.toLowerCase()}\n${param}\n${rest.toString()}`;
       const list = groups.get(key) ?? [];
       list.push({ param, width: Number(width) });
       groups.set(key, list);

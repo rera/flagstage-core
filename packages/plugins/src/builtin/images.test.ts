@@ -191,6 +191,15 @@ describe("discovery", () => {
     expect(result.report.accepted[0]).toMatchObject({ plugin: "images", label: "images" });
   });
 
+  it("does not learn a provider when srcset candidates change more than the width", () => {
+    const result = found(
+      '<img src="https://cdn.example.net/a.jpg" srcset="https://cdn.example.net/a.jpg?w=480&fit=cover 480w, https://cdn.example.net/a.jpg?w=960&fit=contain 960w" alt="">'
+    );
+
+    expect(result.config.plugins.images?.enabled).toBe(true);
+    expect(result.config.plugins.images?.settings).toEqual({});
+  });
+
   it("turns the plugin on for any page with images, and says which other hosts it left alone", () => {
     const result = found(
       '<img src="/a.jpg" alt=""><img src="https://cdn.example.net/b.jpg" alt="">'
