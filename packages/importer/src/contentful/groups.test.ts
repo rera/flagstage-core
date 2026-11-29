@@ -227,9 +227,17 @@ describe("template groups", () => {
       for (const slug of ["summer-open", "autumn-classic", "winter-cup"]) {
         expect(page(`events/${slug}/index.html`)).not.toContain("scores.partner.example");
       }
+      const areas = JSON.parse(page(".flagstage/contentful/areas.json")).areas as Array<{
+        origin: string;
+        contentType: string;
+        evidence: string;
+      }>;
       expect(
-        result.report.plugins.some(
-          (item) => item.page === "(every eventPage page)" && /iframe/.test(item.detail)
+        areas.some(
+          (area) =>
+            area.origin === "template" &&
+            area.contentType === "eventPage" &&
+            /iframe/.test(area.evidence)
         )
       ).toBe(true);
     });

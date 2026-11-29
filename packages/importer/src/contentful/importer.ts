@@ -11,7 +11,7 @@ import type {
   RedirectRule,
   SkippedPage
 } from "../types";
-import { AreaCollector, handOffAreas, type DetectedArea } from "./areas";
+import { AreaCollector, areaRecord, entrySource, type DetectedArea } from "./areas";
 import { AssetPlan } from "./assets";
 import { CdaClient, type ApiFetch } from "./client";
 import {
@@ -302,7 +302,8 @@ async function runContentful(
         files.push({
           path: storagePath(path),
           body: ENCODER.encode(html),
-          contentType: "text/html; charset=utf-8"
+          contentType: "text/html; charset=utf-8",
+          source: entrySource(entry)
         });
         pagePaths[id] = path;
         done += 1;
@@ -389,7 +390,6 @@ async function runContentful(
     }
   }
   detected.sort((left, right) => (left.id < right.id ? -1 : 1));
-  const handOff = handOffAreas(detected);
 
   const collections = collectionFiles(load, model, pages, graph);
   const state = nextState({
@@ -409,7 +409,7 @@ async function runContentful(
       contentType: "application/json"
     },
     ...collections,
-    ...handOff.files,
+    ...areaRecord(detected),
     {
       path: REPORT_PATH,
       body: ENCODER.encode(
@@ -460,7 +460,6 @@ async function runContentful(
       forms: templates.crawl.report.forms,
       plugins: [
         ...templates.crawl.report.plugins,
-        ...handOff.plugins,
         ...noteItems(notes),
         ...assetNoteItems(assets.notes),
         ...unresolvedItems(load),
