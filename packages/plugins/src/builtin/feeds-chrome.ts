@@ -131,12 +131,19 @@ function clean(value: string): string {
   return decodeEntities(value).replace(/\s+/g, " ").trim();
 }
 
+export function isSafeHref(value: string): boolean {
+  const href = value.trim();
+  const normalized = href.replace(/[\u0000-\u0020]/g, "");
+  return (
+    normalized !== "" &&
+    !normalized.startsWith("#") &&
+    !/^(?:javascript|data|vbscript):/i.test(normalized)
+  );
+}
+
 function hrefOf(anchor: Element | undefined): string | undefined {
   const href = anchor?.attrs.get("href")?.trim() ?? "";
-  if (href === "" || href.startsWith("#") || /^(?:javascript|data|vbscript):/i.test(href)) {
-    return undefined;
-  }
-  return href;
+  return isSafeHref(href) ? href : undefined;
 }
 
 function itemFor(

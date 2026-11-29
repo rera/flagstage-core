@@ -178,7 +178,7 @@ describe("navigation and footer from an include", () => {
   });
 
   it("keeps a parent that is only a label, and drops placeholders and script links", () => {
-    const html = `<nav><ul><li><button>Play</button><ul><li><a href="/golf">Golf</a></li></ul></li><li><a href="#">Soon</a></li><li><a href="javascript:void(0)">Run</a></li></ul></nav>`;
+    const html = `<nav><ul><li><button>Play</button><ul><li><a href="/golf">Golf</a></li></ul></li><li><a href="#">Soon</a></li><li><a href="javascript:void(0)">Run</a></li><li><a href="java&#10;script:alert(1)">Also run</a></li></ul></nav>`;
     expect(navigationFrom(html)).toEqual([
       { label: "Play", children: [{ label: "Golf", href: "/golf" }] }
     ]);
@@ -376,6 +376,11 @@ describe("the Feeds plugin", () => {
       schema?.safeParse({ alerts: [{ id: "a", message: "x", startsAt: "soon" }] }).success
     ).toBe(false);
     expect(schema?.safeParse({ alerts: [{ id: "a b", message: "x" }] }).success).toBe(false);
+    expect(
+      schema?.safeParse({
+        alerts: [{ id: "a", message: "x", href: "java\nscript:alert(1)" }]
+      }).success
+    ).toBe(false);
   });
 
   it("writes an entry feed per page and a newest-first list per type", () => {

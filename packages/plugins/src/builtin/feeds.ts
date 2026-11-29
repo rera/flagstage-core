@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { registerPlugin } from "../registry";
 import type { GeneratedFile, PageFacts } from "../types";
-import { footerFrom, navigationFrom, resolveIncludes } from "./feeds-chrome";
+import { footerFrom, isSafeHref, navigationFrom, resolveIncludes } from "./feeds-chrome";
 import {
   FEEDS_FORMAT_VERSION,
   FEED_SCHEMA_NAMES,
@@ -31,7 +31,11 @@ const alertSchema = z
       .regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/, "Use letters, digits, dashes, and underscores."),
     message: z.string().min(1).max(500),
     level: z.enum(["info", "warning", "critical"]).default("info"),
-    href: z.string().max(2000).optional(),
+    href: z
+      .string()
+      .max(2000)
+      .refine(isSafeHref, "Use a site path or a safe full address.")
+      .optional(),
     startsAt: instant.optional(),
     endsAt: instant.optional()
   })
