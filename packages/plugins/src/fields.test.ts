@@ -94,6 +94,8 @@ describe("renderFields", () => {
     expect(() => renderFields("{{#if a}}x", {})).toThrow(TemplateError);
     expect(() => renderFields("x{{/if}}", {})).toThrow(TemplateError);
     expect(() => renderFields("{{#each a}}x{{/if}}", {})).toThrow(TemplateError);
+    expect(() => renderFields("{{#if a}}x{{/unless}}", {})).toThrow(TemplateError);
+    expect(() => renderFields("{{#unless a}}x{{/if}}", {})).toThrow(TemplateError);
     expect(() => renderFields("{{else}}", {})).toThrow(TemplateError);
   });
 });

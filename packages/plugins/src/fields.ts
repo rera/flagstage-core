@@ -55,7 +55,7 @@ export function renderFields(
 
 function parse(template: string): Node[] {
   const root: Node[] = [];
-  const stack: Array<{ node: Node; list: Node[]; kind: "if" | "each" }> = [];
+  const stack: Array<{ node: Node; list: Node[]; kind: "if" | "unless" | "each" }> = [];
   let list = root;
   let cursor = 0;
   for (const match of template.matchAll(TAG)) {
@@ -67,13 +67,17 @@ function parse(template: string): Node[] {
     if (start > cursor) list.push({ kind: "text", text: template.slice(cursor, start) });
     cursor = start + match[0].length;
     if (body.startsWith("#if ") || body.startsWith("#unless ") || body.startsWith("#each ")) {
-      const kind = body.startsWith("#each") ? "each" : "if";
+      const kind = body.startsWith("#each")
+        ? "each"
+        : body.startsWith("#unless")
+          ? "unless"
+          : "if";
       const name = body.slice(body.indexOf(" ") + 1).trim();
       if (!NAME.test(name)) throw new TemplateError(`Not a field name: ${match[0]}`);
       const node: Node =
         kind === "each"
           ? { kind: "each", name, body: [] }
-          : { kind: "if", name, negate: body.startsWith("#unless"), then: [], otherwise: [] };
+          : { kind: "if", name, negate: kind === "unless", then: [], otherwise: [] };
       list.push(node);
       stack.push({ node, list, kind });
       list = node.kind === "each" ? node.body : node.then;
@@ -85,7 +89,7 @@ function parse(template: string): Node[] {
       list = top.node.otherwise;
     } else if (body === "/if" || body === "/unless" || body === "/each") {
       const top = stack.pop();
-      const want = body === "/each" ? "each" : "if";
+      const want = body.slice(1);
       if (!top || top.kind !== want) throw new TemplateError(`${match[0]} closes nothing.`);
       list = top.list;
     } else if (isBlock) {
@@ -96,8 +100,9 @@ function parse(template: string): Node[] {
   }
   if (stack.length > 0) {
     const open = stack[stack.length - 1]?.node;
+    const kind = stack[stack.length - 1]?.kind;
     throw new TemplateError(
-      `{{#${open?.kind === "each" ? "each" : "if"} ${open && "name" in open ? open.name : ""}}} is never closed.`
+      `{{#${kind} ${open && "name" in open ? open.name : ""}}} is never closed.`
     );
   }
   if (cursor < template.length) root.push({ kind: "text", text: template.slice(cursor) });
