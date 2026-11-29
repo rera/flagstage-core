@@ -289,6 +289,21 @@ describe("template groups", () => {
       expect(result.forms.map((item) => item.formKey)).toEqual(["entry-leadForm1"]);
     });
 
+    it("keeps the site's own form inside a section that is not a form entry", async () => {
+      const harness = editedSite((html) =>
+        html.replace(
+          /(<section class="sx sx-cta">[\s\S]*?)(<\/section>)/g,
+          '$1<form action="/newsletter" method="post"><input type="email" name="email"><button>Join</button></form>$2'
+        )
+      );
+      const imported = await harness.run();
+      const html = textOf(imported, "long/venture-fund/index.html");
+      const cta = /<section class="sx sx-cta">[\s\S]*?<\/section>/.exec(html)?.[0] ?? "";
+      const action = /<form[^>]*action="https:\/\/app\.test\/f\/[^/]+\/([^"]+)"/.exec(cta)?.[1];
+      expect(action).toBeDefined();
+      expect(imported.forms.map((item) => item.formKey)).toContain(action);
+    });
+
     it("does not record a form that only the sampled pages rendered", async () => {
       const harness = editedSite((html) =>
         html.replace(/<form action="\/contact"[\s\S]*?<\/form>/g, '<div class="vendor-form"></div>')

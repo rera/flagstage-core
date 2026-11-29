@@ -5,7 +5,7 @@ import type { ContentGraph } from "./graph";
 import { isLink, type Resolved } from "./locale";
 import type { ModelAnalysis } from "./model";
 import { refineTemplate } from "./refine";
-import { renderForm } from "./sections";
+import { isFormEntry, renderForm } from "./sections";
 import { renderTemplate } from "./template";
 
 /**
@@ -66,8 +66,11 @@ export function deriveEmbedTemplates(input: {
       seen.add(target.id);
       const data = buildData(target, input.envFor(target), input.fieldTypes);
       const list = byType.get(target.type) ?? [];
-      // A form keeps its generated markup: its fields, and the key its submissions are stored under, are per entry.
-      const html = row.html.replace(/<form[\s>][\s\S]*?<\/form>/i, "{{{cf.formHtml}}}");
+      // A form entry keeps its generated markup: its fields, and the key its submissions are stored under,
+      // are per entry. A form in any other section is the site's own, and stays as the crawl mapped it.
+      const html = isFormEntry(target)
+        ? row.html.replace(/<form[\s>][\s\S]*?<\/form>/i, "{{{cf.formHtml}}}")
+        : row.html;
       list.push({ url: page.url, html, data, candidates: candidatesOf(data) });
       byType.set(target.type, list);
     }

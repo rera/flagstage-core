@@ -241,6 +241,10 @@ function collection(entry: Resolved, env: RenderEnv): string {
   );
 }
 
+export function isFormEntry(entry: Resolved): boolean {
+  return shapeOf(entry)?.kind === "form";
+}
+
 /** The generated form for an entry that describes one, or null. A template keeps its own wrapper and shows this inside it. */
 export function renderForm(entry: Resolved, env: RenderEnv): string | null {
   const shape = shapeOf(entry);
