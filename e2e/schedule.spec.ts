@@ -39,13 +39,19 @@ test("schedules a publish a minute out and sees it go live", async ({ page }, te
     await expect(page.getByRole("button", { name: "Schedule" })).toBeVisible();
   }).toPass({ timeout: 60_000 });
 
-  await page.getByRole("button", { name: "Schedule" }).click();
+  const nextMonth = page.getByRole("button", { name: "Next month" });
+  await expect(async () => {
+    // A click that lands before the page hydrates does nothing, so click again until the form is open.
+    if (!(await nextMonth.isVisible()))
+      await page.getByRole("button", { name: "Schedule" }).click();
+    await expect(nextMonth).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 45_000 });
   const when = new Date(Date.now() + 70_000);
   when.setSeconds(0, 0);
   if (when.getTime() < Date.now() + 25_000) when.setMinutes(when.getMinutes() + 1);
   const monthTitle = when.toLocaleDateString("en-US", { month: "long", year: "numeric" });
   if (!(await page.getByText(monthTitle, { exact: true }).isVisible())) {
-    await page.getByRole("button", { name: "Next month" }).click();
+    await nextMonth.click();
   }
   await page
     .getByRole("button", {
