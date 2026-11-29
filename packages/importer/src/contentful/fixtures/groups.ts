@@ -21,7 +21,7 @@ import {
 
 /**
  * Fixtures for the page template groups: articles and hubs, section pages and
- * a home page, events and tours, and long landings. They extend the base
+ * a home page, events and series pages, and long landings. They extend the base
  * fixture space with the content types those pages need and add a stand-in
  * published front end for each. The markup is the fixture author's own, with
  * its own class names and one inline stylesheet, so a template derived from it
@@ -99,7 +99,7 @@ const GROUP_TYPES: ContentType[] = [
     assetLink("image"),
     entryLink("subNav", "subNav"),
     entryLink("quickLinks", "quickLinks"),
-    entryList("sections", "basicCta", "testimonialV2", "accordion", "sectionCards", "sectionTabs")
+    entryList("sections", "basicCta", "testimonial", "accordion", "sectionCards", "sectionTabs")
   ]),
   type("home", "title", [
     field("title", "Symbol", { required: true }),
@@ -124,12 +124,12 @@ const GROUP_TYPES: ContentType[] = [
     field("endDate", "Date"),
     field("venue", "Symbol"),
     assetLink("image"),
-    entryLink("tour", "tourPage"),
+    entryLink("series", "seriesPage"),
     entryList("relatedStories", "article"),
     entryList("partners", "partnerCard"),
-    field("scoreboard", "Symbol")
+    field("results", "Symbol")
   ]),
-  type("tourPage", "title", [
+  type("seriesPage", "title", [
     field("title", "Symbol", { required: true }),
     field("slug", "Symbol", { required: true }),
     field("summary", "Text"),
@@ -173,7 +173,7 @@ export const GROUP_CONTENT_TYPES = {
   sectionPage: { urlPattern: "/sections/{slug}" },
   home: { urlPattern: "/", role: "page" },
   eventPage: { urlPattern: "/events/{slug}" },
-  tourPage: { urlPattern: "/tours/{slug}" },
+  seriesPage: { urlPattern: "/series/{slug}" },
   longPage: { urlPattern: "/long/{slug}" },
   partnerLanding: { urlPattern: "/partners/{slug}" }
 } as const;
@@ -189,7 +189,7 @@ export const TEMPLATE_GROUPS: TemplateGroup[] = [
   {
     id: "articles",
     title: "Articles and stories",
-    samples: ["/articles/the-short-game-drill", "/hubs/news"]
+    samples: ["/articles/the-seed-starting-routine", "/hubs/news"]
   },
   {
     id: "sections",
@@ -199,51 +199,51 @@ export const TEMPLATE_GROUPS: TemplateGroup[] = [
   {
     id: "events",
     title: "Events",
-    samples: ["/events/summer-open", "/tours/pro-tour"]
+    samples: ["/events/summer-open", "/series/regional-series"]
   },
   {
     id: "long-form",
     title: "Long-form landings",
-    samples: ["/long/venture-fund", "/partners/golf-industry"]
+    samples: ["/long/venture-fund", "/partners/garden-industry"]
   }
 ];
 
 const ARTICLES: Array<[string, string, string, string]> = [
   [
-    "the-short-game-drill",
-    "The short game drill every beginner needs",
-    "A ten-minute routine to build a reliable chip.",
+    "the-seed-starting-routine",
+    "The seed-starting routine every beginner needs",
+    "A ten-minute routine to build a reliable start.",
     "Instruction"
   ],
   [
-    "reading-greens",
-    "How to read a green like a tour caddie",
-    "Three habits that save strokes on every putt.",
+    "reading-soil",
+    "How to read soil like a head gardener",
+    "Three habits that save time on every planting.",
     "Instruction"
   ],
   [
     "winter-demo-days",
     "Equipment notes from the winter demo days",
-    "Drivers, irons and wedges from the demo tent.",
+    "Spades, shears and trowels from the demo tent.",
     "Equipment"
   ],
   [
     "junior-numbers",
-    "Junior golf numbers keep climbing",
-    "Participation among players under 18 grew for a fourth year.",
+    "Junior gardening numbers keep climbing",
+    "Participation among members under 18 grew for a fourth year.",
     "News"
   ],
   [
-    "tournament-volunteers",
-    "Tournament volunteers get ready",
+    "event-volunteers",
+    "Event volunteers get ready",
     "Hundreds of volunteers start training in the new year.",
     "News"
   ],
   [
-    "course-of-the-month",
-    "Course of the month: Pinecrest Old Course",
-    "Why the links layout still sets the standard.",
-    "Courses"
+    "garden-of-the-month",
+    "Garden of the month: Pinecrest Old Garden",
+    "Why the terraced layout still sets the standard.",
+    "Gardens"
   ]
 ];
 
@@ -272,7 +272,15 @@ const doc = (...content: RichTextNode[]): RichTextDocument => ({
 });
 
 /** Every embedded entry type a story body can carry in this fixture space. */
-const EMBED_IDS = ["quote1", "table1", "social1", "coachPromo1", "cardA", "faq1", "promoStory"];
+const EMBED_IDS = [
+  "quote1",
+  "table1",
+  "social1",
+  "specialistPromo1",
+  "cardA",
+  "faq1",
+  "promoStory"
+];
 
 function articleBody(index: number, summary: string): RichTextDocument {
   const embeds = EMBED_IDS.filter((_, at) => index === 1 || (index + at) % 3 === 0).map((id) =>
@@ -290,7 +298,7 @@ function articleBody(index: number, summary: string): RichTextDocument {
         data: { uri: "https://www.example.org/guide" },
         content: [text("read the guide")]
       },
-      " before the next round."
+      " before the next season."
     ),
     embed("embedded-asset-block", "Asset", `asset00${(index % 3) + 1}`),
     block(
@@ -299,7 +307,7 @@ function articleBody(index: number, summary: string): RichTextDocument {
       block("list-item", p("Repeat the drill until it feels dull."))
     ),
     ...embeds,
-    block("blockquote", p("Every shot is a decision. Make the next one count.")),
+    block("blockquote", p("Every step is a decision. Make the next one count.")),
     p("Related coverage: ", embed("embedded-entry-inline", "Entry", `art${(index % 6) + 1}`))
   );
 }
@@ -343,7 +351,7 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
         publishDate: en(iso(T0 - index * DAY)),
         author: en(link("Entry", `person${(at % 3) + 1}`)),
         image: en(link("Asset", `asset00${(at % 3) + 1}`)),
-        heroCaption: en(`${title}. Photo: Fairway Golf.`),
+        heroCaption: en(`${title}. Photo: Acme Gardens.`),
         ...(index === 3 ? { heroVideo: en({ provider: "youtube", id: "yt0003" }) } : {}),
         section: en(section),
         body: en(articleBody(index, summary)),
@@ -360,7 +368,7 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
   add("hub1", "hub", {
     title: en("News"),
     slug: en("news"),
-    intro: en("The latest from the game."),
+    intro: en("The latest from the garden."),
     image: en(link("Asset", "asset001")),
     leadStory: en(link("Entry", "art1")),
     curated: en(["art2", "art3", "art4"].map((id) => link("Entry", id)))
@@ -368,7 +376,7 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
   add("hub2", "hub", {
     title: en("Instruction"),
     slug: en("instruction"),
-    intro: en("Lessons and drills from coaches."),
+    intro: en("Lessons and routines from mentors."),
     image: en(link("Asset", "asset002")),
     leadStory: en(link("Entry", "art2")),
     curated: en(["art1", "art5", "art6"].map((id) => link("Entry", id)))
@@ -385,7 +393,7 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
   add("faq1", "accordion", {
     title: en("Frequently asked questions"),
     items: en([
-      { q: "Who can partner?", a: "Any golf brand." },
+      { q: "Who can partner?", a: "Any garden brand." },
       { q: "How long is a partnership?", a: "Most run for three years." },
       { q: "Is there a fee?", a: "Fees depend on the program." }
     ])
@@ -405,7 +413,7 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
   add("sectionPage1", "sectionPage", {
     title: en("Partners overview"),
     slug: en("partners-overview"),
-    summary: en("How organizations work with the Fairway Golf."),
+    summary: en("How organizations work with Acme Gardens."),
     image: en(link("Asset", "asset001")),
     subNav: en(link("Entry", "subNav1")),
     quickLinks: en(link("Entry", "quick2")),
@@ -416,7 +424,7 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
   add("sectionPage2", "sectionPage", {
     title: en("Programs"),
     slug: en("programs"),
-    summary: en("Programs for every player."),
+    summary: en("Programs for every gardener."),
     image: en(link("Asset", "asset002")),
     subNav: en(link("Entry", "subNav1")),
     quickLinks: en(link("Entry", "quick2")),
@@ -445,9 +453,9 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
     limit: en(6)
   });
   add("home1", "home", {
-    title: en("Fairway Golf"),
-    heroHeadline: en("Grow the game"),
-    heroBody: en("Stories, events and programs from the Fairway Golf."),
+    title: en("Acme Gardens"),
+    heroHeadline: en("Grow together"),
+    heroBody: en("Stories, events and programs from Acme Gardens."),
     heroImage: en(link("Asset", "asset001")),
     strips: en([link("Entry", "strip1"), link("Entry", "strip2")]),
     collections: en([link("Entry", "collection1")])
@@ -456,23 +464,23 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
   const partners: Array<[string, string, string, string, string]> = [
     [
       "pcard1",
-      "Acme Golf",
-      "Clubs and balls for every level.",
-      "https://acme.example/golf",
+      "Acme Seeds",
+      "Tools and seeds for every level.",
+      "https://acme.example/seeds",
       "Visit Acme"
     ],
     [
       "pcard2",
-      "Fairway Bank",
-      "Financing for golf facilities.",
-      "https://fairway.example",
+      "Acme Bank",
+      "Financing for garden facilities.",
+      "https://bank.acme.example",
       "Learn more"
     ],
     [
       "pcard3",
-      "Greenline Turf",
-      "Turf care and equipment.",
-      "https://greenline.example",
+      "Rootline Supply",
+      "Soil care and equipment.",
+      "https://rootline.example",
       "See products"
     ]
   ];
@@ -486,24 +494,24 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
     });
   });
 
-  add("tour1", "tourPage", {
-    title: en("Pro Tour"),
-    slug: en("pro-tour"),
-    summary: en("Professional golf at the highest level."),
+  add("series1", "seriesPage", {
+    title: en("Regional Series"),
+    slug: en("regional-series"),
+    summary: en("Competitive gardening at the highest level."),
     image: en(link("Asset", "asset002")),
     relatedStories: en(["art1", "art4"].map((id) => link("Entry", id))),
     partners: en(["pcard1", "pcard2"].map((id) => link("Entry", id)))
   });
-  add("tour2", "tourPage", {
-    title: en("Senior Tour"),
-    slug: en("senior-tour"),
-    summary: en("Champions of the game, back on the course."),
+  add("series2", "seriesPage", {
+    title: en("Veterans Series"),
+    slug: en("veterans-series"),
+    summary: en("Veterans of the hobby, back in the field."),
     image: en(link("Asset", "asset003")),
     relatedStories: en(["art2", "art5"].map((id) => link("Entry", id))),
     partners: en(["pcard3"].map((id) => link("Entry", id)))
   });
   const events: Array<[string, string, string, string]> = [
-    ["ev1", "summer-open", "Summer Open", "Lakeside Golf Club"],
+    ["ev1", "summer-open", "Summer Open", "Lakeside Garden Club"],
     ["ev2", "autumn-classic", "Autumn Classic", "Pinecrest Resort"],
     ["ev3", "winter-cup", "Winter Cup", "Baywood Club"]
   ];
@@ -511,17 +519,17 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
     add(id, "eventPage", {
       title: en(title),
       slug: en(slug),
-      summary: en(`${title} brings the tour to ${venue}.`),
+      summary: en(`${title} brings the series to ${venue}.`),
       startDate: en(iso(T0 + (at + 10) * DAY)),
       endDate: en(iso(T0 + (at + 13) * DAY)),
       venue: en(venue),
       image: en(link("Asset", `asset00${at + 1}`)),
-      tour: en(link("Entry", at % 2 === 0 ? "tour1" : "tour2")),
+      series: en(link("Entry", at % 2 === 0 ? "series1" : "series2")),
       relatedStories: en([`art${at + 1}`, `art${at + 3}`].map((entryId) => link("Entry", entryId))),
       partners: en(
         (at % 2 === 0 ? ["pcard1", "pcard2"] : ["pcard3"]).map((entryId) => link("Entry", entryId))
       ),
-      scoreboard: en(slug)
+      results: en(slug)
     });
   });
 
@@ -543,38 +551,38 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
     submitText: en("Send message")
   });
   add("longPage1", "longPage", {
-    title: en("Golf Venture Fund"),
+    title: en("Garden Venture Fund"),
     slug: en("venture-fund"),
-    summary: en("A fund that backs the businesses growing golf."),
+    summary: en("A fund that backs the businesses growing gardening."),
     image: en(link("Asset", "asset001")),
     sections: en(["timeline1", "faq1", "leadForm1", "ctaPartner"].map((id) => link("Entry", id)))
   });
   add("longPage2", "longPage", {
     title: en("Facility grants"),
     slug: en("facility-grants"),
-    summary: en("Grants for clubs and municipal courses."),
+    summary: en("Grants for clubs and municipal gardens."),
     image: en(link("Asset", "asset002")),
     sections: en(["timeline1", "leadForm1"].map((id) => link("Entry", id)))
   });
   add("longPage3", "longPage", {
     title: en("Junior programs"),
     slug: en("junior-programs"),
-    summary: en("Getting young players started."),
+    summary: en("Getting young gardeners started."),
     image: en(link("Asset", "asset003")),
     sections: en(["faq1", "timeline1", "ctaPartner"].map((id) => link("Entry", id)))
   });
   add("pl1", "partnerLanding", {
-    title: en("Golf industry partners"),
-    slug: en("golf-industry"),
-    summary: en("Work with the region's largest golf organization."),
+    title: en("Garden industry partners"),
+    slug: en("garden-industry"),
+    summary: en("Work with the region's largest gardening organization."),
     image: en(link("Asset", "asset001")),
     promo: en(link("Entry", "ctaPartner")),
     partners: en(["pcard1", "pcard2", "pcard3"].map((id) => link("Entry", id)))
   });
   add("pl2", "partnerLanding", {
-    title: en("Turf and equipment partners"),
-    slug: en("turf-equipment"),
-    summary: en("Suppliers who keep courses in shape."),
+    title: en("Soil and equipment partners"),
+    slug: en("soil-equipment"),
+    summary: en("Suppliers who keep gardens in shape."),
     image: en(link("Asset", "asset002")),
     promo: en(link("Entry", "ctaPartner")),
     partners: en(["pcard3", "pcard1"].map((id) => link("Entry", id)))
@@ -582,7 +590,7 @@ export function buildGroupSpace(options: SpaceOptions = {}): FixtureSpace {
   add("pl3", "partnerLanding", {
     title: en("Financial partners"),
     slug: en("financial"),
-    summary: en("Banks and lenders who finance golf."),
+    summary: en("Banks and lenders who finance gardens."),
     image: en(link("Asset", "asset003")),
     promo: en(link("Entry", "ctaPartner")),
     partners: en(["pcard2", "pcard3"].map((id) => link("Entry", id)))
@@ -638,7 +646,7 @@ figure{margin:16px 0}img{max-width:100%;height:auto;display:block}
 .strip__item{border:1px solid #cfd8cf;padding:12px;border-radius:6px}
 .partners{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.partner{border:1px solid #cfd8cf;padding:12px;border-radius:6px}
 .partner img{height:64px;object-fit:contain}
-.scoreboard{width:100%;height:160px;border:1px solid #cfd8cf;background:#fafafa}
+.results{width:100%;height:160px;border:1px solid #cfd8cf;background:#fafafa}
 .facts{display:flex;gap:24px;font:14px sans-serif;margin:8px 0}
 .site-footer{border-top:1px solid #cfd8cf;padding:16px 24px;font:14px sans-serif}
 </style>`;
@@ -675,7 +683,7 @@ export function createGroupSite(space: FixtureSpace, options: GroupSiteOptions =
     hub: (entry) => `/hubs/${str(entry, "slug")}`,
     sectionPage: (entry) => `/sections/${str(entry, "slug")}`,
     eventPage: (entry) => `/events/${str(entry, "slug")}`,
-    tourPage: (entry) => `/tours/${str(entry, "slug")}`,
+    seriesPage: (entry) => `/series/${str(entry, "slug")}`,
     longPage: (entry) => `/long/${str(entry, "slug")}`,
     partnerLanding: (entry) => `/partners/${str(entry, "slug")}`
   };
@@ -686,7 +694,7 @@ export function createGroupSite(space: FixtureSpace, options: GroupSiteOptions =
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} | Fairway Golf</title>
+<title>${esc(title)} | Acme Gardens</title>
 ${STYLE}
 ${head}
 </head>
@@ -695,7 +703,7 @@ ${head}
 <main>
 ${inner}
 </main>
-<footer class="site-footer"><p>Copyright Fairway Golf</p></footer>
+<footer class="site-footer"><p>Copyright Acme Gardens</p></footer>
 </body>
 </html>
 `;
@@ -841,7 +849,7 @@ ${related.length > 0 ? `<section class="related"><h2>Related stories</h2><ul>${r
     if (kind === "basicCta") {
       return `<section class="sx sx-cta"><div><h2>${esc(str(entry, "headline"))}</h2><p>${esc(str(entry, "body"))}</p></div><a class="sx-btn" href="${esc(str(entry, "externalLink"))}">${esc(str(entry, "buttonText"))}</a></section>`;
     }
-    if (kind === "testimonialV2") {
+    if (kind === "testimonial") {
       return `<figure class="sx sx-quote"><blockquote>${esc(str(entry, "quote"))}</blockquote><figcaption><img src="${image(entry, "photo", 100)}" alt=""> <strong>${esc(str(entry, "name"))}</strong> <span>${esc(str(entry, "role"))}</span></figcaption></figure>`;
     }
     if (kind === "accordion") {
@@ -928,24 +936,24 @@ ${refs(entry, "strips")
     `<div class="partner"><img src="${image(partner, "logo", 200)}" alt=""><h3>${esc(str(partner, "name"))}</h3><p>${esc(str(partner, "blurb"))}</p><a href="${esc(str(partner, "externalLink"))}">${esc(str(partner, "linkText"))}</a></div>`;
 
   const eventPage = (entry: Entry): string => {
-    const tour = ref(entry, "tour");
+    const series = ref(entry, "series");
     const start = str(entry, "startDate");
     const end = str(entry, "endDate");
     return shell(
       str(entry, "title"),
       `<meta name="description" content="${esc(str(entry, "summary"))}">`,
-      `<p class="eyebrow"><a href="${tour ? hrefOf(tour) : "#"}">${esc(str(tour, "title"))}</a></p>
+      `<p class="eyebrow"><a href="${series ? hrefOf(series) : "#"}">${esc(str(series, "title"))}</a></p>
 <h1>${esc(str(entry, "title"))}</h1>
 <p class="dek">${esc(str(entry, "summary"))}</p>
 <div class="facts"><span>${esc(str(entry, "venue"))}</span><time datetime="${start}">${dateText(start, "long")}</time><time datetime="${end}">${dateText(end, "long")}</time></div>
 <img class="hero-img" src="${image(entry, "image", 1600)}" alt="${esc(alt(entry, "image"))}">
-<section><h2>Live scoring</h2><iframe class="scoreboard" src="https://scores.partner.example/embed?event=${str(entry, "scoreboard")}" title="Scoreboard"></iframe></section>
+<section><h2>Live results</h2><iframe class="results" src="https://scores.partner.example/embed?event=${str(entry, "results")}" title="Results"></iframe></section>
 <section class="related"><h2>Related stories</h2><ul>${refs(entry, "relatedStories").map(articleCard).join("")}</ul></section>
 <section><h2>Partners</h2><div class="partners">${refs(entry, "partners").map(partnerHtml).join("")}</div></section>`
     );
   };
 
-  const tourPage = (entry: Entry): string =>
+  const seriesPage = (entry: Entry): string =>
     shell(
       str(entry, "title"),
       `<meta name="description" content="${esc(str(entry, "summary"))}">`,
@@ -985,7 +993,7 @@ ${promo ? sectionHtml(promo) : ""}
     sectionPage,
     home: homePage,
     eventPage,
-    tourPage,
+    seriesPage,
     longPage,
     partnerLanding
   };

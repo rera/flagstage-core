@@ -44,7 +44,7 @@ test("editing a site skill saves the description and leaves the rest of the file
   page
 }, testInfo) => {
   await signIn(page, "jordan.lee@example.com");
-  await expect(page).toHaveURL(/\/a\/championships\/sites\/([^/]+)/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/sites\/([^/]+)/);
   const siteId = page.url().match(/\/sites\/([^/?]+)/)?.[1] ?? "";
   const mobile = testInfo.project.name === "mobile";
   const slug = mobile ? "page-structure" : "sponsor-lines";
@@ -52,11 +52,11 @@ test("editing a site skill saves the description and leaves the rest of the file
   const kept = mobile
     ? "Do not add a page that is not listed here."
     : "Do not drop a sponsor from the footer.";
-  const skill = `/a/championships/sites/${siteId}/skills/${slug}`;
+  const skill = `/a/acme-events/sites/${siteId}/skills/${slug}`;
 
   await page.goto(skill);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await expect(page.getByText("The agent follows this skill on PGA Championship.")).toBeVisible();
+  await expect(page.getByText("The agent follows this skill on Acme Open.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Cancel" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "History" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: "Name", exact: true })).toHaveCount(0);
@@ -94,9 +94,9 @@ test("editing an account skill saves the description and the document", async ({
   const slug = mobile ? "naming-rules" : "legal-lines";
   const title = mobile ? "Naming rules" : "Legal lines";
   const kept = mobile
-    ? "Do not shorten PGA Championship to PGA in a headline."
+    ? "Do not shorten Acme Open to Open in a headline."
     : "The ticket line stays under the event dates. Do not shorten it.";
-  await page.goto(`/a/championships/skills/${slug}`);
+  await page.goto(`/a/acme-events/skills/${slug}`);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await expect(
     page.getByText("The agent follows this skill on every site in this account.")

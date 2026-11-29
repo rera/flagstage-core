@@ -4,10 +4,10 @@ import { dateText } from "../template";
 import { FIXTURE_SITE, slugify, type FixtureSpace } from "./space";
 
 /**
- * A stand-in for the published pga.com front end: the HTML a Next.js app
+ * A stand-in for a published front end: the HTML a Next.js app
  * would render from the fixture space. It is deliberately independent of the
  * importer's own renderer. The markup is the fixture author's guess at the
- * real site's structure, not a copy of pga.com.
+ * real site's structure, not a copy of any real site.
  *
  * `fetchPage` answers like the importer's page fetch: robots.txt, pages by
  * path, stylesheet and script files, and image bytes for Contentful URLs.
@@ -81,21 +81,21 @@ export function createPublicSite(space: FixtureSpace, options: PublicSiteOptions
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${esc(title)} | PGA of America</title>
+<title>${esc(title)} | Acme</title>
 <link rel="stylesheet" href="/_next/static/css/app.css">
 ${head}
 </head>
 <body>
-<div class="alert-bar"><span>The PGA Championship starts Thursday.</span> <a href="https://www.pga.com/events/pga-championship">Watch live</a></div>
+<div class="alert-bar"><span>The Acme Open starts Thursday.</span> <a href="https://www.example.com/events/acme-open">Watch live</a></div>
 <header class="site-header">
-<nav class="site-nav"><a href="/">Home</a> <a href="/stories">Stories</a> <a href="/events">Events</a> <a href="/tags/golf">Golf</a></nav>
+<nav class="site-nav"><a href="/">Home</a> <a href="/stories">Stories</a> <a href="/events">Events</a> <a href="/tags/gardening">Gardening</a></nav>
 </header>
 <main>
 ${inner}
 </main>
 <footer class="site-footer">
 <form action="/newsletter" method="post" class="newsletter"><label>Email <input type="email" name="email"></label><button type="submit">Subscribe</button></form>
-<p>Copyright PGA of America</p>
+<p>Copyright Acme</p>
 </footer>
 ${options.next ? `<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"title":"${esc(head.slice(0, 60).replace(/\s+/g, " "))}"}}}</script><script src="/_next/static/chunks/main-abc123.js" defer></script>` : ""}
 <script src="/site.js"></script>
@@ -171,7 +171,7 @@ ${options.next ? `<script id="__NEXT_DATA__" type="application/json">{"props":{"
 <p class="story__eyebrow">${esc(String((field<Record<string, string>>(entry, "cat") ?? {}).category ?? ""))}</p>
 <h1 class="story__headline">${esc(title)}</h1>
 <p class="story__dek">${esc(summary)}</p>
-<div class="story__byline">By <a class="story__author" href="/coach/${person?.sys.id ?? "x"}">${esc(field<string>(person ?? entry, "name") ?? "")}</a> <time datetime="${date}">${dateText(date, "long")}</time></div>
+<div class="story__byline">By <a class="story__author" href="/people/${person?.sys.id ?? "x"}">${esc(field<string>(person ?? entry, "name") ?? "")}</a> <time datetime="${date}">${dateText(date, "long")}</time></div>
 <figure class="story__hero"><img class="story__hero-img" src="${imageUrl(imageId)}" alt="${esc(assetText(imageId))}"><figcaption>${esc(field<string>(entry, "heroCaption") ?? "")}</figcaption></figure>
 ${video ? `<iframe class="story__video" src="https://www.youtube.com/embed/${video.id}" title="Video"></iframe>` : ""}
 <div class="story__body">
@@ -219,11 +219,11 @@ ${body ? (body.content ?? []).map(bodyHtml).join("\n") : ""}
     if (type === "basicCta") {
       return `<section class="cp-section cp-cta"><h2>${esc(field<string>(target, "headline") ?? "")}</h2><p>${esc(field<string>(target, "body") ?? "")}</p><a class="button" href="${field<string>(target, "externalLink")}">${esc(field<string>(target, "buttonText") ?? "")}</a></section>`;
     }
-    if (type === "testimonialV2") {
+    if (type === "testimonial") {
       return `<section class="cp-section cp-testimonial"><blockquote>${esc(field<string>(target, "quote") ?? "")}</blockquote><p>${esc(field<string>(target, "name") ?? "")}, ${esc(field<string>(target, "role") ?? "")}</p></section>`;
     }
     if (type === "accordion") {
-      return `<section class="cp-section cp-accordion"><h2>${esc(field<string>(target, "title") ?? "")}</h2><details><summary>Who can partner?</summary>Any golf brand.</details></section>`;
+      return `<section class="cp-section cp-accordion"><h2>${esc(field<string>(target, "title") ?? "")}</h2><details><summary>Who can partner?</summary>Any garden brand.</details></section>`;
     }
     const cards = (field<Link[]>(target, "cards") ?? field<Link[]>(target, "tabs") ?? []).map(
       (card) => entries.get(card.sys.id)
@@ -275,8 +275,7 @@ ${sections.join("\n")}
     const type = entry.sys.contentType?.sys.id;
     if (type === "story")
       routes.set(`/story/${field<string>(entry, "slug")}`, () => storyPage(entry));
-    if (type === "page")
-      routes.set(`/pga-of-america/${field<string>(entry, "slug")}`, () => pagePage(entry));
+    if (type === "page") routes.set(`/acme/${field<string>(entry, "slug")}`, () => pagePage(entry));
     if (type === "customPage") {
       routes.set(`/${field<string>(entry, "route")}/${field<string>(entry, "slug")}`, () =>
         customPage(entry)
@@ -334,7 +333,7 @@ ${sections.join("\n")}
     }
     const route = routes.get(path);
     if (route) return html(route());
-    if (path === "/") return html(chrome("<h1>PGA of America</h1>", "Home"));
+    if (path === "/") return html(chrome("<h1>Acme</h1>", "Home"));
     return html("not found", 404);
   };
 

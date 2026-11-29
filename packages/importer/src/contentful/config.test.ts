@@ -4,7 +4,7 @@ import { apiBase, ContentfulConfigError, limitFor, parseContentfulConfig, redact
 
 describe("Contentful settings", () => {
   it("fills defaults", () => {
-    const config = parseContentfulConfig({ spaceId: "56u5qdsjym8c" });
+    const config = parseContentfulConfig({ spaceId: "acmespace001" });
     expect(config).toMatchObject({
       environment: "master",
       region: "us",
@@ -23,11 +23,11 @@ describe("Contentful settings", () => {
   it.each([
     [{ spaceId: "" }, /space ID/],
     [{ spaceId: "abc def" }, /space ID/],
-    [{ spaceId: "56u5qdsjym8c", environment: "../x" }, /environment/],
-    [{ spaceId: "56u5qdsjym8c", sampleLimit: 0 }, /sampleLimit/],
-    [{ spaceId: "56u5qdsjym8c", templateSamples: 99 }, /templateSamples/],
+    [{ spaceId: "acmespace001", environment: "../x" }, /environment/],
+    [{ spaceId: "acmespace001", sampleLimit: 0 }, /sampleLimit/],
+    [{ spaceId: "acmespace001", templateSamples: 99 }, /templateSamples/],
     [
-      { spaceId: "56u5qdsjym8c", contentTypes: { story: { urlPattern: "story/{slug}" } } },
+      { spaceId: "acmespace001", contentTypes: { story: { urlPattern: "story/{slug}" } } },
       /Start the URL pattern with/
     ],
     ...[
@@ -38,7 +38,7 @@ describe("Contentful settings", () => {
       "/a/./{slug}",
       "/%2e%2e/{slug}"
     ].map((urlPattern): [object, RegExp] => [
-      { spaceId: "56u5qdsjym8c", contentTypes: { story: { urlPattern } } },
+      { spaceId: "acmespace001", contentTypes: { story: { urlPattern } } },
       /contentTypes\.story\.urlPattern: A URL pattern is a plain path/
     ])
   ])("rejects %j", (input, message) => {
@@ -48,7 +48,7 @@ describe("Contentful settings", () => {
 
   it("applies a type's own limit before the default, and null before both", () => {
     const config = parseContentfulConfig({
-      spaceId: "56u5qdsjym8c",
+      spaceId: "acmespace001",
       sampleLimit: 300,
       contentTypes: { story: { limit: 50 }, page: { limit: null }, tag: {} }
     });
@@ -56,7 +56,7 @@ describe("Contentful settings", () => {
     expect(limitFor(config, "page")).toBeNull();
     expect(limitFor(config, "tag")).toBe(300);
     expect(limitFor(config, "unlisted")).toBe(300);
-    expect(limitFor(parseContentfulConfig({ spaceId: "56u5qdsjym8c" }), "story")).toBeNull();
+    expect(limitFor(parseContentfulConfig({ spaceId: "acmespace001" }), "story")).toBeNull();
   });
 
   it("picks the API host from region and preview, and only an operator can override it", () => {
@@ -70,7 +70,7 @@ describe("Contentful settings", () => {
       )
     ).toBe("http://127.0.0.1:4002");
     const config = parseContentfulConfig({
-      spaceId: "56u5qdsjym8c",
+      spaceId: "acmespace001",
       apiBase: "https://evil.example"
     });
     expect(config).not.toHaveProperty("apiBase");

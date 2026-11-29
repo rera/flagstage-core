@@ -26,7 +26,7 @@ async function startContentfulImport(page: Page, name: string) {
 test("a wrong token is explained and never shown back", async ({ page }) => {
   await signIn(page);
   await startContentfulImport(page, `Contentful wrong ${Date.now().toString(36)}`);
-  await page.getByLabel("Space ID").fill("56u5qdsjym8c");
+  await page.getByLabel("Space ID").fill("acmespace001");
   const secret = "this-is-not-the-token-9876";
   await page.getByLabel("Access token").fill(secret);
   await page.getByRole("button", { name: "Check connection" }).click();
@@ -42,7 +42,7 @@ test("a Contentful space is checked, previewed with a dry run, imported, and goe
   const stamp = Date.now().toString(36);
   await signIn(page);
   await startContentfulImport(page, `Contentful ${stamp}`);
-  await page.getByLabel("Space ID").fill("56u5qdsjym8c");
+  await page.getByLabel("Space ID").fill("acmespace001");
   await page.getByLabel("Access token").fill(token);
   await page.getByLabel("Sample limit").fill("4");
 
@@ -55,8 +55,8 @@ test("a Contentful space is checked, previewed with a dry run, imported, and goe
   await expect(types.getByRole("checkbox", { name: "Import Person" })).not.toBeChecked();
   await expect(types.getByLabel("Person becomes")).toHaveValue("data");
   await types.getByRole("checkbox", { name: "Import Event" }).uncheck();
-  await types.getByRole("checkbox", { name: "Import Tour" }).uncheck();
-  await types.getByLabel("Page URL pattern", { exact: true }).fill("/pga-of-america/{slug}");
+  await types.getByRole("checkbox", { name: "Import Series" }).uncheck();
+  await types.getByLabel("Page URL pattern", { exact: true }).fill("/acme/{slug}");
   await types.getByLabel("CustomPage URL pattern").fill("/{route}/{slug}");
   await types.getByLabel("StoriesPage URL pattern").fill("/stories");
 
@@ -64,13 +64,13 @@ test("a Contentful space is checked, previewed with a dry run, imported, and goe
   const summary = page.getByRole("status").filter({ hasText: "Would import" });
   await expect(summary).toContainText("story: 4 of 12, up to 4");
   await expect(summary).toContainText(
-    "/story/scheffler-holds-off-the-field-at-kapalua-1 answers 200"
+    "/story/maple-grove-holds-off-the-field-at-lakeside-1 answers 200"
   );
   await expect(summary).toContainText("Would import 10 pages");
   await page.getByLabel("Space ID").fill("anotherspace1");
   await expect(summary).toHaveCount(0);
   await expect(types).toHaveCount(0);
-  await page.getByLabel("Space ID").fill("56u5qdsjym8c");
+  await page.getByLabel("Space ID").fill("acmespace001");
   await expect(summary).toContainText("Would import 10 pages");
   await expect(types.getByRole("checkbox", { name: "Import Event" })).not.toBeChecked();
   if (testInfo.project.name === "chromium") {
@@ -86,18 +86,18 @@ test("a Contentful space is checked, previewed with a dry run, imported, and goe
   await expect(page.getByText("Your pages are ready to review.")).toBeVisible({ timeout: 90_000 });
 
   const preview = await page.request.get(
-    `/sites/${siteId}/live/story/scheffler-holds-off-the-field-at-kapalua-1/`
+    `/sites/${siteId}/live/story/maple-grove-holds-off-the-field-at-lakeside-1/`
   );
   expect(preview.ok()).toBe(true);
   const body = await preview.text();
-  expect(body).toContain("Scheffler holds off the field at Kapalua");
+  expect(body).toContain("Maple Grove holds off the field at Lakeside");
   expect(body).toContain("November 19, 2026");
   expect(body).toContain("/assets/contentful/asset002/hero-2.jpg");
   expect(body).not.toContain("{{");
   expect(body).not.toContain(token);
   const hub = await page.request.get(`/sites/${siteId}/live/stories/`);
   expect(hub.ok()).toBe(true);
-  expect(await hub.text()).toContain("The latest from the PGA of America.");
+  expect(await hub.text()).toContain("The latest from Acme.");
   const image = await page.request.get(
     `/sites/${siteId}/live/assets/contentful/asset002/hero-2.jpg`
   );

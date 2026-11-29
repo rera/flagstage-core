@@ -138,7 +138,7 @@ const fixture = createServer((_req, res) => {
     const ok =
       _req.headers.origin === "https://www.example.com" && _req.headers["x-api-key"] === "e2e-admin-key";
     res.writeHead(ok ? 200 : 403, { "content-type": "application/json" });
-    res.end(JSON.stringify(ok ? { event: path.split("/").pop(), leaders: ["A. Player"] } : { error: "forbidden" }));
+    res.end(JSON.stringify(ok ? { event: path.split("/").pop(), results: ["Item A"] } : { error: "forbidden" }));
     return;
   }
   if (path !== "/") {
@@ -343,7 +343,7 @@ const stories = createServer((req, res) => {
     return send(200, storiesPage(`Story ${story[1]}`, `<main><article><h1>Story ${story[1]}</h1><p>Story ${story[1]} tells one visit.</p></article></main>`, `<script type="application/ld+json">${ld}</script>`));
   }
   if (url.pathname === "/watch") {
-    return send(200, storiesPage("Watch", `<main><h1>Watch</h1><p>The course tour.</p><iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Course tour" allowfullscreen></iframe></main>`));
+    return send(200, storiesPage("Watch", `<main><h1>Watch</h1><p>The venue tour.</p><iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Venue tour" allowfullscreen></iframe></main>`));
   }
   return send(404, "not found", "text/plain");
 });

@@ -104,7 +104,7 @@ Two complete site repositories show it, one for each install:
 
 Each has `src/acme-importer.ts`, which implements `Importer`, `src/register.ts`, which registers it once at process start, and `src/main.ts`, which detects a site with it, runs it, and builds a small site.
 
-For a whole site repository, start from [`examples/site-repo`](../examples/site-repo): one `flagstage` dependency, a site-private plugin loaded from `flagstage.config.json`, and the plugin's tests. See [Write a plugin](plugins.md#site-private-plugins-in-a-consuming-site-repo).
+A whole site repository depends only on the `flagstage` package, pinned to one version, and loads a site-private plugin from the `plugins` list in its `flagstage.config.json`. See [Write a plugin](plugins.md#site-private-plugins-in-a-consuming-site-repo).
 
 [Write your own importer](importers.md) describes the interface, detectors, and the shape of `ImportResult`. Keep these rules for a plugin that lives outside Core:
 

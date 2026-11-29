@@ -20,10 +20,10 @@ async function revealNav(page: Page) {
 }
 
 async function sitePath(page: Page) {
-  await expect(page).toHaveURL(/\/a\/championships\/sites\/([^/]+)/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/sites\/([^/]+)/);
   const siteId = page.url().match(/\/sites\/([^/?]+)/)?.[1] ?? "";
   expect(siteId).not.toBe("");
-  return `/a/championships/sites/${siteId}`;
+  return `/a/acme-events/sites/${siteId}`;
 }
 
 test("site nav keeps account pages in the picker", async ({ page }, testInfo) => {
@@ -54,10 +54,10 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
 
   await page.getByRole("button", { name: /Switch site/ }).click();
   const account = page.getByRole("navigation", { name: "Account" });
-  await expect(account.getByText("Championships", { exact: true })).toBeVisible();
+  await expect(account.getByText("Acme Events", { exact: true })).toBeVisible();
   await expect(account.getByRole("link")).toHaveText(["All sites", "People", "Skills", "Usage"]);
   await account.getByRole("link", { name: "People", exact: true }).click();
-  await expect(page).toHaveURL(/\/a\/championships\/people$/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/people$/);
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
 
   await page.goto(site);
@@ -67,7 +67,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
     .getByRole("navigation", { name: "Account" })
     .getByRole("link", { name: "Skills", exact: true })
     .click();
-  await expect(page).toHaveURL(/\/a\/championships\/skills$/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/skills$/);
   await expect(page.getByRole("heading", { name: "Skills" })).toBeVisible();
 
   await page.goto(site);
@@ -77,7 +77,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
     .getByRole("navigation", { name: "Account" })
     .getByRole("link", { name: "Usage", exact: true })
     .click();
-  await expect(page).toHaveURL(/\/a\/championships\/usage$/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/usage$/);
   await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
 
   await page.goto(site);
@@ -87,7 +87,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
     .getByRole("navigation", { name: "Account" })
     .getByRole("link", { name: "All sites", exact: true })
     .click();
-  await expect(page).toHaveURL(/\/a\/championships\/sites$/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/sites$/);
   await expect(page.getByRole("heading", { name: "Sites" })).toBeVisible();
   await revealNav(page);
   await expect(page.getByRole("navigation", { name: "Account" }).getByRole("link")).toHaveText([
@@ -257,7 +257,7 @@ test("writes sidebar stills", async ({ browser }, testInfo) => {
   const page = await desktop.newPage();
   await signIn(page, "alex.morgan@example.com");
   const site = await sitePath(page);
-  await expect(page.getByRole("heading", { name: "PGA Championship" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Acme Open" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Overview" })).toBeVisible();
 
   await still(page, "site-view-desktop");
@@ -265,7 +265,7 @@ test("writes sidebar stills", async ({ browser }, testInfo) => {
   await expect(page.getByRole("navigation", { name: "Account" })).toBeVisible();
   await still(page, "site-picker-open");
 
-  await page.goto("/a/championships/sites");
+  await page.goto("/a/acme-events/sites");
   await expect(page.getByRole("heading", { name: "Sites" })).toBeVisible();
   await still(page, "account-view");
 
@@ -293,7 +293,7 @@ test("writes sidebar stills", async ({ browser }, testInfo) => {
   await phone.getByRole("button", { name: "Menu" }).click();
   await expect(phone.getByRole("link", { name: "Plugins" })).toBeVisible();
   await still(phone, "mobile-menu-site");
-  await phone.goto("/a/championships/sites");
+  await phone.goto("/a/acme-events/sites");
   await phone.getByRole("button", { name: "Menu" }).click();
   await expect(phone.getByRole("link", { name: "All sites", exact: true })).toBeVisible();
   await still(phone, "mobile-menu-account");

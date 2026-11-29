@@ -10,8 +10,6 @@
 // Consumer paths:
 //   examples/site-consumer      depends on the separate @flagstage/* packages
 //   examples/umbrella-consumer  depends only on the `flagstage` umbrella package
-//   examples/site-repo          the umbrella package plus a site-private plugin loaded
-//                               from flagstage.config.json, with its own tests
 //
 // Each copy lives in the OS temp directory so Node cannot resolve a missing
 // dependency from this repository's node_modules.
@@ -29,7 +27,7 @@ import {
   tarballName
 } from "./lib/workspace.mjs";
 
-const examples = ["site-consumer", "umbrella-consumer", "site-repo"];
+const examples = ["site-consumer", "umbrella-consumer"];
 
 const packs = join(root, ".packs");
 if (!existsSync(packs)) {

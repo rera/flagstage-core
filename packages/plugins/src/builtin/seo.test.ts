@@ -17,7 +17,7 @@ const doc = (head: string, body = "<h1>Hi</h1>") =>
 
 const article = (title: string, date: string, extra = "") =>
   doc(
-    `<meta property="og:type" content="article"><meta property="article:published_time" content="${date}"><meta property="article:section" content="Golf"><meta property="og:image" content="/img/${title}.jpg"><meta name="description" content="About ${title}">${extra}`,
+    `<meta property="og:type" content="article"><meta property="article:published_time" content="${date}"><meta property="article:section" content="Gardening"><meta property="og:image" content="/img/${title}.jpg"><meta name="description" content="About ${title}">${extra}`,
     `<h1>${title}</h1>`
   ).replace("<title>T</title>", `<title>${title}</title>`);
 
@@ -114,8 +114,8 @@ describe("sitemaps", () => {
 
   it("can split by section instead", () => {
     const { files } = build({ origin: ORIGIN, groupBy: "section", news: false }, pages);
-    expect(files.has("sitemap-golf.xml")).toBe(true);
-    expect(locs(files.get("sitemap-golf.xml") ?? "")).toHaveLength(2);
+    expect(files.has("sitemap-gardening.xml")).toBe(true);
+    expect(locs(files.get("sitemap-gardening.xml") ?? "")).toHaveLength(2);
   });
 
   it("writes a valid urlset: absolute, escaped URLs and dates", () => {
@@ -381,7 +381,7 @@ describe("structured data", () => {
         "story/big/index.html": article(
           "Big win",
           "2026-02-03T04:05:06Z",
-          '<meta property="article:modified_time" content="2026-02-04T00:00:00Z"><meta name="author" content="Pat Smith"><meta property="article:tag" content="golf"><meta property="article:tag" content="major">'
+          '<meta property="article:modified_time" content="2026-02-04T00:00:00Z"><meta name="author" content="Pat Smith"><meta property="article:tag" content="gardening"><meta property="article:tag" content="featured">'
         )
       }
     );
@@ -394,8 +394,8 @@ describe("structured data", () => {
       author: { "@type": "Person", name: "Pat Smith" },
       publisher: { "@type": "Organization", name: "Example" },
       mainEntityOfPage: { "@type": "WebPage", "@id": `${ORIGIN}/story/big/` },
-      articleSection: "Golf",
-      keywords: "golf, major",
+      articleSection: "Gardening",
+      keywords: "gardening, featured",
       image: [`${ORIGIN}/img/Big%20win.jpg`]
     });
     blocks.forEach((block) => validate(block));
@@ -413,8 +413,8 @@ describe("structured data", () => {
       },
       {
         "events/open/index.html": doc(
-          '<meta name="description" content="The big one"><meta property="event:start_time" content="2026-06-01T09:00:00-04:00"><meta property="event:end_time" content="2026-06-04T18:00:00-04:00"><meta property="event:location" content="Bethpage">',
-          "<h1>The Open</h1>"
+          '<meta name="description" content="The big one"><meta property="event:start_time" content="2026-06-01T09:00:00-04:00"><meta property="event:end_time" content="2026-06-04T18:00:00-04:00"><meta property="event:location" content="Fernwood Garden Club">',
+          "<h1>Open Garden</h1>"
         ),
         "people/pat/index.html": doc(
           '<meta property="profile:first_name" content="Pat"><meta property="profile:last_name" content="Smith">',
@@ -427,11 +427,11 @@ describe("structured data", () => {
       (b) => b["@type"] === "Event"
     );
     expect(event).toMatchObject({
-      name: "The Open",
+      name: "Open Garden",
       startDate: "2026-06-01T09:00:00-04:00",
       endDate: "2026-06-04T18:00:00-04:00",
       url: `${ORIGIN}/events/open/`,
-      location: { "@type": "Place", name: "Bethpage" }
+      location: { "@type": "Place", name: "Fernwood Garden Club" }
     });
     const person = ldBlocks(pages.get("people/pat/index.html") ?? "").find(
       (b) => b["@type"] === "Person"

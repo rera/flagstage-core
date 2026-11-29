@@ -26,7 +26,7 @@ const proxy: PluginRoute = {
   id: "board",
   path: "boards/:event",
   upstream: "https://api.partner.example/v1/boards/{event}",
-  query: ["round"],
+  query: ["day"],
   headers: { Origin: "https://www.example.com", "x-api-key": { secret: "api_key" } },
   cacheSeconds: 30
 };
@@ -47,8 +47,8 @@ function run(overrides: Partial<Parameters<typeof runPluginRoute>[0]> & { reques
 
 describe("routeUrl", () => {
   it("builds a URL on the app origin from the site and plugin ids", () => {
-    expect(routeUrl(site, "scores", "boards/open", { round: "2" })).toBe(
-      "https://app.example.com/p/site-1/scores/boards/open?round=2"
+    expect(routeUrl(site, "scores", "boards/open", { day: "2" })).toBe(
+      "https://app.example.com/p/site-1/scores/boards/open?day=2"
     );
     expect(() => routeUrl({}, "scores", "x")).toThrow(PluginRouteError);
   });
@@ -139,7 +139,7 @@ describe("runPluginRoute: proxy", () => {
         })
     );
     const response = await run({
-      request: new Request("https://app.example.com/p/site-1/scores/boards/open?round=2&evil=1", {
+      request: new Request("https://app.example.com/p/site-1/scores/boards/open?day=2&evil=1", {
         headers: { cookie: "session=1", origin: "https://evil.example" }
       }),
       fetch: upstream as unknown as typeof fetch
@@ -149,7 +149,7 @@ describe("runPluginRoute: proxy", () => {
     expect(response.headers.get("set-cookie")).toBeNull();
     expect(await response.text()).toBe('{"rows":[]}');
     const call = upstream.mock.calls[0];
-    expect(String(call?.[0])).toBe("https://api.partner.example/v1/boards/open?round=2");
+    expect(String(call?.[0])).toBe("https://api.partner.example/v1/boards/open?day=2");
     const headers = new Headers(call?.[1]?.headers);
     expect(headers.get("origin")).toBe("https://www.example.com");
     expect(headers.get("x-api-key")).toBe("k-123");
@@ -330,11 +330,11 @@ describe("runPluginRoute: handler", () => {
           }
         }
       ],
-      settings: { event: "pga" },
+      settings: { event: "acme" },
       path: "echo/hi",
       request: new Request("https://a.example/x")
     });
     expect(response.status).toBe(201);
-    expect(seen).toEqual([{ word: "hi" }, { event: "pga" }, site, "k-123", undefined, undefined]);
+    expect(seen).toEqual([{ word: "hi" }, { event: "acme" }, site, "k-123", undefined, undefined]);
   });
 });

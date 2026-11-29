@@ -240,7 +240,7 @@ describe("extractSharedBlocks", () => {
 });
 
 const PAGE_COUNT = 5_000;
-const SECTIONS = ["/news", "/instruction", "/equipment", "/tournaments"] as const;
+const SECTIONS = ["/news", "/instruction", "/equipment", "/programs"] as const;
 
 const NEUTRAL_HEADER = `<header class="site-header">
   <!--region:header-->
@@ -250,7 +250,7 @@ const NEUTRAL_HEADER = `<header class="site-header">
       <li class="has-menu"><a href="/news">News</a></li>
       <li><a href="/instruction">Instruction</a></li>
       <li><a href="/equipment">Equipment</a></li>
-      <li><a href="/tournaments">Tournaments</a></li>
+      <li><a href="/programs">Programs</a></li>
     </ul>
   </nav>
 </header>`;
@@ -258,12 +258,12 @@ const NEUTRAL_HEADER = `<header class="site-header">
 const DRIFT_HEADER = NEUTRAL_HEADER.replace(">Equipment<", ">Gear<");
 const CUSTOM_HEADER = `<header class="site-header">
   <!--region:header-->
-  <a class="logo" href="/champ"><img src="/img/champ.svg" alt="Championship"></a>
-  <nav class="champ-nav" aria-label="Championship">
+  <a class="logo" href="/summit"><img src="/img/summit.svg" alt="Summit"></a>
+  <nav class="summit-nav" aria-label="Summit">
     <ul>
-      <li><a href="/champ">Overview</a></li>
-      <li><a href="/champ/times">Tee times</a></li>
-      <li><a href="/champ/board">Leaderboard</a></li>
+      <li><a href="/summit">Overview</a></li>
+      <li><a href="/summit/schedule">Schedule</a></li>
+      <li><a href="/summit/results">Results</a></li>
     </ul>
   </nav>
 </header>`;
@@ -276,10 +276,10 @@ const NEUTRAL_FOOTER = `<footer class="site-footer">
   <p class="copy">Copyright 2026 Flagstage. All rights reserved.</p>
 </footer>`;
 const DRIFT_FOOTER = NEUTRAL_FOOTER.replace("2026", "2025");
-const CUSTOM_FOOTER = `<footer class="site-footer"><!--region:footer-->Championship week only.</footer>`;
+const CUSTOM_FOOTER = `<footer class="site-footer"><!--region:footer-->Summit week only.</footer>`;
 
-const ALERT = `<div class="alert" role="status"><!--region:alert-->Course alerts: carts stay on the path today.</div>`;
-const SIDEBAR = `<aside class="sidebar"><!--region:sidebar--><h2>On this site</h2><ul><li><a href="/membership">Membership</a></li><li><a href="/coach">Find a coach</a></li><li><a href="/tickets">Tickets</a></li></ul></aside>`;
+const ALERT = `<div class="alert" role="status"><!--region:alert-->Venue alerts: parking is limited today.</div>`;
+const SIDEBAR = `<aside class="sidebar"><!--region:sidebar--><h2>On this site</h2><ul><li><a href="/membership">Membership</a></li><li><a href="/mentors">Find a mentor</a></li><li><a href="/tickets">Tickets</a></li></ul></aside>`;
 const NEWSLETTER = `<aside class="newsletter"><!--region:newsletter--><h3>Get the newsletter</h3><p>Instruction, news, and notes every week.</p><form action="/f/site/newsletter" method="post"><input type="email" name="email"><button>Sign up</button></form></aside>`;
 const COOKIE_A = `<div class="cookie" id="banner"><!--region:cookie-->We use cookies to remember your visit and measure which pages help.</div>`;
 const COOKIE_B = `<div id="banner" class="cookie"><!--region:cookie-->We use cookies to remember your visit and measure which pages help.</div>`;

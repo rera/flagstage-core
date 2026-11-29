@@ -113,7 +113,7 @@ test("an outside front end can read the chrome and content feeds from the live h
     .getByLabel("Alerts")
     .fill(
       JSON.stringify([
-        { id: "weather", message: "Course closed today", level: "warning", href: "/visit" }
+        { id: "weather", message: "Garden closed today", level: "warning", href: "/visit" }
       ])
     );
   await page.getByRole("button", { name: "Save", exact: true }).click();
@@ -121,7 +121,7 @@ test("an outside front end can read the chrome and content feeds from the live h
 
   const draft = await page.request.get(`/sites/${siteId}/live/_content/chrome.json`);
   expect(draft.status()).toBe(200);
-  expect(await draft.text()).toContain("Course closed today");
+  expect(await draft.text()).toContain("Garden closed today");
   expect((await fetchLive(live, "/_content/chrome.json")).status).toBe(404);
   expect((await fetchLive(live, "/_content/stories/01.json")).status).toBe(404);
 
@@ -147,7 +147,7 @@ test("an outside front end can read the chrome and content feeds from the live h
   expect(chromeFeed.navigation.find((item) => item.label === "News")?.href).toBe("/news");
   expect(chromeFeed.footer.text).toEqual(["Grove footer for every page."]);
   expect(chromeFeed.alerts).toEqual([
-    { id: "weather", message: "Course closed today", level: "warning", href: "/visit" }
+    { id: "weather", message: "Garden closed today", level: "warning", href: "/visit" }
   ]);
 
   const chromeResponse = await fetchLive(live, "/_content/chrome.json");
@@ -226,18 +226,18 @@ test("an outside front end can read the chrome and content feeds from the live h
   await page.goto(`${siteBase}/plugins/feeds`);
   await page
     .getByLabel("Alerts")
-    .fill(JSON.stringify([{ id: "weather", message: "Course reopens at noon", level: "info" }]));
+    .fill(JSON.stringify([{ id: "weather", message: "Garden reopens at noon", level: "info" }]));
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
   expect(JSON.parse((await fetchLive(live, "/_content/chrome.json")).body).alerts[0].message).toBe(
-    "Course closed today"
+    "Garden closed today"
   );
   await publish(page, siteId, false);
   await expect(async () => {
     const chrome = JSON.parse((await fetchLive(live, "/_content/chrome.json")).body) as {
       alerts: Array<{ message: string }>;
     };
-    expect(chrome.alerts[0]?.message).toBe("Course reopens at noon");
+    expect(chrome.alerts[0]?.message).toBe("Garden reopens at noon");
   }).toPass({ timeout: 30_000 });
 
   expect(liveFile(siteId, "_content/chrome.json")).toBeGreaterThan(chromeBefore);

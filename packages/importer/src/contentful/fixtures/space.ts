@@ -10,20 +10,18 @@ import type {
 } from "../types";
 
 /**
- * A recorded-style fixture of a Contentful space modelled on the inventory of
- * pga.com's space (56u5qdsjym8c, master). The inventory came from the site's
- * GraphQL documents, not from the space, so field IDs and types here are the
- * inventory's best reading and are unverified. Nothing here was read from
- * Contentful.
+ * A recorded-style fixture of a made-up Contentful space for the fictional
+ * organization Acme. Field IDs and types are invented to resemble a typical
+ * editorial space. Nothing here was read from Contentful.
  *
  * The shapes are what the Content Delivery API returns: every field is keyed
  * by locale (`locale=*` and the Sync API), links are `Link` objects, assets
  * have `//images.ctfassets.net/...` URLs, and rich text is a node tree.
  */
 
-export const FIXTURE_SPACE = "56u5qdsjym8c";
+export const FIXTURE_SPACE = "acmespace001";
 export const FIXTURE_ENV = "master";
-export const FIXTURE_SITE = "https://www.pga.com";
+export const FIXTURE_SITE = "https://www.example.com";
 
 const DEFAULT_LOCALE = "en-US";
 
@@ -120,7 +118,7 @@ export const CONTENT_TYPES: ContentType[] = [
     field("position", "Symbol"),
     field("organization", "Symbol"),
     field("youtube", "Symbol"),
-    field("coachId", "Symbol"),
+    field("specialistId", "Symbol"),
     field("email", "Symbol"),
     field("shortBio", "Text"),
     field("location", "Symbol"),
@@ -146,7 +144,7 @@ export const CONTENT_TYPES: ContentType[] = [
   ]),
   type("page", "headline", [
     field("slug", "Symbol", { required: true }),
-    field("route2", "Symbol"),
+    field("sectionRoute", "Symbol"),
     field("eyebrow", "Symbol"),
     field("headline", "Symbol", { required: true }),
     field("metaDescription", "Text"),
@@ -168,7 +166,7 @@ export const CONTENT_TYPES: ContentType[] = [
     entryList(
       "contentSections",
       "basicCta",
-      "testimonialV2",
+      "testimonial",
       "accordion",
       "sectionCards",
       "sectionTabs"
@@ -180,7 +178,7 @@ export const CONTENT_TYPES: ContentType[] = [
     field("buttonText", "Symbol"),
     field("externalLink", "Symbol")
   ]),
-  type("testimonialV2", "name", [
+  type("testimonial", "name", [
     field("quote", "Text"),
     field("name", "Symbol"),
     field("role", "Symbol"),
@@ -211,19 +209,19 @@ export const CONTENT_TYPES: ContentType[] = [
   ]),
   type("pullQuote", "quote", [field("quote", "Text"), field("attribution", "Symbol")]),
   type("table", "title", [field("title", "Symbol"), field("tableData", "Object")]),
-  type("embedSocial", "title", [
+  type("socialEmbed", "title", [
     field("title", "Symbol"),
     field("provider", "Symbol"),
     field("embedCode", "Text")
   ]),
-  type("coachPromo", "title", [field("title", "Symbol"), field("coachId", "Symbol")]),
-  type("navigationMainRefresh", "title", [field("title", "Symbol"), field("links", "Object")]),
-  type("footerRefresh", "title", [
+  type("specialistPromo", "title", [field("title", "Symbol"), field("specialistId", "Symbol")]),
+  type("navigation", "title", [field("title", "Symbol"), field("links", "Object")]),
+  type("footer", "title", [
     field("title", "Symbol"),
     field("links", "Object"),
     field("social", "Object")
   ]),
-  type("globalEventAlert", "title", [
+  type("siteAlert", "title", [
     field("title", "Symbol"),
     field("message", "Symbol"),
     field("startsAt", "Date"),
@@ -238,9 +236,9 @@ export const CONTENT_TYPES: ContentType[] = [
     field("endDate", "Date"),
     field("venue", "Symbol"),
     assetLink("heroImage"),
-    entryLink("tour", "tour")
+    entryLink("series", "series")
   ]),
-  type("tour", "name", [
+  type("series", "name", [
     field("name", "Symbol", { required: true }),
     field("slug", "Symbol", { required: true }),
     field("description", "Text")
@@ -292,46 +290,39 @@ export type FixtureSpace = {
 
 const TOPICS = [
   [
-    "Scheffler holds off the field at Kapalua",
-    "Scottie Scheffler closed with a 66 to win by two shots."
+    "Maple Grove holds off the field at Lakeside",
+    "Maple Grove closed with a score of 66 to win by two points."
+  ],
+  ["Inside the Acme Open setup", "Designers explain the choices behind this year's layout."],
+  ["How to read soil like a head gardener", "Three habits that save time on every planting."],
+  [
+    "Junior gardening numbers keep climbing",
+    "Participation among members under 18 grew for a fourth year."
   ],
   [
-    "Inside the PGA Championship setup",
-    "Course architects explain the choices behind this year's set-up."
+    "Acme Mentor tips for the cold-weather season",
+    "Preparation and equipment changes for winter planting."
   ],
-  ["How to read a green like a tour caddie", "Three habits that save strokes on every putt."],
+  ["Open Day volunteers get ready", "Thousands of volunteers start training in the new year."],
   [
-    "Junior golf numbers keep climbing",
-    "Participation among players under 18 grew for a fourth year."
+    "The seed-starting routine every beginner needs",
+    "A ten-minute routine to build a reliable start."
   ],
   [
-    "PGA Coach tips for the cold-weather swing",
-    "Warm-ups and equipment changes for winter rounds."
+    "Youth spotlight: the rise of the Junior Fair",
+    "A look at the fastest growing events in the hobby."
   ],
-  ["Ryder Cup volunteers get ready", "Thousands of volunteers start training in the new year."],
-  ["The short game drill every beginner needs", "A ten-minute routine to build a reliable chip."],
-  [
-    "Women's golf spotlight: the rise of the Junior PGA",
-    "A look at the fastest growing events in the game."
-  ],
-  ["Course of the month: Pinehurst No. 2", "Why the sandhills layout still sets the standard."],
-  ["Equipment notes from the winter demo days", "Drivers, irons and wedges from the demo tent."]
+  ["Garden of the month: Riverside Terrace", "Why the terraced layout still sets the standard."],
+  ["Equipment notes from the winter demo days", "Spades, shears and trowels from the demo tent."]
 ] as const;
 
 const PEOPLE = [
-  ["Maria Delgado", "PGA Professional", "Pinehurst Resort"],
-  ["Tom Whitaker", "Senior Editor", "PGA of America"],
-  ["Aisha Brooks", "Director of Instruction", "Bay Hill Club"]
+  ["Maria Delgado", "Master Gardener", "Riverside Estate"],
+  ["Tom Whitaker", "Senior Editor", "Acme"],
+  ["Aisha Brooks", "Director of Instruction", "Hillcrest Garden Club"]
 ] as const;
 
-const TAGS = [
-  "PGA Championship",
-  "Instruction",
-  "Junior Golf",
-  "Equipment",
-  "Ryder Cup",
-  "Courses"
-];
+const TAGS = ["Acme Open", "Instruction", "Junior Gardening", "Equipment", "Open Day", "Gardens"];
 
 const imageUrl = (assetId: string, name: string, base?: string) =>
   `${base ?? "//images.ctfassets.net"}/${FIXTURE_SPACE}/${assetId}/9c0b${assetId.slice(-4)}e1/${name}`;
@@ -378,7 +369,7 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
       asset(
         `asset${String(index).padStart(3, "0")}`,
         `Hero ${index}`,
-        `Golfers on the course, view ${index}`,
+        `Gardeners in the garden, view ${index}`,
         `hero-${index}.jpg`,
         iso(T0 - (400 - index) * DAY),
         options.assetBase
@@ -388,7 +379,7 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
   const embargoed: Asset = {
     sys: sys("assetEmbargo", "Asset", null, iso(T0 - DAY), iso(T0 - DAY)),
     fields: {
-      title: en("Embargoed leaderboard graphic"),
+      title: en("Embargoed results graphic"),
       file: en({
         url: `//assets.secure.ctfassets.net/${FIXTURE_SPACE}/assetEmbargo/aa11/embargo.png`,
         fileName: "embargo.png",
@@ -416,18 +407,18 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
       name: en(name),
       position: en(position),
       organization: en(organization),
-      shortBio: en(`${name} writes about the game for the PGA of America.`),
+      shortBio: en(`${name} writes about gardening for Acme.`),
       image: en(link("Asset", `asset00${index + 4}`)),
-      ...(index === 0 ? { coachId: en("coach-77") } : {})
+      ...(index === 0 ? { specialistId: en("specialist-77") } : {})
     });
   });
   TAGS.forEach((label, index) => add(`tag${index + 1}`, "tag", { label: en(label) }));
 
   add("promoStory", "contentPromoBlock", {
     slug: en("story"),
-    headline: en("Get the PGA Magazine"),
-    subtitle: en("Instruction, equipment, and course reviews in your inbox."),
-    externalLink: en("https://www.pgamagazine.com/subscribe"),
+    headline: en("Get the Acme Magazine"),
+    subtitle: en("Instruction, equipment, and garden reviews in your inbox."),
+    externalLink: en("https://magazine.example.com/subscribe"),
     linkText: en("Subscribe")
   });
   add("quote1", "pullQuote", {
@@ -438,40 +429,43 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
     title: en("Final round scores"),
     tableData: en({
       tableData: [
-        ["Player", "Score", "Position"],
-        ["Scottie Scheffler", "-24", "1"],
-        ["Collin Morikawa", "-22", "2"]
+        ["Entrant", "Score", "Position"],
+        ["Maple Grove", "-24", "1"],
+        ["Cedar Court", "-22", "2"]
       ]
     })
   });
-  add("social1", "embedSocial", {
-    title: en("Course flyover"),
+  add("social1", "socialEmbed", {
+    title: en("Garden flyover"),
     provider: en("embedsocial"),
     embedCode: en(
       '<div class="embedsocial-hashtag" data-ref="a1b2c3"></div><script src="https://embedsocial.com/cdn/ht.js" async></script>'
     )
   });
-  add("coachPromo1", "coachPromo", { title: en("Find a PGA Coach"), coachId: en("coach-77") });
+  add("specialistPromo1", "specialistPromo", {
+    title: en("Find an Acme Specialist"),
+    specialistId: en("specialist-77")
+  });
 
-  add("navMain", "navigationMainRefresh", {
+  add("navMain", "navigation", {
     title: en("Main navigation"),
     links: en([
       { label: "Stories", href: "/stories" },
       { label: "Events", href: "/events" }
     ])
   });
-  add("footerMain", "footerRefresh", {
+  add("footerMain", "footer", {
     title: en("Footer"),
-    links: en([{ label: "About", href: "/pga-of-america/about" }]),
-    social: en({ x: "https://x.com/pgaofamerica" })
+    links: en([{ label: "About", href: "/acme/about" }]),
+    social: en({ x: "https://x.com/acme" })
   });
-  add("alert1", "globalEventAlert", {
-    title: en("PGA Championship alert"),
-    message: en("The PGA Championship starts Thursday."),
+  add("alert1", "siteAlert", {
+    title: en("Acme Open alert"),
+    message: en("The Acme Open starts Thursday."),
     startsAt: en("2026-05-10T00:00:00Z"),
     endsAt: en("2026-05-20T00:00:00Z"),
     ctaText: en("Watch live"),
-    ctaLink: en("https://www.pga.com/events/pga-championship")
+    ctaLink: en("https://www.example.com/events/acme-open")
   });
 
   const storyIds: string[] = [];
@@ -487,27 +481,27 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
     if (index % 3 === 1) embeds.push(embed("embedded-entry-block", "Entry", "quote1"));
     if (index % 5 === 1) embeds.push(embed("embedded-entry-block", "Entry", "table1"));
     if (index % 7 === 1) embeds.push(embed("embedded-entry-block", "Entry", "social1"));
-    if (index % 4 === 1) embeds.push(embed("embedded-entry-block", "Entry", "coachPromo1"));
+    if (index % 4 === 1) embeds.push(embed("embedded-entry-block", "Entry", "specialistPromo1"));
     if (index === 2) embeds.push(embed("embedded-asset-block", "Asset", "assetEmbargo"));
     const body = doc(
       p(`${summary} `, text("This is the full report.", ["bold"])),
       block("heading-2", text("What happened")),
       p(
         "The story of the week started early. ",
-        text("Players described the conditions", ["italic"]),
+        text("Members described the conditions", ["italic"]),
         " as firm and fast, and ",
         {
           nodeType: "hyperlink",
-          data: { uri: "https://www.pgatour.com/leaderboard" },
-          content: [text("the leaderboard")]
+          data: { uri: "https://results.example.com/standings" },
+          content: [text("the standings")]
         },
         " moved all afternoon."
       ),
       embed("embedded-asset-block", "Asset", `asset00${(index % 3) + 1}`),
       block(
         "unordered-list",
-        block("list-item", p("Firm greens made approach shots the difference.")),
-        block("list-item", p("Wind picked up on the back nine."))
+        block("list-item", p("Firm soil made early planting the difference.")),
+        block("list-item", p("Wind picked up in the afternoon."))
       ),
       ...embeds,
       p(
@@ -520,7 +514,7 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
         "."
       ),
       embed("embedded-entry-block", "Entry", "promoStory"),
-      block("blockquote", p("Every shot is a decision. Make the next one count.")),
+      block("blockquote", p("Every step is a decision. Make the next one count.")),
       p(
         "Related coverage: ",
         embed(
@@ -544,7 +538,7 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
         ...localized,
         headline: en(headline),
         slug: en(slug),
-        cat: en({ category: index % 2 === 0 ? "Instruction" : "News", series: "Tour Week" }),
+        cat: en({ category: index % 2 === 0 ? "Instruction" : "News", series: "Show Week" }),
         audience: en("General"),
         author: en(PEOPLE[(index - 1) % PEOPLE.length]?.[0] ?? ""),
         body: en(body),
@@ -555,8 +549,8 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
               heroVideoEmbed: en({ provider: "youtube", id: `yt${String(index).padStart(6, "0")}` })
             }
           : {}),
-        heroSource: en("PGA of America"),
-        heroCaption: en(`${headline}. Photo: PGA of America.`),
+        heroSource: en("Acme"),
+        heroCaption: en(`${headline}. Photo: Acme.`),
         tags: en(tags.map((tag) => link("Entry", tag))),
         person: en(link("Entry", person)),
         recommended: en(link("Entry", "recommended1")),
@@ -579,32 +573,32 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
   });
   add("storiesPage1", "storiesPage", {
     label: en("Stories"),
-    heroText: en("The latest from the PGA of America."),
+    heroText: en("The latest from Acme."),
     heroImage: en(link("Asset", "asset001")),
     leadStory: en(link("Entry", storyIds[0] ?? "")),
     topStoriesCollection: en(pick(1, 4)),
-    metaTitle: en("PGA Stories"),
-    metaDescription: en("News, instruction, and features from the PGA of America.")
+    metaTitle: en("Acme Stories"),
+    metaDescription: en("News, instruction, and features from Acme.")
   });
 
   const pages: Array<[string, string, string, string]> = [
-    ["pageAbout", "about", "About the PGA of America", "Who we are"],
-    ["pageContact", "contact-us", "Contact the PGA of America", "Get in touch"],
+    ["pageAbout", "about", "About Acme", "Who we are"],
+    ["pageContact", "contact-us", "Contact Acme", "Get in touch"],
     ["pagePolicies", "platform-user-policies", "Platform user policies", "Policies"]
   ];
   pages.forEach(([id, slug, headline, eyebrow], index) => {
     add(id, "page", {
       slug: en(slug),
-      route2: en(`pga-of-america/${slug}`),
+      sectionRoute: en(`acme/${slug}`),
       eyebrow: en(eyebrow),
       headline: en(headline),
-      metaDescription: en(`${headline}: information from the PGA of America.`),
+      metaDescription: en(`${headline}: information from Acme.`),
       image: en(link("Asset", `asset00${index + 1}`)),
       content: en(
         doc(
-          p(`${headline} are published by the PGA of America for members and fans.`),
+          p(`${headline} are published by Acme for members and fans.`),
           block("heading-2", text("Our mission")),
-          p("To elevate the game of golf and the people who play it."),
+          p("To elevate gardening and the people who practice it."),
           block(
             "table",
             block(
@@ -614,7 +608,7 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
             ),
             block(
               "table-row",
-              block("table-cell", p("PGA Jr. League")),
+              block("table-cell", p("Junior Fair")),
               block("table-cell", p("Kids"))
             )
           ),
@@ -626,26 +620,26 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
   });
 
   add("cardA", "card", {
-    title: en("PGA Coach"),
-    description: en("Find a coach near you."),
+    title: en("Acme Mentor"),
+    description: en("Find a mentor near you."),
     image: en(link("Asset", "asset004")),
-    externalLink: en("https://www.pga.com/coach"),
-    linkText: en("Find a coach")
+    externalLink: en("https://www.example.com/mentors"),
+    linkText: en("Find a mentor")
   });
   add("cardB", "card", {
-    title: en("Junior Golf"),
-    description: en("Programs for every young player."),
+    title: en("Junior Gardening"),
+    description: en("Programs for every young member."),
     image: en(link("Asset", "asset005")),
-    externalLink: en("https://www.pga.com/junior"),
+    externalLink: en("https://www.example.com/junior"),
     linkText: en("Learn more")
   });
   add("ctaPartner", "basicCta", {
     headline: en("Become a partner"),
-    body: en("Reach golfers through the PGA of America."),
+    body: en("Reach gardeners through Acme."),
     buttonText: en("Contact us"),
-    externalLink: en("https://www.pga.com/partner/contact")
+    externalLink: en("https://www.example.com/partner/contact")
   });
-  add("testimonial1", "testimonialV2", {
+  add("testimonial1", "testimonial", {
     quote: en("The partnership grew our programs."),
     name: en("Jordan Lee"),
     role: en("Marketing Director"),
@@ -653,7 +647,7 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
   });
   add("accordion1", "accordion", {
     title: en("Frequently asked questions"),
-    items: en([{ q: "Who can partner?", a: "Any golf brand." }])
+    items: en([{ q: "Who can partner?", a: "Any garden brand." }])
   });
   add("cards1", "sectionCards", {
     title: en("Programs"),
@@ -665,18 +659,18 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
     links: en([{ label: "Sponsor info", href: "/partner/sponsors" }])
   });
   const custom: Array<[string, string, string, string]> = [
-    ["customPartner", "partner", "golf-industry", "Golf industry partners"],
-    ["customVenture", "golf-venture-fund", "overview", "Golf Venture Fund overview"]
+    ["customPartner", "partner", "garden-industry", "Garden industry partners"],
+    ["customVenture", "garden-venture-fund", "overview", "Garden Venture Fund overview"]
   ];
   custom.forEach(([id, route, slug, title], index) => {
     add(id, "customPage", {
       pageTitle: en(title),
-      pageDescription: en(`${title}: how to work with the PGA of America.`),
+      pageDescription: en(`${title}: how to work with Acme.`),
       slug: en(slug),
       route: en(route),
       metaImage: en(link("Asset", "asset002")),
       heroHeadline: en(title),
-      heroBody: en("Work with the world's largest sports organization."),
+      heroBody: en("Work with the region's largest gardening organization."),
       heroImage: en(link("Asset", "asset001")),
       primaryCta: en(link("Entry", "ctaPartner")),
       quickLinks: en(link("Entry", "quick1")),
@@ -695,33 +689,29 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
   });
 
   for (let index = 1; index <= 3; index += 1) {
-    add(`tour${index}`, "tour", {
-      name: en(["PGA Tour", "LPGA Tour", "Champions Tour"][index - 1] ?? "Tour"),
-      slug: en(["pga-tour", "lpga-tour", "champions-tour"][index - 1] ?? "tour"),
-      description: en("Professional golf tour.")
+    add(`series${index}`, "series", {
+      name: en(["Regional Series", "Women's Series", "Veterans Series"][index - 1] ?? "Series"),
+      slug: en(["regional-series", "womens-series", "veterans-series"][index - 1] ?? "series"),
+      description: en("A competitive series.")
     });
     add(`event${index}`, "event", {
-      name: en(
-        ["PGA Championship", "Senior PGA Championship", "KPMG Women's PGA"][index - 1] ?? "Event"
-      ),
-      slug: en(
-        ["pga-championship", "senior-pga-championship", "kpmg-womens-pga"][index - 1] ?? "event"
-      ),
+      name: en(["Acme Open", "Senior Acme Open", "Acme Women's Open"][index - 1] ?? "Event"),
+      slug: en(["acme-open", "senior-acme-open", "acme-womens-open"][index - 1] ?? "event"),
       startDate: en("2026-05-14T00:00:00Z"),
       endDate: en("2026-05-17T00:00:00Z"),
-      venue: en("Aronimink Golf Club"),
+      venue: en("Fernwood Garden Club"),
       heroImage: en(link("Asset", "asset003")),
-      tour: en(link("Entry", `tour${index}`))
+      series: en(link("Entry", `series${index}`))
     });
   }
 
   return { locales: LOCALES, contentTypes: CONTENT_TYPES, entries, assets };
 }
 
-/** Per-type settings for pga.com's published URLs, as the inventory describes them. */
-export const PGA_CONTENT_TYPES = {
+/** Per-type settings for the fixture site's published URLs. */
+export const FIXTURE_CONTENT_TYPES = {
   story: { urlPattern: "/story/{slug}" },
-  page: { urlPattern: "/pga-of-america/{slug}" },
+  page: { urlPattern: "/acme/{slug}" },
   customPage: { urlPattern: "/{route}/{slug}" },
   storiesPage: { urlPattern: "/stories" }
 } as const;

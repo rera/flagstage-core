@@ -34,8 +34,8 @@ const SITE = {
   "index.html": page("Home", "<p>Welcome to the club.</p>"),
   "news/open.html": page(
     "Open results",
-    "<p>The <b>Open</b> champion was crowned on Sunday.</p>",
-    '<meta name="description" content="Final round recap"><meta property="article:section" content="News"><meta property="article:tag" content="golf"><meta property="article:published_time" content="2026-05-01">'
+    "<p>The <b>Open</b> Garden winner was announced on Sunday.</p>",
+    '<meta name="description" content="Final recap"><meta property="article:section" content="News"><meta property="article:tag" content="gardening"><meta property="article:published_time" content="2026-05-01">'
   ),
   "news/hidden.html": page(
     "Hidden",
@@ -123,10 +123,10 @@ describe("native index", () => {
     expect(index.pages[1]).toEqual({
       u: "/news/open.html",
       t: "Open results",
-      d: "Final round recap",
+      d: "Final recap",
       s: "News",
-      g: ["golf"],
-      x: "The Open champion was crowned on Sunday."
+      g: ["gardening"],
+      x: "The Open Garden winner was announced on Sunday."
     });
     expect(files.has(RECORDS_PATH)).toBe(false);
   });
@@ -134,7 +134,7 @@ describe("native index", () => {
   it("leaves page text out of the index when the length is 0", () => {
     const { files } = build(SITE, { textLength: 0 });
     const text = files.get("_flagstage/search/index.json") ?? "";
-    expect(text).not.toContain("champion");
+    expect(text).not.toContain("winner");
   });
 
   it("expands the directive into a search box and loads one module with no consent wait", () => {
@@ -182,7 +182,7 @@ describe("Algolia records", () => {
         objectID: "/news/open.html",
         link: "/news/open.html",
         name: "Open results",
-        summary: "Final round recap",
+        summary: "Final recap",
         topic: "News"
       }
     ]);
@@ -483,9 +483,9 @@ describe("discovery", () => {
 
   it("keeps the placeholder the old box used", () => {
     const result = found(
-      '<form role="search"><input type="search" name="q" placeholder="Find a course"></form>'
+      '<form role="search"><input type="search" name="q" placeholder="Find a page"></form>'
     );
-    expect(result.config.plugins.search?.settings).toEqual({ placeholder: "Find a course" });
+    expect(result.config.plugins.search?.settings).toEqual({ placeholder: "Find a page" });
   });
 
   it.each([
@@ -504,11 +504,11 @@ describe("discovery", () => {
   it("finds an Algolia setup and hands the app and index over, leaving the provider native", () => {
     const result = found(
       `<script src="https://cdn.jsdelivr.net/npm/algoliasearch@4/dist/algoliasearch-lite.umd.js"></script>
-<script>const client = algoliasearch('LIVEAPP123', 'abcdef0123456789'); const index = client.initIndex('pga_content');</script>`
+<script>const client = algoliasearch('LIVEAPP123', 'abcdef0123456789'); const index = client.initIndex('acme_content');</script>`
     );
     expect(result.config.plugins.search).toEqual({
       enabled: false,
-      settings: { algoliaAppId: "LIVEAPP123", algoliaIndex: "pga_content" },
+      settings: { algoliaAppId: "LIVEAPP123", algoliaIndex: "acme_content" },
       source: "import"
     });
     expect(JSON.stringify(result.config)).not.toContain("abcdef0123456789");
@@ -519,11 +519,11 @@ describe("discovery", () => {
   it("turns Search on and prefills Algolia when a page has both a form and an Algolia widget", () => {
     const result = found(
       `<form role="search"><input type="search" name="q"></form>
-<script>instantsearch({ appId: 'LIVEAPP123', indexName: 'pga_content' })</script>`
+<script>instantsearch({ appId: 'LIVEAPP123', indexName: 'acme_content' })</script>`
     );
     expect(result.config.plugins.search).toMatchObject({
       enabled: true,
-      settings: { algoliaAppId: "LIVEAPP123", algoliaIndex: "pga_content" }
+      settings: { algoliaAppId: "LIVEAPP123", algoliaIndex: "acme_content" }
     });
   });
 
@@ -639,10 +639,10 @@ describe("the browser module", () => {
       {
         u: "/news/open",
         t: "Open results",
-        d: "Final round",
+        d: "Final results",
         s: "News",
-        g: ["golf"],
-        x: "The champion"
+        g: ["gardening"],
+        x: "The winner"
       },
       { u: "/news/other", t: "Weekly news", d: "", s: "News", g: [], x: "open positions" },
       { u: "/x", t: "Unrelated", d: "", s: "", g: [], x: "nothing here" }
@@ -669,7 +669,7 @@ describe("the browser module", () => {
   });
 
   it("starts a search from ?q=, so a form submitted without script still works", async () => {
-    const results = await run(native, serve, { search: "?q=champion" });
+    const results = await run(native, serve, { search: "?q=winner" });
     expect(links(results)).toEqual(["/news/open"]);
   });
 

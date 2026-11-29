@@ -75,12 +75,12 @@ async function database(): Promise<{ client: PGlite; db: Database }> {
     }
   }
   const db = drizzle(client, { schema: fullSchema }) as unknown as Database;
-  await db.insert(account).values({ id: "acct", name: "PGA", slug: "pga" });
+  await db.insert(account).values({ id: "acct", name: "Acme", slug: "acme" });
   await db.insert(site).values({
     id: "site-cf",
     accountId: "acct",
-    name: "PGA",
-    slug: "pga",
+    name: "Acme",
+    slug: "acme",
     sourceUrl: FIXTURE_SITE,
     status: "importing"
   });
@@ -91,7 +91,7 @@ const config = (extra: Record<string, unknown> = {}) => ({
   spaceId: FIXTURE_SPACE,
   contentTypes: {
     story: { urlPattern: "/story/{slug}" },
-    page: { urlPattern: "/pga-of-america/{slug}" }
+    page: { urlPattern: "/acme/{slug}" }
   },
   ...extra
 });
@@ -142,9 +142,9 @@ describe("Contentful import through runImport", () => {
     const prefix = `snapshots/site-cf/${stored.snapshotId}/`;
     const source = await openSource(store, prefix);
     const story = new TextDecoder().decode(
-      (await source.get("story/scheffler-holds-off-the-field-at-kapalua-1/index.html"))?.body
+      (await source.get("story/maple-grove-holds-off-the-field-at-lakeside-1/index.html"))?.body
     );
-    expect(story).toContain("Scheffler holds off the field at Kapalua");
+    expect(story).toContain("Maple Grove holds off the field at Lakeside");
     expect(source.refs.has("_templates/cf-story.html")).toBe(true);
     expect(source.refs.has(".flagstage/contentful/state.json")).toBe(true);
     expect(source.refs.has("assets/contentful/asset001/hero-1.jpg")).toBe(true);
@@ -156,7 +156,7 @@ describe("Contentful import through runImport", () => {
     expect(discovery.pages.scanned).toBeGreaterThan(0);
     const built = (await readOutputManifest(store, prefix))?.files ?? {};
     expect(
-      Object.hasOwn(built, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html")
+      Object.hasOwn(built, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html")
     ).toBe(true);
     expect(Object.hasOwn(built, "_templates/cf-story.html")).toBe(false);
     expect([...store.files.keys()].filter((key) => key.startsWith("imports/"))).toEqual([]);
@@ -225,7 +225,7 @@ describe("Contentful import through runImport", () => {
     const redirects = await db.select().from(siteRedirect);
     expect(redirects).toEqual([
       expect.objectContaining({
-        fromPath: "/story/inside-the-pga-championship-setup-2",
+        fromPath: "/story/inside-the-acme-open-setup-2",
         toPath: "/story/renamed-story",
         source: "contentful"
       })
@@ -268,7 +268,7 @@ describe("Contentful import through runImport", () => {
 
     await queue(db, "run-1", mock.token);
     await runImport(input("run-1"));
-    const original = "inside-the-pga-championship-setup-2";
+    const original = "inside-the-acme-open-setup-2";
 
     reslug("story0002", "renamed-story");
     await queue(db, "run-2", mock.token);

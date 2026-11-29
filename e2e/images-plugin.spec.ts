@@ -37,15 +37,15 @@ async function seedSite(stamp: string) {
     mkdirSync(join(src, ".flagstage"), { recursive: true });
     writeFileSync(
       join(src, "index.html"),
-      '<!doctype html><html><head><title>Home</title></head><body><img src="/assets/tee.png" alt="Tee box"></body></html>'
+      '<!doctype html><html><head><title>Home</title></head><body><img src="/assets/photo.png" alt="Photo box"></body></html>'
     );
     writeFileSync(
       join(src, ".flagstage", "assets.json"),
       JSON.stringify({
         version: 1,
-        urls: { "https://cdn.example.net/tee.png": "/assets/tee.png" },
+        urls: { "https://cdn.example.net/photo.png": "/assets/photo.png" },
         files: {
-          "/assets/tee.png": {
+          "/assets/photo.png": {
             sha256: "00",
             bytes: 10,
             contentType: "image/png",

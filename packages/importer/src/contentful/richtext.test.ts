@@ -9,20 +9,20 @@ import { analyzeModel } from "./model";
 import { PageIndex } from "./pages";
 import { parseContentfulConfig } from "./config";
 import { renderRichText, richTextToText } from "./richtext";
-import { buildSpace, CONTENT_TYPES, LOCALES, PGA_CONTENT_TYPES } from "./fixtures";
+import { buildSpace, CONTENT_TYPES, LOCALES, FIXTURE_CONTENT_TYPES } from "./fixtures";
 import type { RichTextDocument, RichTextNode } from "./types";
 
 function envFor() {
   const space = buildSpace({ stories: 4 });
   const config = parseContentfulConfig({
-    spaceId: "56u5qdsjym8c",
-    contentTypes: PGA_CONTENT_TYPES
+    spaceId: "acmespace001",
+    contentTypes: FIXTURE_CONTENT_TYPES
   });
   const model = analyzeModel(CONTENT_TYPES, config);
   const graph = new ContentGraph(LOCALES, undefined);
   for (const entry of space.entries) graph.addEntry(entry);
   for (const asset of space.assets) graph.addAsset(asset);
-  const pages = new PageIndex(graph, model, config, "https://www.pga.com");
+  const pages = new PageIndex(graph, model, config, "https://www.example.com");
   pages.assign(new Map([["story", ["story0001", "story0002"]]]));
   const env: RenderEnv = {
     graph,
@@ -107,9 +107,9 @@ describe("rich text", () => {
       ),
       env
     );
-    expect(html).toContain('<a href="/story/inside-the-pga-championship-setup-2">in</a>');
+    expect(html).toContain('<a href="/story/inside-the-acme-open-setup-2">in</a>');
     expect(html).toContain(
-      '<a href="https://www.pga.com/story/how-to-read-a-green-like-a-tour-caddie-3">out</a>'
+      '<a href="https://www.example.com/story/how-to-read-soil-like-a-head-gardener-3">out</a>'
     );
     expect(html).toContain(">gone</p>".replace(">", ""));
     expect(env.notes.some((note) => note.kind === "unresolved-link")).toBe(true);
@@ -126,7 +126,7 @@ describe("rich text", () => {
       env
     );
     expect(html).toContain(
-      '<img src="/assets/contentful/asset001/hero-1.jpg" alt="Golfers on the course, view 1" width="1600" height="900" loading="lazy">'
+      '<img src="/assets/contentful/asset001/hero-1.jpg" alt="Gardeners in the garden, view 1" width="1600" height="900" loading="lazy">'
     );
     expect(html).toContain(
       '<a href="/assets/contentful/assetPdf/partner-guide.pdf">Partner guide</a>'
@@ -145,15 +145,15 @@ describe("rich text", () => {
     expect(embed("quote1")).toBe(
       "<blockquote><p>You never really master the short game. You just keep it close.</p><footer>Maria Delgado</footer></blockquote>"
     );
-    expect(embed("table1")).toContain("<thead><tr><th>Player</th>");
+    expect(embed("table1")).toContain("<thead><tr><th>Entrant</th>");
     expect(embed("promoStory")).toContain(
-      '<a href="https://www.pgamagazine.com/subscribe">Subscribe</a>'
+      '<a href="https://magazine.example.com/subscribe">Subscribe</a>'
     );
     expect(embed("story0002")).toContain('class="cf-link-card"');
     expect(embed("story0002")).not.toContain("full report");
-    const widget = embed("coachPromo1");
-    expect(widget).toContain('data-flagstage-area="promo:coachPromo1"');
-    expect(widget).toContain("coach-77");
+    const widget = embed("specialistPromo1");
+    expect(widget).toContain('data-flagstage-area="promo:specialistPromo1"');
+    expect(widget).toContain("specialist-77");
     expect(embed("social1")).toContain('data-flagstage-kind="consent-script"');
     expect(
       env.areas

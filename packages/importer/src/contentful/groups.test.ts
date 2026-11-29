@@ -55,7 +55,7 @@ describe("template groups", () => {
       sectionPage: "derived",
       home: "derived",
       eventPage: "derived",
-      tourPage: "derived",
+      seriesPage: "derived",
       longPage: "derived",
       partnerLanding: "derived"
     });
@@ -83,35 +83,35 @@ describe("template groups", () => {
 
   describe("articles and stories", () => {
     it("binds the byline, hero, author block, taxonomy link, tags, and related blocks", () => {
-      const html = page("articles/the-short-game-drill/index.html");
-      expect(html).toContain("<h1>The short game drill every beginner needs</h1>");
+      const html = page("articles/the-seed-starting-routine/index.html");
+      expect(html).toContain("<h1>The seed-starting routine every beginner needs</h1>");
       expect(html).toContain('<time datetime="');
       expect(html).toContain(`<a href="${FIXTURE_SITE}/topics/instruction">Instruction</a>`);
       expect(html).toContain("<h2>Maria Delgado</h2>");
-      expect(html).toContain("Pinehurst Resort");
-      expect(html).toContain("Photo: Fairway Golf.");
+      expect(html).toContain("Riverside Estate");
+      expect(html).toContain("Photo: Acme Gardens.");
       expect(html).toContain('<ul class="tags">');
       expect(html).toContain("Related stories");
-      expect(html).toContain('<a href="/articles/reading-greens">');
+      expect(html).toContain('<a href="/articles/reading-soil">');
       expect(html).toContain("Recommended for you");
     });
 
     it("drops a block an article has no content for, and keeps its own lists", () => {
-      const withRelated = page("articles/the-short-game-drill/index.html");
+      const withRelated = page("articles/the-seed-starting-routine/index.html");
       const without = page("articles/winter-demo-days/index.html");
       expect(withRelated).toContain("Related stories");
       expect(without).not.toContain("Related stories");
       expect(without).toContain("Recommended for you");
-      expect(without).not.toContain("the-short-game-drill/index");
+      expect(without).not.toContain("the-seed-starting-routine/index");
       expect(without).toContain("Equipment notes from the winter demo days");
     });
 
     it("writes JSON-LD for each article from its own fields, image included", () => {
-      const first = jsonLd(page("articles/the-short-game-drill/index.html"));
+      const first = jsonLd(page("articles/the-seed-starting-routine/index.html"));
       const third = jsonLd(page("articles/winter-demo-days/index.html"));
       expect(first).toMatchObject({
         "@type": "NewsArticle",
-        headline: "The short game drill every beginner needs",
+        headline: "The seed-starting routine every beginner needs",
         author: { name: "Maria Delgado" }
       });
       expect(third).toMatchObject({
@@ -125,7 +125,7 @@ describe("template groups", () => {
 
     it("renders every embedded entry type in a body, from the site's own markup where it has one", () => {
       expect(page("_templates/cf-article.html")).toContain("{{{cf.body}}}");
-      const html = page("articles/the-short-game-drill/index.html");
+      const html = page("articles/the-seed-starting-routine/index.html");
       expect(html).toContain("<blockquote><p>You never really master the short game");
       expect(html).toContain("<table>");
       expect(html).toContain('data-flagstage-kind="consent-script"');
@@ -138,14 +138,16 @@ describe("template groups", () => {
     it("gives a hub its own curated lead, and leaves the newest-first list to a plugin", () => {
       const news = page("hubs/news/index.html");
       const instruction = page("hubs/instruction/index.html");
-      expect(news).toContain('<section class="lead"><a href="/articles/the-short-game-drill">');
-      expect(instruction).toContain('<a href="/articles/reading-greens">');
-      expect(instruction).toContain("<h2>How to read a green like a tour caddie</h2>");
+      expect(news).toContain(
+        '<section class="lead"><a href="/articles/the-seed-starting-routine">'
+      );
+      expect(instruction).toContain('<a href="/articles/reading-soil">');
+      expect(instruction).toContain("<h2>How to read soil like a head gardener</h2>");
       expect(news).toContain("Editors' picks");
       expect(news).toContain("<h2>Latest</h2>");
       const template = page("_templates/cf-hub.html");
       expect(template).toContain('data-flagstage-area="template:related"');
-      expect(template).not.toContain("tournament-volunteers");
+      expect(template).not.toContain("event-volunteers");
     });
   });
 
@@ -186,11 +188,11 @@ describe("template groups", () => {
       const strips = home.split('<section class="strip">').slice(1);
       expect(strips).toHaveLength(2);
       expect(strips[0]).toContain("Top stories");
-      expect(strips[0]).toContain("/articles/the-short-game-drill");
+      expect(strips[0]).toContain("/articles/the-seed-starting-routine");
       expect(strips[0]).not.toContain("/articles/junior-numbers");
       expect(strips[1]).toContain("<h2>Instruction</h2>");
       expect(strips[1]).toContain("/articles/junior-numbers");
-      expect(strips[1]).not.toContain("/articles/the-short-game-drill");
+      expect(strips[1]).not.toContain("/articles/the-seed-starting-routine");
     });
 
     it("leaves a collection block and the newest list on the home page to a plugin", () => {
@@ -208,19 +210,19 @@ describe("template groups", () => {
   });
 
   describe("events", () => {
-    it("binds the tour link, venue, dates, related stories, and partner references", () => {
+    it("binds the series link, venue, dates, related stories, and partner references", () => {
       const html = page("events/summer-open/index.html");
-      expect(html).toContain('<a href="/tours/pro-tour">Pro Tour</a>');
-      expect(html).toContain("<span>Lakeside Golf Club</span>");
+      expect(html).toContain('<a href="/series/regional-series">Regional Series</a>');
+      expect(html).toContain("<span>Lakeside Garden Club</span>");
       expect(html).toContain('<time datetime="');
       expect(html).toContain("Related stories");
-      expect(html).toContain('<a href="/articles/the-short-game-drill">');
-      expect(html).toContain("<h3>Acme Golf</h3>");
-      expect(html).toContain('<a href="https://acme.example/golf">Visit Acme</a>');
+      expect(html).toContain('<a href="/articles/the-seed-starting-routine">');
+      expect(html).toContain("<h3>Acme Seeds</h3>");
+      expect(html).toContain('<a href="https://acme.example/seeds">Visit Acme</a>');
       const winter = page("events/autumn-classic/index.html");
-      expect(winter).toContain('<a href="/tours/senior-tour">Senior Tour</a>');
-      expect(winter).toContain("<h3>Greenline Turf</h3>");
-      expect(winter).not.toContain("Acme Golf");
+      expect(winter).toContain('<a href="/series/veterans-series">Veterans Series</a>');
+      expect(winter).toContain("<h3>Rootline Supply</h3>");
+      expect(winter).not.toContain("Acme Seeds");
     });
 
     it("gives each partner its own logo", () => {
@@ -232,7 +234,7 @@ describe("template groups", () => {
       expect(new Set(logos).size).toBe(2);
     });
 
-    it("leaves the third-party scoreboard to a plugin and does not copy one event's", () => {
+    it("leaves the third-party results widget to a plugin and does not copy one event's", () => {
       const template = page("_templates/cf-eventPage.html");
       expect(template).toContain('data-flagstage-area="template:');
       expect(template).not.toContain("scores.partner.example");
@@ -254,12 +256,12 @@ describe("template groups", () => {
       ).toBe(true);
     });
 
-    it("builds a tour page with its related stories and partners", () => {
-      const html = page("tours/senior-tour/index.html");
-      expect(html).toContain("<h1>Senior Tour</h1>");
-      expect(html).toContain('<a href="/articles/reading-greens">');
-      expect(html).toContain("<h3>Greenline Turf</h3>");
-      expect(html).not.toContain("Acme Golf");
+    it("builds a series page with its related stories and partners", () => {
+      const html = page("series/veterans-series/index.html");
+      expect(html).toContain("<h1>Veterans Series</h1>");
+      expect(html).toContain('<a href="/articles/reading-soil">');
+      expect(html).toContain("<h3>Rootline Supply</h3>");
+      expect(html).not.toContain("Acme Seeds");
     });
   });
 
@@ -325,15 +327,15 @@ describe("template groups", () => {
     });
 
     it("builds partner landings with a promo and their own card references", () => {
-      const html = page("partners/turf-equipment/index.html");
+      const html = page("partners/soil-equipment/index.html");
       expect(html).toContain('class="sx sx-cta"');
       expect(html).toContain("<h2>Become a partner</h2>");
       const names = [...html.matchAll(/<h3>([^<]+)<\/h3>/g)].map((match) => match[1]);
-      expect(names).toEqual(["Greenline Turf", "Acme Golf"]);
+      expect(names).toEqual(["Rootline Supply", "Acme Seeds"]);
       const financial = page("partners/financial/index.html");
       expect([...financial.matchAll(/<h3>([^<]+)<\/h3>/g)].map((match) => match[1])).toEqual([
-        "Fairway Bank",
-        "Greenline Turf"
+        "Acme Bank",
+        "Rootline Supply"
       ]);
     });
   });
@@ -362,10 +364,10 @@ describe("template groups", () => {
       const generated = new Map(build.finish().map((file) => [file.path, String(file.body)]));
       const first = generated.get("news/index.html") ?? "";
       const second = generated.get("news/page/2/index.html") ?? "";
-      expect(first).toContain("The short game drill every beginner needs");
+      expect(first).toContain("The seed-starting routine every beginner needs");
       expect(first).toContain('rel="next"');
-      expect(second).toContain("Course of the month");
-      expect(second).not.toContain("The short game drill every beginner needs");
+      expect(second).toContain("Garden of the month");
+      expect(second).not.toContain("The seed-starting routine every beginner needs");
     });
   });
 
@@ -410,10 +412,10 @@ describe("template groups", () => {
       expect(html, path).not.toContain("<!--cf:");
     }
     const event = textOf(plain, "events/summer-open/index.html");
-    expect(event).toContain("Lakeside Golf Club");
+    expect(event).toContain("Lakeside Garden Club");
     expect(event).toContain("Related stories");
     expect(event).toContain('class="cf-link-card"');
-    expect(event).toContain("Acme Golf");
+    expect(event).toContain("Acme Seeds");
     expect(plain.report.plugins.filter((item) => item.kind === "unbound-placeholder")).toEqual([]);
     const template = textOf(plain, "_templates/cf-eventPage.html");
     expect(unboundPaths(template, {})).toContain("title");

@@ -201,25 +201,25 @@ describe("generated pages", () => {
       },
       days(6),
       {},
-      (day) => ({ section: day % 2 ? "Golf Tips" : "Events" })
+      (day) => ({ section: day % 2 ? "Garden Tips" : "Events" })
     );
     expect([...out.keys()].sort()).toEqual([
       "sections/events/index.html",
       "sections/events/page/2/index.html",
-      "sections/golf-tips/index.html",
-      "sections/golf-tips/page/2/index.html"
+      "sections/garden-tips/index.html",
+      "sections/garden-tips/page/2/index.html"
     ]);
-    expect(out.get("sections/golf-tips/index.html")).toContain("<h1>Golf Tips</h1>");
+    expect(out.get("sections/garden-tips/index.html")).toContain("<h1>Garden Tips</h1>");
   });
 
   it("keeps the starter news, section, and tag listings by default", () => {
     const out = build({ pageSize: 2 }, days(4), {}, (day) => ({
-      section: day % 2 ? "Golf Tips" : "Events",
+      section: day % 2 ? "Garden Tips" : "Events",
       tags: ["Featured"]
     }));
     expect(out.has("news/index.html")).toBe(true);
     expect(out.has("sections/events/index.html")).toBe(true);
-    expect(out.has("sections/golf-tips/index.html")).toBe(true);
+    expect(out.has("sections/garden-tips/index.html")).toBe(true);
     expect(out.has("tags/featured/index.html")).toBe(true);
   });
 
@@ -230,9 +230,9 @@ describe("generated pages", () => {
       },
       [1],
       {},
-      () => ({ tags: ["Golf", "Golf"] })
+      () => ({ tags: ["Gardening", "Gardening"] })
     );
-    expect(out.get("tags/golf/index.html")?.match(/<li>/g)).toHaveLength(1);
+    expect(out.get("tags/gardening/index.html")?.match(/<li>/g)).toHaveLength(1);
   });
 
   it("uses the site's listing template when it has item markers, with a {{pageTitle}} placeholder", () => {
@@ -447,7 +447,7 @@ describe("discovery", () => {
         discoverPlugins({
           importer: "public",
           only: ["pagination"],
-          pages: pages(() => ({ section: "Events", tags: ["Golf"] }))
+          pages: pages(() => ({ section: "Events", tags: ["Gardening"] }))
         })
       )
     ).toEqual(["news", "section", "tag"]);
@@ -465,7 +465,7 @@ describe("discovery", () => {
         discoverPlugins({
           importer: "public",
           only: ["pagination"],
-          pages: pages((day) => (day === 1 ? { tags: ["Golf"] } : {}))
+          pages: pages((day) => (day === 1 ? { tags: ["Gardening"] } : {}))
         })
       )
     ).toEqual(["news"]);
@@ -473,7 +473,7 @@ describe("discovery", () => {
 
   it("builds only the lists a site keeps, so a default can be turned off", () => {
     const tagsFor = (day: number) => ({
-      section: day % 2 ? "Golf Tips" : "Events",
+      section: day % 2 ? "Garden Tips" : "Events",
       tags: ["Featured"]
     });
     const settings = {

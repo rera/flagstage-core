@@ -93,7 +93,7 @@ describe("rows of a list", () => {
   });
 
   it("does not take a plain table row for a row that holds rows", () => {
-    const html = `<html><body><main><h1>People</h1><table><tbody><tr><td><b>Ann</b></td><td>Pro</td></tr><tr><td><b>Bo</b></td><td>Coach</td></tr></tbody></table></main></body></html>`;
+    const html = `<html><body><main><h1>People</h1><table><tbody><tr><td><b>Ann</b></td><td>Pro</td></tr><tr><td><b>Bo</b></td><td>Mentor</td></tr></tbody></table></main></body></html>`;
     const derived = deriveTemplate(
       [
         sample(html, { title: "People" }, [

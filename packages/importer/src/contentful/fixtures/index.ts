@@ -7,7 +7,7 @@ export {
   FIXTURE_SITE,
   FIXTURE_SPACE,
   LOCALES,
-  PGA_CONTENT_TYPES,
+  FIXTURE_CONTENT_TYPES,
   type FixtureSpace,
   type SpaceOptions
 } from "./space";

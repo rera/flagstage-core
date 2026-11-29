@@ -72,11 +72,14 @@ Unit tests do not call AWS. Adapters take a mocked client. Integration tests tha
 Pull requests and pushes to `main` run lint, typecheck, unit tests, and browser tests. The workflow uses no secrets and does not call AWS.
 
 ```bash
+pnpm check:names
 pnpm lint
 pnpm typecheck
 pnpm test
 pnpm e2e
 ```
+
+`pnpm check:names` fails when a tracked file or file name mentions a real customer or organization. Fixtures, docs, and seed data use made-up names such as Acme and example.com.
 
 `pnpm format:check` is not in that workflow. It currently fails on `main`.
 

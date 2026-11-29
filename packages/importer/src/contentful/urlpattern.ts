@@ -7,7 +7,7 @@
  *   /{type}/{id}             the content type ID and the entry ID
  *
  * A field value becomes one or more path segments. Slashes inside a value are
- * kept, so a `route` of `partner/golf` works. A pattern whose fields are all
+ * kept, so a `route` of `partner/garden` works. A pattern whose fields are all
  * empty, or whose value has a `..` segment, gives no path, and the entry is
  * reported as skipped.
  */

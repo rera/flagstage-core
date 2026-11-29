@@ -24,10 +24,10 @@ describe("importer registry", () => {
   it("registers Contentful by name and never picks it from an address", async () => {
     expect(getImporter(CONTENTFUL_IMPORTER_ID).label).toBe("Contentful");
     expect(listImporters()).toContain("contentful");
-    const choice = await detectImporter("https://www.pga.com", async () => ({
+    const choice = await detectImporter("https://www.example.com", async () => ({
       status: 200,
       body: new TextEncoder().encode(
-        '<img src="https://images.ctfassets.net/56u5qdsjym8c/a/b/c.jpg">'
+        '<img src="https://images.ctfassets.net/acmespace001/a/b/c.jpg">'
       ),
       contentType: "text/html"
     }));

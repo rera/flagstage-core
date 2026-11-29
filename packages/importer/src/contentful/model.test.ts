@@ -5,7 +5,7 @@ import { CONTENT_TYPES } from "./fixtures";
 import { analyzeModel, kebab } from "./model";
 
 const config = (contentTypes: Record<string, unknown> = {}) =>
-  parseContentfulConfig({ spaceId: "56u5qdsjym8c", contentTypes });
+  parseContentfulConfig({ spaceId: "acmespace001", contentTypes });
 
 describe("content model analysis", () => {
   const model = analyzeModel(CONTENT_TYPES, config());
@@ -21,7 +21,7 @@ describe("content model analysis", () => {
     expect(role("tag")).toBe("data");
     expect(role("recommendedArticles")).toBe("data");
     expect(role("contentPromoBlock")).toBe("element");
-    expect(role("globalEventAlert")).toBe("element");
+    expect(role("siteAlert")).toBe("element");
     expect(model.types.get("story")?.reason).toMatch(/slug \(slug\) and a title \(title\)/);
   });
 
@@ -63,7 +63,14 @@ describe("content model analysis", () => {
   });
 
   it("imports every page type when none is listed, and only listed types once any is", () => {
-    expect(model.included).toEqual(["customPage", "event", "page", "storiesPage", "story", "tour"]);
+    expect(model.included).toEqual([
+      "customPage",
+      "event",
+      "page",
+      "series",
+      "storiesPage",
+      "story"
+    ]);
     const chosen = analyzeModel(
       CONTENT_TYPES,
       config({ story: {}, tag: { role: "data" }, page: { include: false }, nope: {} })
@@ -105,6 +112,6 @@ describe("content model analysis", () => {
 
   it("kebab-cases type IDs", () => {
     expect(kebab("customPage")).toBe("custom-page");
-    expect(kebab("NavigationMainRefresh")).toBe("navigation-main-refresh");
+    expect(kebab("SiteNavigation")).toBe("site-navigation");
   });
 });

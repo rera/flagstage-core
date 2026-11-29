@@ -28,10 +28,10 @@ test("an owner adds an editor, who edits a skill and publishes, while a viewer i
   page
 }) => {
   await signIn(page, "jordan.lee@example.com");
-  await expect(page).toHaveURL(/\/a\/championships\/sites\/([^/]+)/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/sites\/([^/]+)/);
   const siteId = page.url().match(/\/sites\/([^/?]+)/)?.[1] ?? "";
   expect(siteId).not.toBe("");
-  const sitePath = `/a/championships/sites/${siteId}`;
+  const sitePath = `/a/acme-events/sites/${siteId}`;
 
   await page.goto(`${sitePath}/people`);
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
@@ -48,9 +48,9 @@ test("an owner adds an editor, who edits a skill and publishes, while a viewer i
   await signIn(page, "casey.nguyen@example.com");
   await page.goto(`${sitePath}/skills/event-facts`);
   await expect(page.getByRole("heading", { name: "Event facts" })).toBeVisible();
-  await page.getByLabel("Description").fill("Dates and the course for this championship.");
+  await page.getByLabel("Description").fill("Dates and the venue for this event.");
   const paragraph = page.getByRole("textbox", { name: "Paragraph" }).first();
-  await paragraph.fill("Event: PGA Championship. Dates: May 14–17, 2026. Use these facts.");
+  await paragraph.fill("Event: Acme Open. Dates: May 14–17, 2026. Use these facts.");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText(/Casey Nguyen · Saved/).first()).toBeVisible();
   await page.goto(`${sitePath}/edit`);
@@ -90,10 +90,10 @@ test("an owner adds an editor, who edits a skill and publishes, while a viewer i
   await expect(main.getByText("Casey Nguyen")).toBeVisible();
   await expect(main.getByText("Inherited").first()).toBeVisible();
   await expect(main.getByText("Alex Morgan")).toBeVisible();
-  await page.goto("/a/championships/skills");
+  await page.goto("/a/acme-events/skills");
   await expect(page.getByRole("heading", { name: "Skills" })).toBeVisible();
   await expect(page.getByText("Brand voice")).toBeVisible();
-  await page.goto("/a/championships/skills/brand-voice");
+  await page.goto("/a/acme-events/skills/brand-voice");
   await expect(page.getByRole("button", { name: "Save" })).toBeVisible();
   await page.goto(`${sitePath}/analytics`);
   await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible();

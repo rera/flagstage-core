@@ -53,7 +53,7 @@ The feeds read the same index the other plugins use: the path, URL, title, descr
   "alerts": [
     {
       "id": "weather",
-      "message": "The course is closed today.",
+      "message": "The garden is closed today.",
       "level": "warning",
       "href": "/weather",
       "startsAt": "2026-07-01T09:00:00.000Z",
