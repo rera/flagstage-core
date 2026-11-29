@@ -81,3 +81,10 @@ export {
   readPluginSecret,
   setPluginSecret
 } from "./plugin-secrets";
+export {
+  MAX_PUBLIC_FETCH_BYTES,
+  isPrivateAddress,
+  publicFetch,
+  type PublicFetchOptions,
+  type PublicResponse
+} from "./public-fetch";
