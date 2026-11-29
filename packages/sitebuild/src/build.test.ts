@@ -15,6 +15,9 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { buildSite, diffManifests, SiteBuildError } from "./index";
 
+const SCRIPT_PATH = "_flagstage/alerts.js";
+const TAG = '<script src="/_flagstage/alerts.js" defer></script>\n';
+
 const roots: string[] = [];
 
 afterEach(() => {
@@ -63,11 +66,13 @@ describe("buildSite", () => {
     const result = buildSite({ sourceDir: src, outputDir: out });
     const html = readFileSync(join(out, "index.html"), "utf8");
     expect(html).toBe(
-      '<!doctype html>\n<body>\n<header>\n  <a href="/">Home</a>\n  <a href="/news" class="active" aria-current="page">News</a>\n  <a href="/news">News again</a>\n  <a href="/newsletter">Newsletter</a>\n</header>\n\n<main>Hi</main>\nX<footer>© 2026</footer>\nY\n</body>\n'
+      '<!doctype html>\n<body>\n<header>\n  <a href="/">Home</a>\n  <a href="/news" class="active" aria-current="page">News</a>\n  <a href="/news">News again</a>\n  <a href="/newsletter">Newsletter</a>\n</header>\n\n<main>Hi</main>\nX<footer>© 2026</footer>\nY\n' +
+        TAG +
+        "</body>\n"
     );
     expect(html).not.toContain("<!--#include");
     expect(result.stitched).toBe(1);
-    expect(result.files).toBe(1);
+    expect(result.files).toBe(2);
     expect(existsSync(join(out, "_inc"))).toBe(false);
   });
 
@@ -89,7 +94,9 @@ describe("buildSite", () => {
     write(src, "_inc/header.html", neutral);
     write(src, "news/story.html", page);
     buildSite({ sourceDir: src, outputDir: out });
-    expect(readFileSync(join(out, "news/story.html"), "utf8")).toBe(original);
+    expect(readFileSync(join(out, "news/story.html"), "utf8")).toBe(
+      original.replace("</body>", `${TAG}</body>`)
+    );
   });
 
   it("applies active after nested includes, and accepts a spaced directive", () => {
@@ -99,7 +106,8 @@ describe("buildSite", () => {
     write(src, "index.html", "<!--#include\n  active='/news'\n  virtual='/_inc/header.html'\n-->");
     buildSite({ sourceDir: src, outputDir: out });
     expect(readFileSync(join(out, "index.html"), "utf8")).toBe(
-      '<header><a href="/news" class="active" aria-current="page">News</a><a href="/tickets">Tickets</a></header>'
+      '<header><a href="/news" class="active" aria-current="page">News</a><a href="/tickets">Tickets</a></header>\n' +
+        TAG
     );
   });
 
@@ -113,7 +121,8 @@ describe("buildSite", () => {
     );
     buildSite({ sourceDir: src, outputDir: out });
     expect(readFileSync(join(out, "index.html"), "utf8")).toBe(
-      '<a href="/news" class="active" aria-current="page">News</a><a href="/tickets">Tickets</a>\n<a href="/news">News</a><a href="/tickets" class="active" aria-current="page">Tickets</a>'
+      '<a href="/news" class="active" aria-current="page">News</a><a href="/tickets">Tickets</a>\n<a href="/news">News</a><a href="/tickets" class="active" aria-current="page">Tickets</a>\n' +
+        TAG
     );
   });
 
@@ -123,8 +132,8 @@ describe("buildSite", () => {
     write(src, "empty.html", '<!--#include virtual="/_inc/nav.html" active="" -->');
     write(src, "miss.html", '<!--#include virtual="/_inc/nav.html" active="/tickets" -->');
     buildSite({ sourceDir: src, outputDir: out });
-    expect(readFileSync(join(out, "empty.html"), "utf8")).toBe('<a href="/news">News</a>');
-    expect(readFileSync(join(out, "miss.html"), "utf8")).toBe('<a href="/news">News</a>');
+    expect(readFileSync(join(out, "empty.html"), "utf8")).toBe(`<a href="/news">News</a>\n${TAG}`);
+    expect(readFileSync(join(out, "miss.html"), "utf8")).toBe(`<a href="/news">News</a>\n${TAG}`);
   });
 
   it("copies assets, omits private directories, and hashes output bytes", () => {
@@ -140,12 +149,18 @@ describe("buildSite", () => {
     write(src, "section/.flagstage/note.txt", "DOT_SECRET");
     const result = buildSite({ sourceDir: src, outputDir: out });
     expect(Object.keys(result.manifest.files)).toEqual([
+      SCRIPT_PATH,
       "hello.txt",
       "img/logo.bin",
       "news/story.html"
     ]);
     expect(result.stitched).toBe(0);
-    expect(result.diff.changed).toEqual(["hello.txt", "img/logo.bin", "news/story.html"]);
+    expect(result.diff.changed).toEqual([
+      SCRIPT_PATH,
+      "hello.txt",
+      "img/logo.bin",
+      "news/story.html"
+    ]);
     expect(result.manifest.files["hello.txt"]).toBe(
       "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
     );
@@ -161,7 +176,7 @@ describe("buildSite", () => {
     expect(existsSync(join(out, "news", "_templates"))).toBe(false);
     expect(existsSync(join(out, "section", ".flagstage"))).toBe(false);
     const published = readFileSync(join(out, "news/story.html"), "utf8");
-    expect(published).toBe("<p>story</p>");
+    expect(published).toBe(`<p>story</p>\n${TAG}`);
     expect(published).not.toContain("SECRET");
   });
 
@@ -178,7 +193,7 @@ describe("buildSite", () => {
     expect(result.manifest.files["link.html"]).toBeUndefined();
     expect(result.manifest.files["linked-dir/hidden.html"]).toBeUndefined();
     expect(existsSync(join(out, "link.html"))).toBe(false);
-    expect(readFileSync(join(out, "index.html"), "utf8")).toBe("<p>ok</p>");
+    expect(readFileSync(join(out, "index.html"), "utf8")).toBe(`<p>ok</p>\n${TAG}`);
 
     write(src, "_inc/leak.html", "");
     rmSync(join(src, "_inc/leak.html"));
@@ -189,7 +204,7 @@ describe("buildSite", () => {
     expect(error.message).toBe(
       'Include path "/_inc/leak.html" must stay inside /_inc/ (from page.html)'
     );
-    expect(readFileSync(join(out, "index.html"), "utf8")).toBe("<p>ok</p>");
+    expect(readFileSync(join(out, "index.html"), "utf8")).toBe(`<p>ok</p>\n${TAG}`);
     expect(existsSync(join(out, "page.html"))).toBe(false);
   });
 
@@ -200,7 +215,7 @@ describe("buildSite", () => {
     write(src, "c.html", "<p>c</p>");
     const first = buildSite({ sourceDir: src, outputDir: out });
     expect(first.diff).toEqual({
-      changed: ["a.html", "b.html", "c.html"],
+      changed: [SCRIPT_PATH, "a.html", "b.html", "c.html"],
       removed: [],
       unchanged: []
     });
@@ -211,14 +226,14 @@ describe("buildSite", () => {
     expect(second.diff).toEqual({
       changed: ["a.html", "d.html"],
       removed: ["c.html"],
-      unchanged: ["b.html"]
+      unchanged: [SCRIPT_PATH, "b.html"]
     });
     expect(existsSync(join(out, "c.html"))).toBe(false);
-    expect(readFileSync(join(out, "a.html"), "utf8")).toBe("<p>a2</p>");
+    expect(readFileSync(join(out, "a.html"), "utf8")).toBe(`<p>a2</p>\n${TAG}`);
     const third = buildSite({ sourceDir: src, outputDir: out, previous: second.manifest });
     expect(third.diff.changed).toEqual([]);
     expect(third.diff.removed).toEqual([]);
-    expect(third.diff.unchanged).toEqual(["a.html", "b.html", "d.html"]);
+    expect(third.diff.unchanged).toEqual([SCRIPT_PATH, "a.html", "b.html", "d.html"]);
     expect(third.manifest).toEqual(second.manifest);
   });
 
@@ -238,7 +253,7 @@ describe("buildSite", () => {
     write(src, "_inc/header.html", '<header><a href="/news">News</a> nav-rev-2</header>');
     const second = buildSite({ sourceDir: src, outputDir: out, previous: first.manifest });
     expect(second.diff.changed).toEqual(["a.html", "b.html", "c.html"]);
-    expect(second.diff.unchanged).toEqual(["css/site.css", "plain.html"]);
+    expect(second.diff.unchanged).toEqual([SCRIPT_PATH, "css/site.css", "plain.html"]);
     expect(second.diff.removed).toEqual([]);
     expect(second.stitched).toBe(3);
     for (const name of ["a", "b", "c"]) {
@@ -248,7 +263,7 @@ describe("buildSite", () => {
       expect(html).toContain('<a href="/news" class="active" aria-current="page">');
       expect(html).not.toContain("<!--#include");
     }
-    expect(readFileSync(join(out, "plain.html"), "utf8")).toBe("<p>plain</p>");
+    expect(readFileSync(join(out, "plain.html"), "utf8")).toBe(`<p>plain</p>\n${TAG}`);
     expect(existsSync(join(out, "_inc"))).toBe(false);
   });
 
@@ -382,11 +397,11 @@ describe("buildSite", () => {
     const { src, out } = workspace();
     const result = buildSite({ sourceDir: src, outputDir: out });
     expect(result).toMatchObject({
-      files: 0,
+      files: 1,
       stitched: 0,
-      diff: { changed: [], removed: [], unchanged: [] }
+      diff: { changed: [SCRIPT_PATH], removed: [], unchanged: [] }
     });
-    expect(readdirSync(out)).toEqual([]);
+    expect(readdirSync(out)).toEqual(["_flagstage"]);
   });
 });
 

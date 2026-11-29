@@ -31,6 +31,7 @@ async function database(): Promise<Database> {
     "0002_email_password.sql",
     "0003_builder.sql",
     "0004_schedule.sql",
+    "0012_site_alerts.sql",
     "0006_edit_settings.sql",
     "0011_plugin_secret.sql"
   ]) {

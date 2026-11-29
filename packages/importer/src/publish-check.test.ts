@@ -66,6 +66,7 @@ async function applyMigrations(client: PGlite) {
     "0001_auth_plugins.sql",
     "0003_builder.sql",
     "0004_schedule.sql",
+    "0012_site_alerts.sql",
     "0005_importer_settings.sql"
   ]) {
     const sqlText = readFileSync(join(root, file), "utf8");

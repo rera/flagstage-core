@@ -13,6 +13,12 @@ import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } fr
 
 import { PLUGINS_PATH, PluginBuild, PluginBuildError, PluginConfigError } from "@flagstage/plugins";
 
+import {
+  ALERTS_SCRIPT_HASH,
+  ALERTS_SCRIPT_PATH,
+  alertsScriptBytes,
+  withAlertsScript
+} from "./alerts-script";
 import { SiteBuildError } from "./errors";
 import { articleFrom, fsListingsSource, renderListingsFrom, type ListingArticle } from "./listings";
 import { diffManifests, manifestFrom, sha256 } from "./manifest";
@@ -98,6 +104,7 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
           "utf8"
         );
       }
+      if (isHtml(rel)) outputBody = withAlertsScript(outputBody);
       writeOutput(temp, rel, outputBody, made);
       hashes.set(rel, sha256(outputBody));
     }
@@ -112,9 +119,8 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
         } else {
           stitchedKeys.delete(file.rel);
         }
-        const outputBody = Buffer.from(
-          plugins ? withPlugins(() => plugins.transform(file.rel, text)) : text,
-          "utf8"
+        const outputBody = withAlertsScript(
+          Buffer.from(plugins ? withPlugins(() => plugins.transform(file.rel, text)) : text, "utf8")
         );
         writeOutput(temp, file.rel, outputBody, made);
         hashes.set(file.rel, sha256(outputBody));
@@ -138,11 +144,18 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
             `A plugin generated ${file.path}, which the site already has.`
           );
         }
-        const outputBody = Buffer.from(file.body);
+        const generatedBody = Buffer.from(file.body);
+        const outputBody = isHtml(file.path) ? withAlertsScript(generatedBody) : generatedBody;
         writeOutput(temp, file.path, outputBody, made);
         hashes.set(file.path, sha256(outputBody));
         generatedKeys.push(file.path);
       }
+    }
+    if (!hashes.has(ALERTS_SCRIPT_PATH)) {
+      const script = alertsScriptBytes();
+      writeOutput(temp, ALERTS_SCRIPT_PATH, script, made);
+      hashes.set(ALERTS_SCRIPT_PATH, sha256(script));
+      generatedKeys.push(ALERTS_SCRIPT_PATH);
     }
     const manifest = manifestFrom(hashes);
     const index: BuildIndex = {
@@ -151,6 +164,7 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
       nested: nestedIncludes(source),
       ...(wantsListings ? { articles } : {}),
       listings: [...new Set([...listingKeys, ...generatedKeys])].sort(),
+      alertsScript: ALERTS_SCRIPT_HASH,
       ...(plugins
         ? { plugins: { fingerprint: plugins.fingerprint, pages: plugins.indexed() } }
         : {})

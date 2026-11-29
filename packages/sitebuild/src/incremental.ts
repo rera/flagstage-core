@@ -1,5 +1,11 @@
 import { ASSET_MAP_PATH, PLUGINS_PATH, type GeneratedFile } from "@flagstage/plugins";
 
+import {
+  ALERTS_SCRIPT_HASH,
+  ALERTS_SCRIPT_PATH,
+  alertsScriptBytes,
+  withAlertsScript
+} from "./alerts-script";
 import { SiteBuildError } from "./errors";
 import {
   articleFrom,
@@ -73,6 +79,8 @@ export async function buildIncremental(
   const { previous, paths } = options;
   const wantsListings = paths.has(LISTINGS_PATH);
   if (wantsListings && !previous.index.articles) return null;
+  // Pages built before the alerts script was written have no tag, and only changed pages are rebuilt.
+  if (previous.index.alertsScript !== ALERTS_SCRIPT_HASH) return null;
 
   let reads = 0;
   const readBytes = async (path: string): Promise<Buffer | null> => {
@@ -187,6 +195,7 @@ export async function buildIncremental(
         "utf8"
       );
     }
+    if (isHtml(rel)) out = withAlertsScript(out);
     rebuilt.set(rel, out);
     files[rel] = sha256(out);
   }
@@ -200,7 +209,7 @@ export async function buildIncremental(
       let text = file.html;
       if (text.includes(INCLUDE_MARK)) text = await stitch(text, file.rel);
       if (plugins) text = withPlugins(() => plugins.transform(file.rel, text));
-      listed.set(file.rel, Buffer.from(text, "utf8"));
+      listed.set(file.rel, withAlertsScript(Buffer.from(text, "utf8")));
     }
   }
   if (plugins) {
@@ -213,9 +222,11 @@ export async function buildIncremental(
           `A plugin generated ${file.path}, which the site already has. (${PLUGINS_PATH})`
         );
       }
-      listed.set(file.path, Buffer.from(file.body));
+      const body = Buffer.from(file.body);
+      listed.set(file.path, isHtml(file.path) ? withAlertsScript(body) : body);
     }
   }
+  if (!listed.has(ALERTS_SCRIPT_PATH)) listed.set(ALERTS_SCRIPT_PATH, alertsScriptBytes());
   for (const key of previous.index.listings) {
     if (listed.has(key) || rebuilt.has(key)) continue;
     if (paths.has(key) && isPublicPath(key)) await rebuild(key, false);
@@ -239,6 +250,7 @@ export async function buildIncremental(
     nested,
     ...(wantsListings ? { articles } : {}),
     listings: [...listed.keys()].sort(),
+    alertsScript: ALERTS_SCRIPT_HASH,
     ...(plugins ? { plugins: { fingerprint: plugins.fingerprint, pages: plugins.indexed() } } : {})
   };
   return { manifest, diff, index, outputs, reads };

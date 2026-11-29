@@ -1,3 +1,15 @@
+export {
+  activeSiteAlerts,
+  createAlert,
+  endAlert,
+  listSiteAlerts,
+  publishAlerts,
+  toSiteAlert,
+  updateAlert,
+  writeAlertsFiles
+} from "./alerts";
+export { parseAlertPhrase } from "./alert-phrase";
+export type { AlertIntent } from "./alert-phrase";
 export { armSchedule, disarmSchedule } from "./arm";
 export { invalidateDistribution, invalidateLive, invalidationPaths } from "./invalidate";
 export type { InvalidationSend } from "./invalidate";
@@ -41,7 +53,7 @@ export {
 export { ensurePlugins } from "./plugins";
 export { readPluginPublishStatus, runLivePluginPublish } from "./plugin-publish";
 export type { PluginPublishStatus } from "./plugin-publish";
-export { syncScheduleHost } from "./sync-host";
+export { syncAlertsHost, syncScheduleHost } from "./sync-host";
 export {
   describeSchedule,
   insertSchedule,

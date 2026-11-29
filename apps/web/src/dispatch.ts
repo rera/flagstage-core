@@ -2,6 +2,7 @@ import { buildAgentEnv, postMessage, skillsDirectory, subprocessRunner } from "@
 import { emitFailure, failureLogger, loadConfig } from "@flagstage/config";
 import { getDb } from "@flagstage/db";
 import { runImport } from "@flagstage/importer";
+import { invalidateLive } from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
 
 function editor() {
@@ -126,7 +127,9 @@ export async function startTurn(job: {
     userRecorded: true,
     continuation: job.continuation,
     deadlineMs: Date.now() + 14 * 60 * 1000,
-    runner: editor()
+    runner: editor(),
+    invalidate: (sync) =>
+      invalidateLive({ distributionId: config.CLOUDFRONT_DISTRIBUTION_ID, sync })
   })
     .then((result) => {
       if (result.continue) return startTurn({ ...job, continuation: true });

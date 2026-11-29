@@ -108,7 +108,7 @@ function clockOf(text: string): { h: number; min: number } | null {
   return { h, min };
 }
 
-function resolveWhen(
+export function resolveWhen(
   text: string,
   timeZone: string,
   now: Date

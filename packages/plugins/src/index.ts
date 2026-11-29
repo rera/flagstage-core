@@ -90,6 +90,31 @@ export {
 } from "./routes";
 export { staticSecrets, type SecretResolver } from "./secrets";
 export { loadConfiguredPlugins, resetLoadedPlugins, type PluginSource } from "./external";
+export {
+  ALERTS_FORMAT_VERSION,
+  ALERTS_PATH,
+  ALERTS_SCHEMA_PATH,
+  ALERTS_SCRIPT_PATH,
+  ALERTS_SCRIPT_SOURCE,
+  ALERTS_SCRIPT_URL,
+  ALERT_LEVELS,
+  AlertError,
+  activeAlerts,
+  alertInputSchema,
+  alertStatus,
+  alertsFile,
+  alertsFileSchema,
+  alertsJsonSchema,
+  injectAlertsScript,
+  isSafeHref,
+  parseAlert,
+  serializeAlertsFile,
+  type AlertInput,
+  type AlertLevel,
+  type AlertStatus,
+  type AlertsFile,
+  type SiteAlert
+} from "./alerts";
 export { FORMS_PLUGIN_ID, formsPlugin } from "./builtin/forms";
 export {
   PAGINATION_PLUGIN_ID,
@@ -126,23 +151,17 @@ export {
 export {
   FEEDS_PLUGIN_ID,
   FEEDS_ROOT,
-  buildChrome,
   buildContentFeeds,
   entryAddress,
   feedsPlugin
 } from "./builtin/feeds";
-export { navigationFrom, footerFrom } from "./builtin/feeds-chrome";
 export {
   FEEDS_FORMAT_VERSION,
   FEED_SCHEMA_NAMES,
-  activeAlerts,
   feedJsonSchema,
-  type ChromeFeed,
   type EntryFeed,
-  type FeedAlert,
   type FeedSchemaName,
   type ListFeed,
-  type NavItem,
   type TypesFeed
 } from "./builtin/feeds-schema";
 export { ORIGIN_ROUTES_PLUGIN_ID, originRoutesPlugin } from "./builtin/origin-routes";

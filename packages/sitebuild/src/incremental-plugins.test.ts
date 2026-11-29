@@ -334,7 +334,7 @@ describe("incremental build with a plugin that replaces a page and reads files",
       const { result } = await incremental(before, before, previous);
       expect(result).not.toBeNull();
       expect(result!.outputs.get("summary.html")?.toString()).toBe(
-        "<html><body>crawled summary<!-- seen --></body></html>"
+        '<html><body>crawled summary<!-- seen --><script src="/_flagstage/alerts.js" defer></script>\n</body></html>'
       );
     } finally {
       unregisterPlugin(id);

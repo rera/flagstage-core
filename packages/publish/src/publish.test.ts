@@ -19,6 +19,10 @@ import {
 import { invalidateLive, invalidationPaths } from "./invalidate";
 import { ensureOutput, materializeOutput } from "./materialize";
 
+const TAG = '<script src="/_flagstage/alerts.js" defer></script>\n';
+const page = (html: string) => `${html}\n${TAG}`;
+const SCRIPT = "_flagstage/alerts.js";
+
 const text = new TextEncoder();
 const decode = new TextDecoder();
 const SITE = "site";
@@ -46,7 +50,7 @@ async function built(store: BlobStore, prefix: string, key: string): Promise<str
 }
 
 describe("publish output", () => {
-  it("stores a plain page once, shared with its source, and writes no out/ tree", async () => {
+  it("stores a plain asset once, shared with its source, and writes no out/ tree", async () => {
     const store = new CountingBlobStore(new MemoryBlobStore());
     const prefix = await snapshotOf(store, "first", {
       "index.html": "<p>Plain</p>",
@@ -54,17 +58,21 @@ describe("publish output", () => {
     });
     store.reset();
     const result = await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
-    expect(result.diff.changed).toEqual(["assets/a.css", "index.html"]);
+    expect(result.diff.changed).toEqual([SCRIPT, "assets/a.css", "index.html"]);
     expect(result.diff.unchanged).toEqual([]);
     expect(result.diff.removed).toEqual([]);
-    expect(store.puts).toEqual([buildIndexKey(prefix), manifestKey(prefix)]);
+    const blobs = store.puts.filter((key) => key.startsWith(blobPrefix(SITE)));
+    expect(blobs).toHaveLength(2);
+    expect(store.puts).toHaveLength(4);
+    expect(store.puts).toContain(buildIndexKey(prefix));
+    expect(store.puts).toContain(manifestKey(prefix));
     expect(store.counts.copy).toBe(0);
     expect(store.counts.delete).toBe(0);
     const manifest = await readOutputManifest(store, prefix);
     expect(manifest?.blobs).toBe(blobPrefix(SITE));
     const out = await readOutputFile(store, prefix, manifest ?? { files: {} }, "index.html");
     expect(out?.contentType).toContain("text/html");
-    expect(decode.decode(out?.body)).toBe("<p>Plain</p>");
+    expect(decode.decode(out?.body)).toBe(page("<p>Plain</p>"));
     expect(await store.list(outputPrefix(prefix))).toEqual([]);
   });
 
@@ -75,12 +83,12 @@ describe("publish output", () => {
       "_inc/header.html": "<header>Park header</header>"
     });
     await materializeOutput({ store, siteId: SITE, storagePrefix: prefix });
-    const page = await built(store, prefix, "index.html");
-    expect(page).toContain("Park header");
-    expect(page).toContain("<p>Body</p>");
-    expect(page).not.toContain("<!--#include");
+    const html = await built(store, prefix, "index.html");
+    expect(html).toContain("Park header");
+    expect(html).toContain("<p>Body</p>");
+    expect(html).not.toContain("<!--#include");
     const manifest = await readOutputManifest(store, prefix);
-    expect(Object.keys(manifest?.files ?? {})).toEqual(["index.html"]);
+    expect(Object.keys(manifest?.files ?? {})).toEqual([SCRIPT, "index.html"]);
   });
 
   it("uploads only built files the pool lacks, and copies and deletes nothing", async () => {
@@ -107,7 +115,7 @@ describe("publish output", () => {
       previousStoragePrefix: previous
     });
     expect(result.diff.changed).toEqual(["index.html"]);
-    expect(result.diff.unchanged).toEqual(["assets/a.css"]);
+    expect(result.diff.unchanged).toEqual([SCRIPT, "assets/a.css"]);
     expect(result.diff.removed).toEqual(["about/index.html"]);
     expect(store.puts).toHaveLength(3);
     expect(store.puts).toContain(manifestKey(next));
@@ -159,8 +167,8 @@ describe("publish output", () => {
       storagePrefix: next,
       previousStoragePrefix: previous
     });
-    expect(store.puts.filter((key) => key.startsWith(blobPrefix(SITE)))).toHaveLength(1);
-    expect(await built(store, next, "index.html")).toBe("<header>H</header><p>v1</p>");
+    expect(store.puts.filter((key) => key.startsWith(blobPrefix(SITE)))).toHaveLength(2);
+    expect(await built(store, next, "index.html")).toBe(page("<header>H</header><p>v1</p>"));
   });
 
   it("builds a snapshot stored with files at the prefix root and leaves those files in place", async () => {
@@ -175,7 +183,7 @@ describe("publish output", () => {
     expect(decode.decode((await store.get(`${sourcePrefix(prefix)}index.html`))?.body)).toBe(
       "<p>Legacy</p>"
     );
-    expect(await built(store, prefix, "index.html")).toBe("<p>Legacy</p>");
+    expect(await built(store, prefix, "index.html")).toBe(page("<p>Legacy</p>"));
     expect(decode.decode((await store.get(`${prefix}index.html`))?.body)).toBe("<p>Legacy</p>");
     expect(await store.get(manifestKey(prefix))).toBeTruthy();
   });
@@ -184,7 +192,7 @@ describe("publish output", () => {
     const store = new CountingBlobStore(new MemoryBlobStore());
     const prefix = await snapshotOf(store, "lazy", { "index.html": "<p>Home</p>" });
     const first = await ensureOutput({ store, siteId: SITE, storagePrefix: prefix });
-    expect(Object.keys(first.files)).toEqual(["index.html"]);
+    expect(Object.keys(first.files)).toEqual([SCRIPT, "index.html"]);
     store.reset();
     const again = await ensureOutput({ store, siteId: SITE, storagePrefix: prefix });
     expect(again).toEqual(first);
@@ -247,7 +255,9 @@ describe("incremental build", () => {
       expect(store.counts.list).toBe(0);
       expect(store.counts.copy).toBe(0);
       expect(store.puts.filter((key) => key.startsWith(blobPrefix(SITE)))).toHaveLength(1);
-      expect(await built(store, after, "p/3/index.html")).toBe("<header>H</header><p>Reworded</p>");
+      expect(await built(store, after, "p/3/index.html")).toBe(
+        page("<header>H</header><p>Reworded</p>")
+      );
       reads.push(store.counts.get);
     }
     expect(reads[1]).toBe(reads[0]);
@@ -314,8 +324,8 @@ describe("incremental build", () => {
 
       expect(result.incremental).toBe(true);
       expect(result.diff.changed).toEqual(["index.html"]);
-      expect(await built(store, after, "index.html")).toBe("<p>After transformed</p>");
-      expect(await built(store, after, "about.html")).toBe("<p>About transformed</p>");
+      expect(await built(store, after, "index.html")).toBe(page("<p>After transformed</p>"));
+      expect(await built(store, after, "about.html")).toBe(page("<p>About transformed</p>"));
 
       const off = await snapshotOf(store, "plugin-c", {
         "index.html": "<p>After</p>",
@@ -329,7 +339,7 @@ describe("incremental build", () => {
         previousStoragePrefix: after
       });
       expect(reconfigured.incremental).toBe(false);
-      expect(await built(store, off, "about.html")).toBe("<p>About</p>");
+      expect(await built(store, off, "about.html")).toBe(page("<p>About</p>"));
     } finally {
       unregisterPlugin(pluginId);
     }

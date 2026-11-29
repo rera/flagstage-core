@@ -1,4 +1,12 @@
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { dirname, join } from "node:path";
@@ -81,8 +89,8 @@ describe("generated corpus", () => {
     expect(sample).not.toContain("TEMPLATE_SECRET");
     expect(sample).not.toContain("SKILL_SECRET");
     expect(first.result.stitched).toBe(PAGE_COUNT);
-    expect(first.result.files).toBe(PAGE_COUNT + 3);
-    expect(first.result.diff.changed).toHaveLength(PAGE_COUNT + 3);
+    expect(first.result.files).toBe(PAGE_COUNT + 4);
+    expect(first.result.diff.changed).toHaveLength(PAGE_COUNT + 4);
     expect(existsSync(join(out, "_inc"))).toBe(false);
     expect(existsSync(join(out, "_templates"))).toBe(false);
     expect(existsSync(join(out, ".flagstage"))).toBe(false);
@@ -144,7 +152,12 @@ describe("generated corpus", () => {
     });
     const secondMs = performance.now() - secondStarted;
     expect(second.diff.changed).toEqual(pages);
-    expect(second.diff.unchanged).toEqual(["about/plain.html", "css/site.css", "img/logo.svg"]);
+    expect(second.diff.unchanged).toEqual([
+      "_flagstage/alerts.js",
+      "about/plain.html",
+      "css/site.css",
+      "img/logo.svg"
+    ]);
     expect(second.diff.removed).toEqual([]);
     const laterStarted = performance.now();
     const later = reviewPublish({

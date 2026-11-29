@@ -48,6 +48,8 @@ export type {
   SiteGrant,
   SiteRole
 } from "./policy";
+export { canChangeTimelineRow } from "./schedule-access";
+export type { TimelineRowType } from "./schedule-access";
 export {
   normalizeSkillNewlines,
   parseSkillDocument,
