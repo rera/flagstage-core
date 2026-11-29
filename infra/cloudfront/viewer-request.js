@@ -7,8 +7,12 @@
 // "@o:host" JSON origin routes. An origin route passes the request to another
 // origin and wins over every other rule. It matches the URI as sent, not decoded,
 // as the stack's CloudFront path patterns do.
+// ROUTE_ORIGINS is true only in the copy on the stack's uncached origin route
+// behaviors. A cached behavior keys on the URI alone, and a routed request keeps
+// its URI, so routing there could fill another site's cache entry.
 import cf from "cloudfront";
 var kvsHandle = cf.kvs();
+var ROUTE_ORIGINS = false;
 
 function notFound() {
   return {
@@ -259,7 +263,7 @@ async function handler(event) {
   var path = uri || "/";
   if (path.charAt(0) !== "/") path = "/" + path;
   var flags = await kvGet("@e:" + host);
-  if (flags.indexOf("o") !== -1) {
+  if (ROUTE_ORIGINS && flags.indexOf("o") !== -1) {
     var routed = await routeToOrigin(request, host, request.uri);
     if (routed) return routed;
   }

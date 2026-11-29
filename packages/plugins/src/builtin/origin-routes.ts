@@ -12,7 +12,9 @@ const route = z.object({
       validOriginPath,
       "Use an exact path such as /app, or a prefix such as /app/*, with at least one segment."
     )
-    .describe("The paths this route takes: /app for one path, /app/* for everything under it."),
+    .describe(
+      "The paths this route takes: /app for one path, /app/* for everything under it. On AWS it must sit inside one of the stack's origin route paths, or the site keeps serving it."
+    ),
   origin: z
     .string()
     .refine(

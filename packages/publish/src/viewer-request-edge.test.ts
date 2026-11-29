@@ -21,7 +21,20 @@ type Result = {
 const entries = new Map<string, string>();
 const origins: Array<Record<string, unknown>> = [];
 
-function loadHandler() {
+/** The function code the template embeds for the CloudFront function with this name. */
+function embedded(name: string): string {
+  const from = template.indexOf(`Name: !Sub "\${Name}-${name}"`);
+  const code = template.indexOf("FunctionCode: |", from);
+  const body: string[] = [];
+  for (const line of template.slice(code).split("\n").slice(1)) {
+    if (line.startsWith("          ")) body.push(line.slice(10));
+    else if (line === "") body.push("");
+    else break;
+  }
+  return `${body.join("\n").trimEnd()}\n`;
+}
+
+function loadHandler(code: string) {
   (globalThis as { __edgeCf?: unknown }).__edgeCf = {
     kvs() {
       return {
@@ -36,12 +49,12 @@ function loadHandler() {
     }
   };
   const runner = new Function(
-    `${source.replace('import cf from "cloudfront";', "var cf = globalThis.__edgeCf;")}\nreturn handler;`
+    `${code.replace('import cf from "cloudfront";', "var cf = globalThis.__edgeCf;")}\nreturn handler;`
   ) as () => (event: unknown) => Promise<Result>;
   return runner();
 }
 
-const handler = loadHandler();
+const handler = loadHandler(embedded("origin-route"));
 
 function send(host: string, uri: string, search = "") {
   const querystring: Record<string, { value: string; multiValue?: Array<{ value: string }> }> = {};
@@ -212,6 +225,23 @@ describe("viewer-request origin routes", () => {
     expect(rewritten.uri).toBe("/app/page");
   });
 
+  it("never switches origin on the cached default behavior, so a route cannot fill another site's cache key", async () => {
+    const cached = loadHandler(embedded("viewer-request"));
+    publish({
+      "a.example.com": [
+        { kind: "origin", path: "/live/*", origin: "https://elsewhere.example.net" }
+      ],
+      "b.example.com": []
+    });
+    const request = {
+      headers: { host: { value: "a.example.com" } },
+      uri: "/live/b-site/index.html"
+    };
+    const result = await cached({ request: { ...request, querystring: {} } });
+    expect(origins).toEqual([]);
+    expect(result.uri).toBe("/live/a.example.com/live/b-site/index.html");
+  });
+
   it("serves a path the routes do not cover from the site", async () => {
     publish({ "www.example.com": routed });
     expect((await send("www.example.com", "/news/")).uri).toBe(
@@ -243,6 +273,9 @@ describe("the stack", () => {
     ).toHaveLength(4);
     expect(behaviors.match(/- POST/g)).toHaveLength(4);
     expect(behaviors.match(/EventType: viewer-request/g)).toHaveLength(4);
+    expect(behaviors.match(/FunctionARN: !GetAtt OriginRouteFunction\.FunctionARN/g)).toHaveLength(
+      4
+    );
     expect(behaviors).not.toContain("viewer-response");
     expect(behaviors.match(/!Ref AWS::NoValue/g)).toHaveLength(4);
   });
@@ -253,5 +286,7 @@ describe("the stack", () => {
     const behavior = template.slice(start, end);
     expect(behavior).toContain("CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6");
     expect(behavior).toContain("EventType: viewer-response");
+    expect(behavior).toContain("FunctionARN: !GetAtt ViewerRequestFunction.FunctionARN");
+    expect(behavior).not.toContain("OriginRouteFunction");
   });
 });

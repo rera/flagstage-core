@@ -510,7 +510,7 @@ Origin routes lets one host serve Flagstage pages and keep some paths on an app 
 - A route wins over a Flagstage page at the same path. Add both `/app` and `/app/*` to cover the path itself and everything under it.
 - Routes belong to one site. Another site on the same host or distribution is not affected.
 - `pnpm dev:sites` proxies the routes, so one can be tried with no AWS. An `http://localhost:PORT` origin works there. A deployed route needs `https`.
-- In a deployed stack, the path patterns a distribution passes through are set when the stack is deployed. See [Plugin edge rules and origin routes](self-hosting/aws.md#plugin-edge-rules-and-origin-routes) for both deployment shapes.
+- In a deployed stack, the path patterns a distribution passes through are set when the stack is deployed. A route outside them does not route, and the site serves the path. See [Plugin edge rules and origin routes](self-hosting/aws.md#plugin-edge-rules-and-origin-routes) for both deployment shapes.
 
 The plugin has no `discover`: a route is a choice about how a host is run, and an import has nothing to learn it from.
 
