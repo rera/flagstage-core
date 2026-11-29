@@ -1,5 +1,6 @@
 import type { CdaClient } from "./client";
 import { limitFor, type ContentfulConfig } from "./config";
+import type { FieldTypes } from "./data";
 import { ContentGraph } from "./graph";
 import type { ModelAnalysis } from "./model";
 import type { SavedState, SavedStore } from "./state";
@@ -43,6 +44,7 @@ export type LoadInput = {
   config: ContentfulConfig;
   model: ModelAnalysis;
   locales: Locale[];
+  fieldTypes?: FieldTypes;
   previous: SavedState | null;
   previousStore: SavedStore | null;
   onStep?: (found: number, done: number) => Promise<void> | void;
@@ -66,7 +68,7 @@ export function canSync(config: ContentfulConfig): boolean {
 
 export async function loadContent(input: LoadInput): Promise<LoadResult> {
   const { client, config, model } = input;
-  const graph = new ContentGraph(input.locales, config.locale);
+  const graph = new ContentGraph(input.locales, config.locale, input.fieldTypes);
   const selected = new Map<string, string[]>();
   const perType = new Map<string, TypeLoad>();
   const syncTokens: Record<string, string> = {};

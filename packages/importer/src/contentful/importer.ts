@@ -208,6 +208,7 @@ async function runContentful(
     config,
     model,
     locales,
+    fieldTypes,
     previous: previousStore ? previousState : null,
     previousStore,
     onStep: async (found) => {

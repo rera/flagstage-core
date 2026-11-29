@@ -3,22 +3,27 @@ import type { Asset, AssetFile, Entry, Link, Locale } from "./types";
 /**
  * Locales and field resolution.
  *
- * Entries and assets are held with every locale. A field value is chosen by
- * walking the requested locale, then its fallback chain from the Locales API,
- * then the space default. That is what the Content Delivery API does when you
- * ask for one locale, so a re-import reads the same content.
+ * Entries and assets are held with every locale. A localized field's value is
+ * chosen by walking the requested locale, then its fallback chain from the
+ * Locales API. A locale with no fallback ends the chain. A field that is not
+ * localized has its value in the space default. That is what the Content
+ * Delivery API does when you ask for one locale, so a re-import reads the
+ * same content.
  */
+
+export function defaultLocale(locales: readonly Locale[]): string | undefined {
+  return locales.find((locale) => locale.default)?.code;
+}
 
 export function localeChain(locales: readonly Locale[], wanted: string | undefined): string[] {
   const byCode = new Map(locales.map((locale) => [locale.code, locale]));
-  const fallback = locales.find((locale) => locale.default)?.code;
   const chain: string[] = [];
-  let code: string | null | undefined = wanted && byCode.has(wanted) ? wanted : fallback;
+  let code: string | null | undefined =
+    wanted && byCode.has(wanted) ? wanted : defaultLocale(locales);
   while (code && !chain.includes(code)) {
     chain.push(code);
     code = byCode.get(code)?.fallbackCode;
   }
-  if (fallback && !chain.includes(fallback)) chain.push(fallback);
   return chain;
 }
 
@@ -43,10 +48,13 @@ export type Resolved = {
   fields: Record<string, unknown>;
 };
 
-export function resolveEntry(entry: Entry, chain: readonly string[]): Resolved {
+export function resolveEntry(
+  entry: Entry,
+  chainFor: (fieldId: string) => readonly string[]
+): Resolved {
   const fields: Record<string, unknown> = {};
   for (const [id, byLocale] of Object.entries(entry.fields ?? {})) {
-    const value = pickLocale(byLocale, chain);
+    const value = pickLocale(byLocale, chainFor(id));
     if (value !== undefined) fields[id] = value;
   }
   return {

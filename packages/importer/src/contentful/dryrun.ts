@@ -153,7 +153,7 @@ async function exampleFor(
     include: 1,
     pagination: config.pagination
   });
-  const graph = new ContentGraph(connected.locales, config.locale);
+  const graph = new ContentGraph(connected.locales, config.locale, connected.fieldTypes);
   for (const entry of [...fetched.linked, ...fetched.entries]) graph.addEntry(entry);
   const pages = new PageIndex(graph, connected.model, config, origin);
   pages.assign(new Map([[analysis.id, fetched.entries.map((entry) => entry.sys.id)]]));

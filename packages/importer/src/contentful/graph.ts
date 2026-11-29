@@ -1,4 +1,6 @@
+import type { FieldTypes } from "./data";
 import {
+  defaultLocale,
   isLink,
   linksIn,
   localeChain,
@@ -18,14 +20,29 @@ export class ContentGraph {
   readonly entries = new Map<string, Entry>();
   readonly assets = new Map<string, Asset>();
   readonly chain: string[];
+  /** The chain, then the default. For fields whose localization is not known, and for assets. */
+  private readonly lenient: string[];
+  private readonly defaults: string[];
   private readonly entryCache = new Map<string, Resolved>();
   private readonly assetCache = new Map<string, ResolvedAsset>();
 
   constructor(
     readonly locales: readonly Locale[],
-    locale: string | undefined
+    locale: string | undefined,
+    private readonly fieldTypes: FieldTypes = new Map()
   ) {
     this.chain = localeChain(locales, locale);
+    const fallback = defaultLocale(locales);
+    this.defaults = fallback ? [fallback] : [];
+    this.lenient =
+      fallback && !this.chain.includes(fallback) ? [...this.chain, fallback] : this.chain;
+  }
+
+  private chainFor(type: string, fieldId: string): readonly string[] {
+    const localized = this.fieldTypes.get(type)?.get(fieldId)?.localized;
+    if (localized === true) return this.chain;
+    if (localized === false) return this.defaults;
+    return this.lenient;
   }
 
   addEntry(entry: Entry): void {
@@ -53,7 +70,8 @@ export class ContentGraph {
     if (cached) return cached;
     const raw = this.entries.get(id);
     if (!raw) return undefined;
-    const resolved = resolveEntry(raw, this.chain);
+    const type = raw.sys.contentType?.sys.id ?? "";
+    const resolved = resolveEntry(raw, (fieldId) => this.chainFor(type, fieldId));
     this.entryCache.set(id, resolved);
     return resolved;
   }
@@ -63,7 +81,7 @@ export class ContentGraph {
     if (cached) return cached;
     const raw = this.assets.get(id);
     if (!raw) return undefined;
-    const resolved = resolveAsset(raw, this.chain);
+    const resolved = resolveAsset(raw, this.lenient);
     this.assetCache.set(id, resolved);
     return resolved;
   }
