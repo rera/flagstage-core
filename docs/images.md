@@ -130,7 +130,6 @@ Add it to `IMPORT_HTML_STEPS`. Steps run in order, each on the output of the one
 
 ## Known limits
 
-- An image with an EXIF rotation is measured after rotation by publish, but the asset map's size comes from the file header and is not.
 - CSS `background-image` and `<img>` inside `<noscript>`, `<template>`, scripts, and comments are left alone.
 - A sized copy that no page names any more stays in the output until the next publish that reads every page.
 - The editor has no image upload yet. An image added to the source gets sizes when publish can find it in the snapshot.
