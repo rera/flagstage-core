@@ -2,7 +2,9 @@
 
 Flagstage Core uses one version for the whole repository (Changesets fixed group). Images are not published by the build in this tree. Push to a registry is a manual step until CI is approved for it.
 
-The unwired automation is [docs/ci/release.md](docs/ci/release.md): a Changesets version pull request, then a `linux/amd64` and `linux/arm64` image on ECR Public (`public.ecr.aws/rera/flagstage-core`). `@changesets/cli` is not installed yet. Add it before step 2 below.
+Ten workspace packages are also published as `@flagstage/*` for code that depends on Core. [docs/packages.md](docs/packages.md) lists them and describes the registry choice. They go out through `.github/workflows/publish-packages.yml`, which runs only on a `v*` tag or a manual dispatch. A dispatch is a dry run unless it starts on a tag. Nothing has been published.
+
+The unwired image automation is [docs/ci/release.md](docs/ci/release.md): a Changesets version pull request, then a `linux/amd64` and `linux/arm64` image on ECR Public (`public.ecr.aws/rera/flagstage-core`). `@changesets/cli` is installed, so `pnpm version-packages` works today.
 
 ## Cut a release
 
@@ -24,7 +26,8 @@ The unwired automation is [docs/ci/release.md](docs/ci/release.md): a Changesets
    docker push public.ecr.aws/rera/flagstage-core:latest
    ```
 
-6. Publish GitHub release notes from the changelog section. Call out a `Breaking` heading when operators must do something besides pull and restart.
+6. The tag also starts `publish-packages`. It waits for approval on the `release` environment, then publishes the ten packages. To rehearse it first, dispatch the workflow with `dry-run` on, which is the default.
+7. Publish GitHub release notes from the changelog section. Call out a `Breaking` heading when operators must do something besides pull and restart.
 
 ## Breaking changes
 
