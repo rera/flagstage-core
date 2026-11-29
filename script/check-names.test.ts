@@ -36,6 +36,15 @@ describe("findNames", () => {
     ]);
   });
 
+  it("reports the organization's spelled-out name", () => {
+    const full = ["Professional", "Golfers"].join(" ");
+    track("docs/c.md", `Run by the ${full}' Association.\nRun by the ${full.replace(" ", "-")}.\n`);
+    expect(findNames(dir)).toEqual([
+      { file: "docs/c.md", line: 1, text: `Run by the ${full}' Association.` },
+      { file: "docs/c.md", line: 2, text: `Run by the ${full.replace(" ", "-")}.` }
+    ]);
+  });
+
   it("passes neutral text, and skips binary files", () => {
     track("README.md", "Acme publishes at example.com.\n");
     track("image.png", Buffer.from([0, 1, 2, ...Buffer.from(word), 3]));
