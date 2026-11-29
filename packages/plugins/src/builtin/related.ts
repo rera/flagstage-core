@@ -13,6 +13,8 @@ const MODES = ["both", "references", "taxonomy"] as const;
 
 /** Shared terms count for more when the taxonomy says more about a page. */
 const WEIGHTS: Record<string, number> = { series: 3, category: 2 };
+/** Bound work for a term shared by most of a large site. */
+const MAX_TERM_CANDIDATES = 1_000;
 
 const settingsSchema = z.object({
   limit: z.number().int().min(1).max(50).default(4).describe("Items in a related block."),
@@ -50,6 +52,7 @@ function pagesByTerm(index: SiteIndex): Map<string, PageFacts[]> {
         }
       }
     }
+    for (const pages of map.values()) pages.sort(byRecency);
     termIndexes.set(index, map);
   }
   return map;
@@ -79,21 +82,38 @@ export function relatedPages(
     }
   }
   if (mode === "references") return items;
-  const scores = new Map<PageFacts, number>();
   const terms = pagesByTerm(index);
+  const wanted = new Map<string, Set<string>>();
+  const candidates = new Set<PageFacts>();
   for (const [taxonomy, list] of Object.entries(page.taxonomy)) {
     if (settings.taxonomies.length > 0 && !settings.taxonomies.includes(taxonomy)) continue;
+    const wantedTerms = new Set(list.map(slugify));
+    wanted.set(taxonomy, wantedTerms);
     for (const term of list) {
-      for (const other of terms.get(`${taxonomy}\0${slugify(term)}`) ?? []) {
+      const postings = terms.get(`${taxonomy}\0${slugify(term)}`) ?? [];
+      let accepted = 0;
+      for (const other of postings) {
         if (seen.has(other.path)) continue;
         if (settings.sameType && other.type !== page.type) continue;
-        scores.set(other, (scores.get(other) ?? 0) + (WEIGHTS[taxonomy] ?? 1));
+        candidates.add(other);
+        accepted += 1;
+        if (accepted === MAX_TERM_CANDIDATES) break;
       }
     }
   }
+  const scores = new Map<PageFacts, number>();
+  for (const candidate of candidates) {
+    let score = 0;
+    for (const [taxonomy, wantedTerms] of wanted) {
+      const shared = new Set(
+        (candidate.taxonomy[taxonomy] ?? []).map(slugify).filter((term) => wantedTerms.has(term))
+      );
+      score += shared.size * (WEIGHTS[taxonomy] ?? 1);
+    }
+    if (score > 0) scores.set(candidate, score);
+  }
   const ranked = [...scores.entries()].sort(
-    ([a, left], [b, right]) =>
-      right - left || timeOf(b) - timeOf(a) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0)
+    ([a, left], [b, right]) => right - left || byRecency(a, b)
   );
   for (const [other] of ranked) items.push({ page: other, slot: "related" });
   return items;
@@ -102,6 +122,10 @@ export function relatedPages(
 function timeOf(page: PageFacts): number {
   const parsed = Date.parse(page.date);
   return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function byRecency(a: PageFacts, b: PageFacts): number {
+  return timeOf(b) - timeOf(a) || (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 }
 
 const AREA = {

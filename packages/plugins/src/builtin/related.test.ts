@@ -120,6 +120,36 @@ describe("relatedPages", () => {
   it("gives nothing to a page the index does not hold", () => {
     expect(relatedPages({ page: null, index: indexOf(SITE), args: {} }, defaults)).toEqual([]);
   });
+
+  it("caps candidates contributed by one very common term", () => {
+    const pages = Array.from({ length: 1_002 }, (_, index): PageFacts => ({
+      id: String(index),
+      type: "article",
+      path: `${String(index).padStart(4, "0")}.html`,
+      url: `/${index}.html`,
+      title: String(index),
+      description: "",
+      date: "2026-01-01",
+      author: "",
+      section: "News",
+      tags: [],
+      taxonomy: { category: ["News"] },
+      refs: [],
+      image: "",
+      imageAlt: "",
+      imageWidth: 0,
+      imageHeight: 0,
+      fields: {}
+    }));
+    const index = { pages };
+    const items = relatedPages(
+      { page: pages[pages.length - 1] ?? null, index, args: {} },
+      defaults
+    );
+    expect(items).toHaveLength(1_000);
+    expect(items[0]?.page.path).toBe("0000.html");
+    expect(items.at(-1)?.page.path).toBe("0999.html");
+  });
 });
 
 const blockPage = (extra: string) =>

@@ -668,6 +668,8 @@ Related adds the `related` collection source: `<!--#collection source="related" 
 
 Items have a `slot` of `recommended` (a reference) or `related` (a shared term). Discovery finds a list of internal links in an area that is marked as related: a class or id with `related` or `recommended` in it, or a heading such as "Related stories", "More stories", "Read next", or "You may also like". It keeps the list's own tags and the markup of its first item, and replaces the items with a block that has the links as `refs`. It turns the plugin on when two or more pages have such a list.
 
+Related builds one term-to-page index per build. Each term contributes its first 1,000 pages, ordered by date and then path, to the candidates for a page. Every candidate keeps the same weighted score described above. This bound affects only a page whose best match shares nothing but a very common term and falls after those 1,000 pages; explicit references are never limited.
+
 ### Curated collections
 
 Curated adds the `curated` source: `<!--#collection source="curated" list="home" -->`. A list has a `lead`, one pinned page, and `top`, more pages after it. A pin is a site path such as `/news/story/` or a record id. Items have a `slot` of `lead` or `top`, so a template can style the lead: `{{#if slot.lead}}`. A pin that is not in the site is skipped, so a page that was unpublished does not stop a build. The same page pinned twice shows once. A block that names a list that is not there fails the build.
