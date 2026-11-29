@@ -36,10 +36,15 @@ export {
 } from "./build";
 export {
   EDGE_FILE,
+  matchesOriginPath,
   parseEdgeRules,
+  parseOrigin,
   resolveEdge,
+  resolveOrigin,
   serializeEdgeRules,
-  type EdgeAction
+  validOriginPath,
+  type EdgeAction,
+  type ParsedOrigin
 } from "./edge";
 export {
   LOADER_PATH,
@@ -106,3 +111,4 @@ export {
   type AssetMap
 } from "./assets";
 export { LIVE_PLUGIN_ID, feedFiles, livePlugin } from "./builtin/live";
+export { ORIGIN_ROUTES_PLUGIN_ID, originRoutesPlugin } from "./builtin/origin-routes";
