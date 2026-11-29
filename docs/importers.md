@@ -156,7 +156,7 @@ Contact Form 7 and Gravity Forms markup is mapped to lead forms. The generic for
 
 ## Assets
 
-Before discovery, `runImport` runs one asset step for every source (`rehostAssets` in `packages/importer/src/assets.ts`). It copies files from the hosts the site names into `assets/hosted/`, rewrites each reference to them across pages, templates, includes, feeds, and stylesheets, and writes `.flagstage/assets.json`: old address to site path, plus each image's size. A re-import reads the previous snapshot and downloads only what is new. An importer needs to do nothing. One that stores files itself, as the Contentful importer does, lists them in `ImportResult.assetRewrites` so they are in the map, and can reuse `downloadAssets` for the downloads.
+Before discovery, `runImport` runs one asset step for every source (`rehostAssets` in `packages/importer/src/assets.ts`). It copies files from the hosts the site names into `assets/hosted/`, rewrites each reference to them across pages, templates, includes, feeds, and stylesheets, and writes `.flagstage/assets.json`: old address to site path, plus each image's size. A re-import reads the previous snapshot and downloads only what is new. Remote responses are limited to 32 MB, and active content such as SVG, HTML, XML, and JavaScript is not stored on the site's origin. An importer needs to do nothing. One that stores files itself, as the Contentful importer does, lists them in `ImportResult.assetRewrites` so they are in the map, and can reuse `downloadAssets` for the downloads.
 
 The hosts are `import_run.options.assets.hosts` for one run, plus `rehostHosts` in the site's Images plugin settings. Files on the imported site's own host are crawled as before. See [Images](plugins.md#images).
 
