@@ -8,7 +8,8 @@
  *
  * A field value becomes one or more path segments. Slashes inside a value are
  * kept, so a `route` of `partner/golf` works. A pattern whose fields are all
- * empty gives no path, and the entry is reported as skipped.
+ * empty, or whose value has a `..` segment, gives no path, and the entry is
+ * reported as skipped.
  */
 
 export type PatternEntry = {
@@ -25,13 +26,18 @@ function scalar(value: unknown): string {
   return "";
 }
 
-function cleanSegments(value: string): string {
-  return value
-    .split("/")
+/**
+ * A value's path segments, encoded. The value is decoded before it is split,
+ * so `%2F` and `%5C` separate segments like `/` does. Returns null when a
+ * segment is `..`.
+ */
+function cleanSegments(value: string): string | null {
+  const parts = decodeSafe(value)
+    .split(/[/\\]/)
     .map((part) => part.trim())
-    .filter((part) => part !== "" && part !== "." && part !== "..")
-    .map((part) => encodeURIComponent(decodeSafe(part)))
-    .join("/");
+    .filter((part) => part !== "" && part !== ".");
+  if (parts.includes("..")) return null;
+  return parts.map((part) => encodeURIComponent(part)).join("/");
 }
 
 function decodeSafe(value: string): string {
@@ -62,12 +68,13 @@ function tokenValue(name: string, entry: PatternEntry): string {
   }
 }
 
-/** Returns the path, or null when a `{token}` has no value. */
+/** Returns the path, or null when a `{token}` has no value or a value climbs out with `..`. */
 export function expandPattern(pattern: string, entry: PatternEntry): string | null {
   let missing = false;
   const filled = pattern.replace(/\{([^{}]+)\}/g, (_whole, spec: string) => {
     for (const name of spec.split("|").map((part) => part.trim())) {
       const value = cleanSegments(tokenValue(name, entry));
+      if (value === null) break;
       if (value) return value;
     }
     missing = true;

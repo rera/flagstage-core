@@ -31,8 +31,20 @@ describe("URL patterns", () => {
 
   it("cannot climb out of the site or smuggle a query", () => {
     const bad = { ...entry, fields: { slug: "../../etc/passwd" } };
-    expect(expandPattern("/story/{slug}", bad)).toBe("/story/etc/passwd");
+    expect(expandPattern("/story/{slug}", bad)).toBeNull();
     const query = { ...entry, fields: { slug: "a?b=c#d" } };
     expect(expandPattern("/story/{slug}", query)).toBe("/story/a%3Fb%3Dc%23d");
+  });
+
+  it.each(["%2e%2e%2fsecret", "%2e%2e", "a/%2E%2E/b", "..%2Fsecret", "%2e%2e%5csecret"])(
+    "rejects a value that decodes to a parent segment: %s",
+    (slug) => {
+      expect(expandPattern("/story/{slug}", { ...entry, fields: { slug } })).toBeNull();
+    }
+  );
+
+  it("splits a value on encoded slashes the same as on plain ones", () => {
+    const encoded = { ...entry, fields: { slug: "partner%2Fgolf" } };
+    expect(expandPattern("/story/{slug}", encoded)).toBe("/story/partner/golf");
   });
 });
