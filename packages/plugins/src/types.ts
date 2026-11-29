@@ -342,6 +342,8 @@ export type ImportHintContext = {
   readPage(path: string): string | null;
   /** The plugin's settings for this site from before the import, when it had an entry. */
   existing?: Record<string, unknown>;
+  /** Who set `existing`: an earlier import, or a person. */
+  existingSource?: "import" | "manual";
 };
 
 export type ImportHint = {
@@ -349,6 +351,11 @@ export type ImportHint = {
   enabled?: boolean;
   /** A patch over the plugin's defaults. Checked with the plugin's settings schema. */
   settings?: Record<string, unknown>;
+  /**
+   * `settings` add to `existing` without changing what a person set, so they
+   * are applied to a person's entry too. That entry keeps its `source` and `enabled`.
+   */
+  merge?: boolean;
   /** Extra note for the import report. */
   note?: string;
 };

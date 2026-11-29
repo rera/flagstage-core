@@ -152,6 +152,57 @@ describe("import discovery", () => {
     });
   });
 
+  it("adds an import's new rules to rules a person wrote, and never changes theirs", () => {
+    const found = discoverPlugins({
+      importer: "contentful",
+      pages: [
+        { path: "story/c/index.html", html: "<html><body>c</body></html>" },
+        { path: "promo/index.html", html: "<html><body>promo is a page now</body></html>" },
+        mapPage([
+          { fromPath: "/story/b", toPath: "/story/c" },
+          { fromPath: "/story/a", toPath: "/story/z" },
+          { fromPath: "/hand/", toPath: "/story/c" },
+          { fromPath: "/story/y", toPath: "/story/b-old" },
+          { fromPath: "/story/c", toPath: "/elsewhere" }
+        ])
+      ],
+      existing: {
+        version: 1,
+        plugins: {
+          redirects: {
+            enabled: true,
+            source: "manual",
+            settings: {
+              keepQuery: false,
+              rules: [
+                "# kept by hand",
+                "/story/a,/story/b",
+                "/promo /sale 302",
+                "/hand /mine",
+                "/story/b-old /story/y"
+              ]
+            }
+          }
+        }
+      }
+    });
+    expect(found.config.plugins.redirects).toEqual({
+      enabled: true,
+      source: "manual",
+      settings: {
+        keepQuery: false,
+        rules: [
+          "# kept by hand",
+          "/story/a,/story/b",
+          "/promo /sale 302",
+          "/hand /mine",
+          "/story/b-old /story/y",
+          "/story/b /story/c"
+        ]
+      }
+    });
+  });
+
   it("does nothing for a page with no redirect map", () => {
     const found = discoverPlugins({
       importer: "x",

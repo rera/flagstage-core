@@ -240,6 +240,40 @@ export function mergeRules(
   return [...byFrom.values()].map(formatRule);
 }
 
+/**
+ * Add rules to a list a person wrote without changing it. Every line of
+ * `existing` stays as it is, comments included, and a rule for an address it
+ * already has is left out. So is a rule from an address a page now has, and
+ * one that would loop back to its own address.
+ */
+export function addRules(
+  existing: readonly string[],
+  incoming: readonly RedirectRule[],
+  pagesNow: readonly string[] = []
+): string[] {
+  const taken = new Map(parseRuleLines(existing).rules.map((rule) => [key(rule.from), rule]));
+  const live = new Set(pagesNow.map(key));
+  const added = new Map<string, RedirectRule>();
+  const loops = (from: string, to: string) => {
+    let at = key(to);
+    for (let hops = 0; hops < 10; hops += 1) {
+      if (at === from) return true;
+      const next = taken.get(at) ?? added.get(at);
+      if (!next || next.status === 410) return false;
+      at = key(next.to);
+    }
+    return true;
+  };
+  for (const rule of incoming) {
+    const from = key(rule.from);
+    if (taken.has(from) || live.has(from)) continue;
+    if (rule.status !== 410 && loops(from, rule.to)) continue;
+    added.delete(from);
+    added.set(from, rule);
+  }
+  return [...existing, ...[...added.values()].map(formatRule)];
+}
+
 type Signature = { hash: string; title: string; heading: string };
 
 function signature(html: string): Signature {

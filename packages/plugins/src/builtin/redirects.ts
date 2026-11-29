@@ -3,6 +3,7 @@ import { z } from "zod";
 import { parsePluginsFile, serializePluginsFile } from "../config";
 import { escapeHtml, isHtmlPath, publicUrl } from "../facts";
 import {
+  addRules,
   formatRule,
   makeRule,
   mergeRules,
@@ -202,8 +203,12 @@ export const redirectsPlugin = registerPlugin({
         incoming.push(...parseRuleLines(rulesFromSettings(claim.config?.rules)).rules);
       }
       const pagesNow = ctx.paths.filter(isHtmlPath).map(publicUrl);
-      const rules = mergeRules(rulesFromSettings(ctx.existing?.rules), incoming, pagesNow);
-      return { enabled: true, settings: { ...ctx.existing, rules } };
+      const before = rulesFromSettings(ctx.existing?.rules);
+      const rules =
+        ctx.existingSource === "manual"
+          ? addRules(before, incoming, pagesNow)
+          : mergeRules(before, incoming, pagesNow);
+      return { enabled: true, merge: true, settings: { ...ctx.existing, rules } };
     },
     agentTools: () => [
       {
