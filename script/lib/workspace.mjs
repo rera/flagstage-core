@@ -26,3 +26,11 @@ export function workspacePackages() {
 export function publishedPackages() {
   return workspacePackages().filter((pkg) => pkg.manifest.private !== true);
 }
+
+/** The unscoped package that depends on and re-exports every `@flagstage/*` package. */
+export const UMBRELLA = "flagstage";
+
+/** The file `pnpm pack` writes for a package, for example `flagstage-core-0.1.0.tgz`. */
+export function tarballName(manifest) {
+  return `${manifest.name.replace("@", "").replace("/", "-")}-${manifest.version}.tgz`;
+}

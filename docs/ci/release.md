@@ -20,7 +20,7 @@ https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/s
 
 On every push to `main`, run Changesets. When changeset files are present, the action opens or updates a pull request titled "Version Packages". That pull request consumes the `.changeset/*.md` files, bumps the fixed `@flagstage/*` group together, and prepends the notes to `CHANGELOG.md`.
 
-Merging it creates the git tag `vX.Y.Z`. The container image is the install path for the app. Ten library packages are published separately by `.github/workflows/publish-packages.yml`, which is wired and runs only on a `v*` tag or a manual dispatch. See [packages](../packages.md).
+Merging it creates the git tag `vX.Y.Z`. The container image is the install path for the app. Ten library packages and the `flagstage` umbrella are published separately by `.github/workflows/publish-packages.yml`, which is wired and runs only on a `v*` tag or a manual dispatch. See [packages](../packages.md).
 
 ```json
 {

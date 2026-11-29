@@ -15,7 +15,13 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { publishedPackages, root, workspacePackages } from "./lib/workspace.mjs";
+import {
+  UMBRELLA,
+  publishedPackages,
+  root,
+  tarballName,
+  workspacePackages
+} from "./lib/workspace.mjs";
 
 const outFlag = process.argv.indexOf("--out");
 const outDir = resolve(root, outFlag > -1 ? process.argv[outFlag + 1] : ".packs");
@@ -41,7 +47,9 @@ if (versions.size > 1) {
 
 for (const { manifest } of published) {
   const name = manifest.name;
-  if (!name.startsWith("@flagstage/")) fail(name, "published packages use the @flagstage/ scope");
+  if (name !== UMBRELLA && !name.startsWith("@flagstage/")) {
+    fail(name, `published packages use the @flagstage/ scope, or are the umbrella "${UMBRELLA}"`);
+  }
   if (manifest.license !== "Apache-2.0") fail(name, "license must be Apache-2.0");
   if (manifest.type !== "module") fail(name, 'type must be "module"');
   if (!manifest.files?.includes("dist")) fail(name, 'files must include "dist"');
@@ -66,6 +74,8 @@ for (const { manifest } of published) {
   }
 }
 
+checkUmbrella();
+
 if (failures.length > 0) {
   console.error(failures.map((line) => `  - ${line}`).join("\n"));
   process.exit(1);
@@ -73,6 +83,35 @@ if (failures.length > 0) {
 
 rmSync(outDir, { recursive: true, force: true });
 mkdirSync(outDir, { recursive: true });
+
+// The umbrella must depend on every other published package at the workspace version and
+// re-export each of their entry points: `flagstage/<name>` for the root of `@flagstage/<name>`
+// and `flagstage/<name>/<sub>` for a subpath.
+function checkUmbrella() {
+  const umbrella = published.find((pkg) => pkg.manifest.name === UMBRELLA);
+  if (!umbrella) {
+    fail(UMBRELLA, "the umbrella package is missing or private");
+    return;
+  }
+  const { dependencies = {}, exports: umbrellaExports = {} } = umbrella.manifest;
+  for (const { manifest } of published) {
+    if (manifest.name === UMBRELLA) continue;
+    if (dependencies[manifest.name] !== "workspace:*") {
+      fail(UMBRELLA, `dependencies must include ${manifest.name} as workspace:*`);
+    }
+    const short = manifest.name.replace("@flagstage/", "");
+    for (const key of Object.keys(manifest.exports)) {
+      const subpath = key === "." ? `./${short}` : `./${short}/${key.slice(2)}`;
+      if (!(subpath in umbrellaExports))
+        fail(UMBRELLA, `exports is missing ${subpath} (for ${manifest.name}${key.slice(1)})`);
+    }
+  }
+  for (const dep of Object.keys(dependencies)) {
+    if (!published.some((pkg) => pkg.manifest.name === dep)) {
+      fail(UMBRELLA, `depends on ${dep}, which is not a published workspace package`);
+    }
+  }
+}
 
 const tar = (...args) =>
   execFileSync("tar", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });

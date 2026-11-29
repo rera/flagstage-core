@@ -1,6 +1,7 @@
 name: publish-packages
 
-# Publishes the `@flagstage/*` packages that are not `private`. It never runs on a
+# Publishes the `@flagstage/*` packages that are not `private`, and the unscoped `flagstage`
+# umbrella package that depends on them. It never runs on a
 # push to a branch or on a pull request. It runs on:
 #   - a pushed `v*` tag: publishes for real, to the registry in the PACKAGE_REGISTRY
 #     repository variable (`npm` or `github`, default `npm`);
@@ -8,11 +9,12 @@ name: publish-packages
 #     run to be started on a `v*` tag.
 #
 # Setup the repository owner does once, outside this file:
-#   - npm: an npm organization named `flagstage` and a repository secret NPM_TOKEN
-#     (automation token scoped to that organization).
-#   - GitHub Packages: the package scope must equal the repository owner. This
-#     repository is owned by `rera`, so `@flagstage/*` cannot publish there until the
-#     repository moves to a `flagstage` organization. The workflow stops with that
+#   - npm (the default and the decision): an npm organization named `flagstage`, and a
+#     repository secret NPM_TOKEN (automation token that can publish to that organization
+#     and the unscoped `flagstage` package).
+#   - GitHub Packages (not used): it only serves a scope equal to the repository owner and
+#     has no unscoped packages. `@flagstage/*` cannot publish there from a repository owned
+#     by `rera`, and `flagstage` cannot publish there at all. The workflow stops with that
 #     message instead of failing halfway through.
 #   - A `release` environment with required reviewers, so a tag push waits for approval.
 
@@ -79,7 +81,7 @@ jobs:
           fi
 
           if [ "$REGISTRY" = "github" ] && [ "$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')" != "flagstage" ]; then
-            echo "::error::GitHub Packages only accepts the scope of the repository owner. Packages are @flagstage/*, but this repository is owned by '$OWNER'."
+            echo "::error::GitHub Packages only accepts the scope of the repository owner and has no unscoped packages. Packages are @flagstage/* plus the unscoped 'flagstage', and this repository is owned by '$OWNER'. Use the npm registry."
             exit 1
           fi
 
@@ -104,7 +106,7 @@ jobs:
           node-version: 22
           cache: pnpm
           registry-url: ${{ steps.target.outputs.url }}
-          scope: "@flagstage"
+          scope: ${{ env.REGISTRY == 'github' && '@flagstage' || '' }}
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck

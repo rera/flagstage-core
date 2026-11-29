@@ -1,0 +1,21 @@
+{
+  "name": "flagstage-umbrella-consumer-example",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A site repository that installs only the flagstage umbrella package and registers a site-private importer.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "flagstage": "^0.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.19.1",
+    "typescript": "^5.9.3"
+  }
+}

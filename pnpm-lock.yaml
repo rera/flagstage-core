@@ -401,6 +401,43 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/flagstage:
+    dependencies:
+      '@flagstage/ai':
+        specifier: workspace:*
+        version: link:../ai
+      '@flagstage/auth':
+        specifier: workspace:*
+        version: link:../auth
+      '@flagstage/config':
+        specifier: workspace:*
+        version: link:../config
+      '@flagstage/core':
+        specifier: workspace:*
+        version: link:../core
+      '@flagstage/db':
+        specifier: workspace:*
+        version: link:../db
+      '@flagstage/domains':
+        specifier: workspace:*
+        version: link:../domains
+      '@flagstage/importer':
+        specifier: workspace:*
+        version: link:../importer
+      '@flagstage/publish':
+        specifier: workspace:*
+        version: link:../publish
+      '@flagstage/sitebuild':
+        specifier: workspace:*
+        version: link:../sitebuild
+      '@flagstage/storage':
+        specifier: workspace:*
+        version: link:../storage
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+
   packages/forms:
     dependencies:
       '@aws-sdk/client-sesv2':

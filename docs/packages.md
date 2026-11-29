@@ -1,6 +1,6 @@
 # Consuming Core as packages
 
-A site repository can depend on Flagstage Core instead of forking it. Core publishes a set of `@flagstage/*` packages: ESM JavaScript with `.d.ts` files, one version for all of them. The site repository holds only what is private to that site, such as an importer for its own CMS.
+A site repository can depend on Flagstage Core instead of forking it. Core publishes ten `@flagstage/*` packages and one umbrella package, `flagstage`: ESM JavaScript with `.d.ts` files, one version for all of them. The site repository holds only what is private to that site, such as an importer for its own CMS.
 
 Nothing is published yet. The publish workflow is in place and has never run. Until the first release, build and pack the packages from a checkout, as [Try it before a release](#try-it-before-a-release) describes.
 
@@ -20,6 +20,7 @@ The published packages are the ones a plugin, a build script, or a server wrappe
 | `@flagstage/core`      | Accounts, the access policy, platform settings, and skill files (`./skill-document`).         |
 | `@flagstage/auth`      | Sign-in, sessions, and admin bootstrap on Better Auth.                                        |
 | `@flagstage/ai`        | Model calls on Bedrock for import decisions and chat intent. Required by `importer`.          |
+| `flagstage`            | The umbrella: depends on all ten at one version and re-exports each under a subpath.          |
 
 These stay private and are not on any registry:
 
@@ -40,22 +41,54 @@ In this repository the same packages export their TypeScript source, so `pnpm de
 
 ## Install
 
-All published packages share one version. Install the ones you import and keep them on the same version.
+All published packages share one version. There are two ways to install them. Both resolve to the same code, so pick on convenience.
+
+### Separate packages
+
+Install the `@flagstage/*` packages you import.
 
 ```bash
 npm install @flagstage/importer @flagstage/sitebuild @flagstage/publish
 ```
 
-Which registry serves them is a maintainer decision, described in [Publishing](#publishing). A consumer only sets the registry for the `@flagstage` scope in `.npmrc`.
+```ts
+import { registerImporter } from "@flagstage/importer";
+import { buildSite } from "@flagstage/sitebuild";
+```
+
+Choose this when a repository uses a few packages and wants its dependency list to say which. A package pulls in only what it needs. `@flagstage/sitebuild` has no `@flagstage` dependency, while `@flagstage/importer` brings in `ai`, `config`, `core`, `db`, `publish`, `sitebuild`, and `storage`.
+
+### The umbrella package
+
+Install `flagstage`. It depends on all ten packages at its own version, so one line installs the whole set.
+
+```bash
+npm install flagstage
+```
+
+```ts
+import { registerImporter, buildSite, type Importer } from "flagstage";
+import { can } from "flagstage/core";
+import { localInputToUtc } from "flagstage/publish/when";
+```
+
+The root entry is the common API for site code: `registerImporter`, `getImporter`, `listImporters`, `detectImporter`, `runImport`, the importer types, `buildSite`, the blob stores, and `loadConfig`. Every package is also a subpath, named without the scope: `flagstage/ai`, `auth`, `config`, `core`, `db`, `domains`, `importer`, `publish`, `sitebuild`, and `storage`. A package's own subpaths follow it: `flagstage/core/skill-document`, `flagstage/db/schema`, `flagstage/db/migrate`, and `flagstage/publish/when`.
+
+Choose this when a site wants Core without selecting packages, or wants one version to bump. The umbrella adds no code of its own. Each subpath re-exports the matching `@flagstage/*` package, so there is one copy of each package in `node_modules` and one importer registry. Do not install `flagstage` and a different version of a `@flagstage/*` package side by side. Mixing is safe only when the versions are equal.
+
+`script/verify-packages.mjs` fails when the umbrella lacks a dependency or a subpath for any published package, so a new package or entry point cannot ship without it.
+
+Unlike the root entry, a subpath loads only the package it names. The root entry loads `importer`, `sitebuild`, `storage`, and `config`, and through them most of the rest, including the AWS SDK clients. A script that needs one small piece should import the subpath.
+
+### Registry
+
+Core publishes to public npm. Nothing needs a token to install, and the default `.npmrc` is enough. A private mirror works the same way: point the scope at it.
 
 ```ini
-# npm
 @flagstage:registry=https://registry.npmjs.org
-
-# GitHub Packages (needs a token with read:packages, even for public packages)
-@flagstage:registry=https://npm.pkg.github.com
-//npm.pkg.github.com/:_authToken=${GITHUB_TOKEN}
 ```
+
+The unscoped `flagstage` package always comes from the default registry, so set `registry=` instead if the mirror must serve it too.
 
 Core is 0.x. A minor version can change an exported function. Read `CHANGELOG.md` before moving the version, and move it in a small pull request.
 
@@ -63,18 +96,19 @@ Core is 0.x. A minor version can change an exported function. Read `CHANGELOG.md
 
 Today the extension point is the importer registry. A plugin is a module in the site repository that exports an `Importer` and calls `registerImporter` before an import is detected or run. Core never sees the module's source.
 
-[`examples/site-consumer`](../examples/site-consumer) is a complete site repository:
+Two complete site repositories show it, one for each install:
 
-- `src/acme-importer.ts` implements `Importer` from `@flagstage/importer`.
-- `src/register.ts` registers it once at process start.
-- `src/main.ts` detects a site with it, runs it, and builds a small site with `@flagstage/sitebuild`.
+- [`examples/site-consumer`](../examples/site-consumer) depends on separate `@flagstage/*` packages.
+- [`examples/umbrella-consumer`](../examples/umbrella-consumer) depends only on `flagstage`, and no source file names `@flagstage/*`.
+
+Each has `src/acme-importer.ts`, which implements `Importer`, `src/register.ts`, which registers it once at process start, and `src/main.ts`, which detects a site with it, runs it, and builds a small site.
 
 [Write your own importer](importers.md) describes the interface, detectors, and the shape of `ImportResult`. Keep these rules for a plugin that lives outside Core:
 
 - Import only from the published packages. A deep import such as `@flagstage/importer/dist/...` is not an API and the `exports` map blocks it.
 - Register in the process that runs the import. The registry is in memory. A plugin registered in one process is not visible to another.
 - Keep secrets in the environment. Do not put a token in `ImportOptions` or in the result's report. The fidelity report is stored and shown.
-- Pin `@flagstage/*` to one version in the site repository. Mixing versions breaks type compatibility between packages.
+- Pin `@flagstage/*` and `flagstage` to one version in the site repository. Mixing versions breaks type compatibility between packages.
 
 What this does not do yet: the shipped web app, worker, and CLI do not load a plugin module from config. A site-private importer runs today in the site repository's own scripts and workers, which call `runImport` with a database and a store. Loading plugins into the deployed app is the job of the plugin framework, which is tracked separately. The framework is modelled on `registerImporter`, so an importer written against the shape in `@flagstage/importer` today is the closest preview of it.
 
@@ -83,36 +117,36 @@ What this does not do yet: the shipped web app, worker, and CLI do not load a pl
 ```bash
 pnpm install
 node script/verify-packages.mjs   # builds and packs every published package into .packs/
-node script/check-consumer.mjs    # installs the tarballs into a copy of examples/site-consumer
+node script/check-consumer.mjs    # installs the tarballs into copies of both examples
 ```
 
-The second script uses plain npm in a temporary directory outside the repository. It installs the tarballs, compiles the example with `module: NodeNext`, checks that `@flagstage/*` declaration files have no type errors, imports every public entry point, and runs the example. CI runs both on every pull request, then `pnpm -r publish --dry-run`.
+The second script runs each example with plain npm in a temporary directory outside the repository. It installs the tarballs, compiles the example with `module: NodeNext`, checks that Flagstage declaration files have no type errors, imports every public entry point, and runs the example. For the umbrella example it also fails if the example depends on a `@flagstage/*` package or names one in its source. CI runs both on every pull request, then `pnpm -r publish --dry-run`.
 
-To use the tarballs in your own repository, install them with `file:` specs and add an `overrides` entry for each `@flagstage/*` package, as `script/check-consumer.mjs` does.
+To use the tarballs in your own repository, install them with `file:` specs and add an `overrides` entry for each `@flagstage/*` package and for `flagstage`, as `script/check-consumer.mjs` does.
 
 ## Publishing
 
 Maintainers publish with Changesets and the `publish-packages` workflow.
 
-1. Every pull request that changes behavior adds a changeset with `pnpm changeset`. All packages, private ones included, move together as one fixed group.
+1. Every pull request that changes behavior adds a changeset with `pnpm changeset`. All packages, private ones and the umbrella included, move together as one fixed group.
 2. Run `pnpm version-packages` and merge the result as a `Version packages` pull request.
-3. Tag that commit `vX.Y.Z` and push the tag. The tag must equal the version of `@flagstage/core`.
-4. The `publish-packages` workflow runs on that tag. It type-checks, runs the tests, packs, installs the example from the tarballs, and publishes. A `release` environment with required reviewers makes it wait for approval.
+3. Tag that commit `vX.Y.Z` and push the tag. The tag must equal the version of `@flagstage/core`, and `flagstage` has the same version.
+4. The `publish-packages` workflow runs on that tag. It type-checks, runs the tests, packs, installs both examples from the tarballs, and publishes all eleven packages. A `release` environment with required reviewers makes it wait for approval.
 
 The workflow runs only on a `v*` tag or a manual dispatch. A dispatch defaults to a dry run, and a real publish from a dispatch needs the run to start on a `v*` tag. Nothing runs on a push to a branch or on a pull request.
 
-Choose the registry with the `PACKAGE_REGISTRY` repository variable, `npm` or `github`, or with the `registry` input on a dispatch. The default is `npm`.
+The registry is public npm. `npm` is the default in the workflow, in the `registry` dispatch input, and when `PACKAGE_REGISTRY` is unset. The workflow still accepts `github` so a fork can choose it, and refuses it with a clear message when the repository owner is not `flagstage`.
 
-| Registry | Needs                                                                                |
-| -------- | ------------------------------------------------------------------------------------ |
-| `npm`    | An npm organization named `flagstage`, and an `NPM_TOKEN` repository secret.         |
-| `github` | The repository owned by a `flagstage` GitHub organization. `GITHUB_TOKEN` is enough. |
+What publishing to npm needs, none of which exists yet:
 
-Recommendation: npm.
+- An npm organization named `flagstage`, which owns the `@flagstage` scope.
+- The unscoped name `flagstage`. `npm view flagstage` returns 404, so it looks free, but npm can still reject a name that is too close to an existing one. If it does, publish the umbrella as `@flagstage/all`. Rename `packages/flagstage` to `packages/all` with that name, set `UMBRELLA` in `script/lib/workspace.mjs`, update the fixed group in `.changeset/config.json`, and change the `flagstage/...` imports in the docs and the umbrella example.
+- A repository secret `NPM_TOKEN`: an automation token that can publish to that organization and the `flagstage` package.
+- A `release` environment with required reviewers.
+
+Why npm:
 
 - Core is Apache-2.0 and public. Anyone can install it without a token. GitHub Packages requires a token with `read:packages` for every install, public packages included, in every developer shell and CI job.
-- GitHub Packages only serves a scope that equals the repository owner. The packages are `@flagstage/*` and the repository is owned by `rera`, so the GitHub option is blocked until the repository moves to a `flagstage` organization. The workflow stops with that message.
+- GitHub Packages only serves a scope that equals the repository owner, and has no unscoped packages. The repository is owned by `rera`, so neither `@flagstage/*` nor `flagstage` can publish there.
 - npm publishes with provenance from the workflow, so a consumer can tie a version to the commit that built it.
 - A private site repository can still use a private mirror. Point `@flagstage:registry` at it in `.npmrc`.
-
-Choose GitHub Packages only if the packages must stay private to one GitHub organization, and move the repository to an organization named `flagstage` first.
