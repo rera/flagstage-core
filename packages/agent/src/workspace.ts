@@ -1,5 +1,6 @@
 import {
   blobKey,
+  hashBytes,
   mapLimit,
   SOURCE_CONCURRENCY,
   type BlobStore,
@@ -37,6 +38,9 @@ export function workspaceSource(store: BlobStore, manifest: SourceManifest): Wor
       if (!entry) return null;
       const object = await store.get(blobKey(manifest.blobs, entry.hash));
       if (!object) throw new Error(`Snapshot object is missing: ${path}`);
+      if (hashBytes(object.body) !== entry.hash) {
+        throw new Error(`Snapshot object does not match its hash: ${path}`);
+      }
       return object.body;
     }
   };

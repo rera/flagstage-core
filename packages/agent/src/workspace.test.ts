@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { MemoryBlobStore, commitSourceTree, snapshotPrefix } from "@flagstage/storage";
+import { MemoryBlobStore, blobKey, commitSourceTree, snapshotPrefix } from "@flagstage/storage";
 import type { SourceEntry } from "@flagstage/storage";
 
 import { handEditedPages } from "./site-tools/guard";
@@ -99,6 +99,23 @@ describe("starting files for the editor", () => {
     const staged = await stageFiles(source, ["b.html", "a.html"]);
     expect([...staged.keys()]).toEqual(["a.html", "b.html"]);
     expect(await source.read("missing.html")).toBeNull();
+  });
+
+  it("refuses a blob whose bytes do not match the hash the manifest lists", async () => {
+    const store = new MemoryBlobStore();
+    const committed = await commitSourceTree(store, {
+      siteId: "site-1",
+      storagePrefix: snapshotPrefix("site-1", "a"),
+      parent: null,
+      files: new Map([["a.html", new TextEncoder().encode("A")]])
+    });
+    const entry = committed.manifest.files["a.html"];
+    await store.put(
+      blobKey(committed.manifest.blobs, entry?.hash ?? ""),
+      new TextEncoder().encode("corrupt!")
+    );
+    const source = workspaceSource(store, committed.manifest);
+    await expect(source.read("a.html")).rejects.toThrow(/does not match/);
   });
 });
 
