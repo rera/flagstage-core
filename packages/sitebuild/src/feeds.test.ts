@@ -5,6 +5,8 @@ import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { buildSite } from "./index";
+import { buildIncremental } from "./incremental";
+import type { BuildIndex, BuildManifest } from "./types";
 
 const roots: string[] = [];
 
@@ -144,5 +146,93 @@ describe("feeds in a site build", () => {
     rmSync(join(src, "stories/04"), { recursive: true });
     const removed = buildSite({ sourceDir: src, outputDir: out, previous: added.manifest });
     expect(feedFiles(removed.diff.removed)).toEqual(["_content/stories/04.json"]);
+  });
+});
+
+describe("feeds and live feed in an incremental build", () => {
+  type Tree = Record<string, string>;
+  type State = { manifest: BuildManifest; index: BuildIndex };
+
+  function post(n: number, minute: number, title = `Update ${n}`) {
+    const ld = {
+      "@type": "NewsArticle",
+      headline: title,
+      datePublished: `2024-02-01T10:${String(minute).padStart(2, "0")}:00Z`
+    };
+    return `<!doctype html><html><head><title>${title}</title><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body><!--#include virtual="/_inc/header.html" --><article><h1>${title}</h1><p>Post ${n}</p></article></body></html>`;
+  }
+
+  function tree(): Tree {
+    const files: Tree = {
+      ".flagstage/plugins.json": JSON.stringify({
+        version: 1,
+        plugins: {
+          feeds: { enabled: true, settings: {}, source: "manual" },
+          live: {
+            enabled: true,
+            settings: { collections: [{ id: "final", pageSize: 2 }] },
+            source: "manual"
+          }
+        }
+      }),
+      "_inc/header.html": '<header><nav><a href="/news">News</a></nav></header>',
+      "_inc/footer.html": "<footer>Footer text</footer>",
+      "index.html": story("home", 1, "Home")
+    };
+    for (const [id, day] of [
+      ["01", 1],
+      ["02", 2],
+      ["03", 3]
+    ] as const) {
+      files[`stories/${id}/index.html`] = story(id, day);
+    }
+    for (let n = 1; n <= 5; n += 1) files[`live/final/${n}/index.html`] = post(n, n);
+    return files;
+  }
+
+  function full(files: Tree): State {
+    const { src, out } = workspace();
+    for (const [path, body] of Object.entries(files)) write(src, path, body);
+    const built = buildSite({ sourceDir: src, outputDir: out });
+    return { manifest: built.manifest, index: built.index };
+  }
+
+  async function incremental(before: Tree, after: Tree, previous: State) {
+    return buildIncremental({
+      previous,
+      changed: Object.keys(after).filter((path) => before[path] !== after[path]),
+      removed: Object.keys(before).filter((path) => !(path in after)),
+      paths: new Set(Object.keys(after)),
+      read: async (path) => (after[path] === undefined ? null : Buffer.from(after[path]))
+    });
+  }
+
+  const edits: Array<[string, (files: Tree) => void]> = [
+    ["a story headline", (t) => (t["stories/02/index.html"] = story("02", 2, "Story 02, revised"))],
+    ["a new story", (t) => (t["stories/04/index.html"] = story("04", 4))],
+    ["a story removed", (t) => delete t["stories/03/index.html"]],
+    [
+      "a navigation item",
+      (t) => (t["_inc/header.html"] = '<header><nav><a href="/news">Latest news</a></nav></header>')
+    ],
+    ["the footer", (t) => (t["_inc/footer.html"] = "<footer>Other footer</footer>")],
+    ["a new live post", (t) => (t["live/final/6/index.html"] = post(6, 6))],
+    ["an older live post edited", (t) => (t["live/final/2/index.html"] = post(2, 2, "Corrected"))],
+    ["a live post removed", (t) => delete t["live/final/4/index.html"]]
+  ];
+
+  it.each(edits)("matches a full build after %s", async (_name, edit) => {
+    const before = tree();
+    const previous = full(before);
+    const after = { ...before };
+    edit(after);
+    const result = await incremental(before, after, previous);
+    expect(result).not.toBeNull();
+    const whole = full(after);
+    expect(Object.keys(whole.manifest.files)).toEqual(
+      expect.arrayContaining(["_content/chrome.json", "live/final/posts.json"])
+    );
+    expect(result?.manifest.files).toEqual(whole.manifest.files);
+    expect(result?.index).toEqual(whole.index);
   });
 });
