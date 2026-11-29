@@ -11,6 +11,21 @@ export type AssetRequest = {
 
 export type AssetNote = { id: string; reason: string };
 
+function isActiveContent(contentType: string): boolean {
+  const type = contentType.split(";", 1)[0]?.trim().toLowerCase();
+  return (
+    type === "image/svg+xml" ||
+    type === "text/html" ||
+    type === "application/xhtml+xml" ||
+    type === "text/xml" ||
+    type === "application/xml" ||
+    type === "text/javascript" ||
+    type === "application/javascript" ||
+    type === "text/ecmascript" ||
+    type === "application/ecmascript"
+  );
+}
+
 /**
  * Downloads each asset through the importer's page fetch, a few at a time.
  * Every importer that copies files into the site uses this. A failed
@@ -50,10 +65,19 @@ export async function downloadAssets(
             missing.push(`/${request.path}`);
             continue;
           }
+          const contentType = request.contentType || response.contentType;
+          if (isActiveContent(contentType)) {
+            notes.push({
+              id: request.id,
+              reason: "The file type is not safe to publish on the site."
+            });
+            missing.push(`/${request.path}`);
+            continue;
+          }
           const file: CapturedFile = {
             path: request.path,
             body: response.body,
-            contentType: request.contentType || response.contentType
+            contentType
           };
           files.push(options.save ? await options.save(file) : file);
         } catch {
