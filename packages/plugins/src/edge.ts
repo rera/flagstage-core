@@ -158,6 +158,17 @@ function expandTarget(
   return target;
 }
 
+/** What a star matched may fill in the path of a target on another host, never change the host. */
+function keepsHost(template: string, target: string): boolean {
+  if (!template.includes("$") || !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(template)) return true;
+  const base = "http://flagstage.invalid";
+  try {
+    return new URL(target, base).host === new URL(template.replace(/\$\d/g, ""), base).host;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Headers the rules add to a response for a host. A rule with `unlessHosts`
  * leaves out the hosts it names. `host` is lowercase and has no port.
@@ -191,11 +202,9 @@ export function resolveEdge(
       if (rule.kind === "gone") return { type: "gone" };
       const forwarded = new URLSearchParams(query);
       for (const name of hit.used) forwarded.delete(name);
-      return {
-        type: "redirect",
-        to: expandTarget(rule.to, hit.captures, forwarded.toString(), rule.keepQuery === true),
-        status: rule.status ?? 301
-      };
+      const to = expandTarget(rule.to, hit.captures, forwarded.toString(), rule.keepQuery === true);
+      if (!keepsHost(rule.to, to)) continue;
+      return { type: "redirect", to, status: rule.status ?? 301 };
     }
     if (rule.kind === "rewrite" && samePath(rule.from, pathname)) {
       return { type: "rewrite", path: rule.to };

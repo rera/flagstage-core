@@ -66,6 +66,16 @@ function expandTarget(template, captures, extra, keepQuery) {
   return target;
 }
 
+function keepsHost(template, target) {
+  if (!template.includes("$") || !/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(template)) return true;
+  const base = "http://flagstage.invalid";
+  try {
+    return new URL(target, base).host === new URL(template.replace(/\$\d/g, ""), base).host;
+  } catch {
+    return false;
+  }
+}
+
 export function edgeHeaders(rules, host) {
   const name = host.toLowerCase().replace(/:\d+$/, "");
   const out = {};
@@ -85,15 +95,9 @@ export function edgeAction(rules, pathname, query) {
       if (rule.kind === "gone") return { gone: true };
       const forwarded = new URLSearchParams(query);
       for (const name of hit.used) forwarded.delete(name);
-      return {
-        redirect: expandTarget(
-          rule.to,
-          hit.captures,
-          forwarded.toString(),
-          rule.keepQuery === true
-        ),
-        status: rule.status ?? 301
-      };
+      const to = expandTarget(rule.to, hit.captures, forwarded.toString(), rule.keepQuery === true);
+      if (!keepsHost(rule.to, to)) continue;
+      return { redirect: to, status: rule.status ?? 301 };
     }
     if (rule.kind === "rewrite" && samePath(rule.from, pathname)) {
       return { rewrite: rule.to };

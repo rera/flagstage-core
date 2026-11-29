@@ -9,6 +9,7 @@ const rules: EdgeRule[] = [
   { kind: "redirect", from: "/old/*", to: "/new/$1", keepQuery: true },
   { kind: "redirect", from: "/a/*/b/*", to: "/b/$2/$1", status: 302 },
   { kind: "redirect", from: "/?p=7", to: "/seven" },
+  { kind: "redirect", from: "/blog*", to: "https://blog.example.com$1" },
   { kind: "redirect", from: "/*", to: "/$1" },
   { kind: "gone", from: "/retired/*" },
   { kind: "response-header", name: "X-Robots-Tag", value: "noindex", unlessHosts: ["live.test"] }
@@ -22,6 +23,8 @@ const requests: Array<[string, string]> = [
   ["/", "p=7"],
   ["/", ""],
   ["//evil.example/x", ""],
+  ["/blog/post", ""],
+  ["/blog@evil.example/x", ""],
   ["/retired/page", ""],
   ["/caf%C3%A9", ""],
   ["/go/a b", ""]

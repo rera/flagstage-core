@@ -71,6 +71,21 @@ describe("wildcard redirects", () => {
     expect((slashes as { to: string }).to).not.toMatch(/^[/\\]{2}/);
   });
 
+  it("cannot be sent to another host by what a star matched", () => {
+    const away: EdgeRule[] = [
+      { kind: "redirect", from: "/blog*", to: "https://blog.example.com$1" }
+    ];
+    expect(resolveEdge(away, "/blog/post", none)).toMatchObject({
+      to: "https://blog.example.com/post"
+    });
+    for (const path of ["/blog@evil.example/x", "/blog.evil.example/x", "/blog%40evil.example"]) {
+      const action = resolveEdge(away, path, none);
+      if (action?.type === "redirect") {
+        expect(new URL(action.to).host, path).toBe("blog.example.com");
+      }
+    }
+  });
+
   it("encodes characters that cannot go in a header", () => {
     const action = resolveEdge(
       [{ kind: "redirect", from: "/go/*", to: "/to/$1" }],
