@@ -42,7 +42,9 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
   await page.getByRole("button", { name: "Import a site" }).click();
   await expect(page).toHaveURL(/\/sites\/[^/]+$/);
   await expect(page.getByRole("heading", { name: siteName })).toBeVisible();
-  const siteBase = new URL(page.url()).pathname;
+  const siteId = page.url().match(/\/sites\/([^/?#]+)/)?.[1];
+  expect(siteId).toBeTruthy();
+  const siteBase = `/a/parks/sites/${siteId}`;
 
   await revealNav(page);
   await page.getByRole("link", { name: "Make changes", exact: true }).click();
