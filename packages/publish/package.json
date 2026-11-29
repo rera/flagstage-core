@@ -46,6 +46,7 @@
     "@flagstage/config": "workspace:*",
     "@flagstage/db": "workspace:*",
     "@flagstage/domains": "workspace:*",
+    "@flagstage/plugins": "workspace:*",
     "@flagstage/sitebuild": "workspace:*",
     "@flagstage/storage": "workspace:*",
     "drizzle-orm": "^0.45.1"

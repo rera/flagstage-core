@@ -10,6 +10,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-ecs": "3.940.0",
+    "@aws-sdk/client-lambda": "3.940.0",
     "@flagstage/agent": "workspace:*",
     "@flagstage/ai": "workspace:*",
     "@flagstage/analytics": "workspace:*",
@@ -21,13 +23,12 @@
     "@flagstage/forms": "workspace:*",
     "@flagstage/importer": "workspace:*",
     "@flagstage/jobs": "workspace:*",
+    "@flagstage/plugins": "workspace:*",
     "@flagstage/publish": "workspace:*",
     "@flagstage/storage": "workspace:*",
     "@flagstage/ui": "workspace:*",
     "better-auth": "1.7.21",
     "drizzle-orm": "^0.45.1",
-    "@aws-sdk/client-ecs": "3.940.0",
-    "@aws-sdk/client-lambda": "3.940.0",
     "next": "^16.0.0",
     "pg": "^8.16.3",
     "react": "^19.2.0",

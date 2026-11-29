@@ -5,6 +5,7 @@ import { syncOrganization } from "@flagstage/core";
 import { rollupStored } from "@flagstage/analytics";
 import { publicDnsLookup, recheckDueDomains, selectDomainsDriver } from "@flagstage/domains";
 import {
+  ensurePlugins,
   RedirectMapError,
   recentPublishedSchedules,
   redirectEdge,
@@ -22,6 +23,9 @@ export async function boot(): Promise<void> {
   const config = loadConfig();
   const log = createLogger(config, "web");
   await migrateWithLock(config.DATABASE_URL);
+  await ensurePlugins().catch((error: unknown) => {
+    log.error({ err: error }, "site plugins did not load");
+  });
   {
     const { db, pool } = createDb(config.DATABASE_URL);
     if (config.product) {

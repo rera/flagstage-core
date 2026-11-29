@@ -16,6 +16,7 @@ import {
   type BuildManifest,
   type PublishChecks
 } from "@flagstage/sitebuild";
+import { ensurePlugins } from "./plugins";
 import {
   blobKey,
   blobPrefix,
@@ -74,7 +75,9 @@ export async function materializeOutput(input: {
   /** Snapshot whose output manifest the new build is diffed against. */
   previousStoragePrefix?: string | null;
 }): Promise<{ manifest: BuildManifest; diff: BuildDiff; incremental: boolean }> {
+  await ensurePlugins();
   const storagePrefix = normalize(input.storagePrefix);
+  await ensureSourceLayout(input.store, storagePrefix);
   const pool = blobPrefix(input.siteId);
   const previousPrefix = input.previousStoragePrefix
     ? normalize(input.previousStoragePrefix)
@@ -119,7 +122,8 @@ export async function materializeOutput(input: {
     const result = buildSite({
       sourceDir,
       outputDir,
-      previous: previous ? { files: previous.files } : undefined
+      previous: previous ? { files: previous.files } : undefined,
+      plugins: { site: { siteId: input.siteId, appOrigin: process.env.APP_URL } }
     });
     const uploads = new Map<string, string>();
     for (const [key, hash] of Object.entries(result.manifest.files)) {
@@ -458,4 +462,9 @@ async function downloadOutput(
       writeFileSync(abs, object.body);
     }
   );
+}
+
+function siteIdOf(storagePrefix: string): string | undefined {
+  const match = /^snapshots\/([^/]+)\//.exec(storagePrefix);
+  return match?.[1];
 }

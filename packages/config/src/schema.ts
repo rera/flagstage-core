@@ -70,7 +70,8 @@ export const envSchema = z
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
-    METRICS_TOKEN: optionalString
+    METRICS_TOKEN: optionalString,
+    PLUGIN_SECRETS_KEY: optionalString
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV === "production") {

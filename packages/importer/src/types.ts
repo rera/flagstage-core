@@ -39,6 +39,17 @@ export type FidelityReport = {
    * Built pages that still post a form to the imported site.
    * Overview reads this. The detail stays off the editor.
    */
+  /**
+   * Content areas and widgets that plugins took over during the import.
+   * One row per claim a plugin made. The full detail is in
+   * `.flagstage/discovery.json`.
+   */
+  pluginClaims?: Array<{
+    plugin: string;
+    page: string;
+    label?: string;
+    evidence?: string;
+  }>;
   legacyForms?: Array<{
     page: string;
     kind: string;
@@ -62,7 +73,15 @@ export type CapturedFile = {
   path: string;
   body: Uint8Array;
   contentType: string;
+  /**
+   * Structured data the source has for this page besides its HTML, such as a
+   * WordPress post or a Contentful entry. Plugin discovery reads it. Optional.
+   */
+  source?: SourceData;
 };
+
+/** A page's origin record. `kind` names the shape, for example `wordpress.post`. */
+export type SourceData = { kind: string; data: unknown };
 
 export type SkippedPage = {
   path: string;

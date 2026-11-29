@@ -5,11 +5,14 @@ import { emitFailure, failureLogger } from "@flagstage/config";
 import { getImporterSettings } from "@flagstage/core";
 import type { Database } from "@flagstage/db";
 import { importRun, site, snapshot } from "@flagstage/db";
+import { ensurePlugins } from "@flagstage/publish";
+import { parsePluginsFile, type DiscoverySampling, type PluginsFile } from "@flagstage/plugins";
 import { importPrefix, openSource, type BlobStore } from "@flagstage/storage";
 
 import { withImportBaseline } from "./baseline";
 import { readImportCaps } from "./caps";
 import { deleteCapture, hydrateCaptured } from "./capture";
+import { discoverForImport } from "./discovery";
 import { explainUncertainBlocks } from "./explain";
 import { extractSharedBlocks } from "./extract";
 import { defaultFetch } from "./fetch-page";
@@ -94,6 +97,33 @@ async function previousSourceFor(
   };
 }
 
+type DiscoveryRunOptions = { sampling?: DiscoverySampling; minConfidence?: number };
+
+/** Per-run discovery options live in `import_run.options.discovery`, so no schema change is needed. */
+async function discoveryOptions(db: Database, importRunId: string): Promise<DiscoveryRunOptions> {
+  const rows = await db
+    .select({ options: importRun.options })
+    .from(importRun)
+    .where(eq(importRun.id, importRunId))
+    .limit(1);
+  let options: unknown = rows[0]?.options;
+  if (typeof options === "string") {
+    try {
+      options = JSON.parse(options) as unknown;
+    } catch {
+      return {};
+    }
+  }
+  const raw = (options as { discovery?: { sample?: unknown; minConfidence?: unknown } } | null)?.discovery;
+  if (!raw || typeof raw !== "object") return {};
+  const out: DiscoveryRunOptions = {};
+  if (typeof raw.sample === "number" && raw.sample > 0) {
+    out.sampling = { mode: "sample", size: Math.floor(raw.sample) };
+  } else if (raw.sample === "all") out.sampling = { mode: "all" };
+  if (typeof raw.minConfidence === "number") out.minConfidence = raw.minConfidence;
+  return out;
+}
+
 async function notify(db: Database, siteId: string) {
   try {
     await db.execute(sql`select pg_notify('flagstage_chat', ${siteId})`);
@@ -120,6 +150,11 @@ export async function runImport(input: {
   secrets?: Record<string, string>;
   /** Key used to open sealed secrets on the import row. Defaults to `BETTER_AUTH_SECRET`. */
   secretKey?: string;
+  /**
+   * The site's plugin config from an earlier import. A re-import passes it, so
+   * settings a person chose are kept.
+   */
+  existingPlugins?: PluginsFile | string | null;
   fetchPage?: PageFetch;
   /** Bedrock region for the decision model. The model id is not read from the environment. */
   region?: string;
@@ -130,6 +165,7 @@ export async function runImport(input: {
     .set({ status: "running", updatedAt: now })
     .where(eq(importRun.id, input.importRunId));
   try {
+    await ensurePlugins();
     const settings = await getImporterSettings(input.db);
     const fetchPage = input.fetchPage ?? defaultFetch;
     const caps = await readImportCaps(input.db, input.caps.maxDepth);
@@ -172,7 +208,18 @@ export async function runImport(input: {
         }
       })
     );
-    const scaffolded = await scaffoldSite(extractSharedBlocks(imported), {
+    const discovery = await discoveryOptions(input.db, input.importRunId);
+    const handedOff = discoverForImport(imported, {
+      importer: sourceName,
+      sourceUrl: input.sourceUrl,
+      siteId: input.siteId,
+      existing:
+        typeof input.existingPlugins === "string"
+          ? parsePluginsFile(input.existingPlugins)
+          : (input.existingPlugins ?? undefined),
+      ...discovery
+    }).result;
+    const scaffolded = await scaffoldSite(extractSharedBlocks(handedOff), {
       decide: bedrockListingDecide({
         region: input.region ?? "",
         settings

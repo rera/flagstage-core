@@ -7,6 +7,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex
@@ -400,6 +401,27 @@ export const leadForm = pgTable(
     createdAt: ts("created_at").notNull().defaultNow()
   },
   (table) => [uniqueIndex("lead_form_site_key").on(table.siteId, table.formKey)]
+);
+
+/**
+ * Server-side secrets for a site's plugins, such as a search provider's admin
+ * key. `ciphertext` is AES-256-GCM output bound to the site, plugin, and name.
+ * Nothing reads a value back to a browser. The admin page shows only which
+ * names are set.
+ */
+export const pluginSecret = pgTable(
+  "plugin_secret",
+  {
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id, { onDelete: "cascade" }),
+    pluginId: text("plugin_id").notNull(),
+    name: text("name").notNull(),
+    ciphertext: text("ciphertext").notNull(),
+    updatedBy: text("updated_by"),
+    updatedAt: ts("updated_at").notNull().defaultNow()
+  },
+  (table) => [primaryKey({ columns: [table.siteId, table.pluginId, table.name] })]
 );
 
 export const formSubmission = pgTable("form_submission", {

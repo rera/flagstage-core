@@ -14,6 +14,12 @@ export const fileConfigSchema = z.object({
   bedrockModelId: z.string().min(1),
   region: z.string().min(1),
   sesFrom: z.string().min(1),
+  /**
+   * Plugin modules a consuming site registers: package names, or paths
+   * relative to this file. Each module exports a plugin made with
+   * `definePlugin`, a list of them, or a function that returns either.
+   */
+  plugins: z.array(z.string().min(1)).optional(),
   brand: z.object({
     name: z.string().min(1),
     logo: z.string().min(1).optional(),

@@ -27,6 +27,7 @@ import {
   type ReplaceOptions
 } from "./html";
 import { isPageFile, type ToolCallRecord } from "./guard";
+import { pluginSiteToolSpecs, runPluginSiteTool } from "./plugin-tools";
 
 export type { ToolCallRecord };
 
@@ -112,7 +113,15 @@ function schema(properties: Record<string, unknown>, required: string[] = []) {
   };
 }
 
-export function siteEditToolSpecs(): { name: string; description: string; input: object }[] {
+/**
+ * The editor's tools. Pass the workspace root to include the tools of the
+ * plugins that are on for the site.
+ */
+export function siteEditToolSpecs(root?: string): { name: string; description: string; input: object }[] {
+  return [...coreToolSpecs(), ...pluginSiteToolSpecs(root)];
+}
+
+function coreToolSpecs(): { name: string; description: string; input: object }[] {
   return [
     {
       name: "find_pages",
@@ -249,8 +258,15 @@ function appendToolLog(root: string, record: ToolCallRecord): void {
 
 function execute(root: string, name: string, input: unknown): Outcome {
   try {
-    if (!siteEditToolSpecs().some((tool) => tool.name === name)) {
-      return fail("Unknown tool.");
+    if (!coreToolSpecs().some((tool) => tool.name === name)) {
+      const plugin = runPluginSiteTool(root, name, input);
+      if (!plugin) return fail("Unknown tool.");
+      return {
+        body: plugin.body,
+        mode: plugin.files.length > 0 && !plugin.error ? "apply" : "read",
+        files: plugin.files,
+        ...(plugin.error ? { error: plugin.error } : {})
+      };
     }
     if (name === "find_pages") return findPages(root, input);
     if (name === "read_page") return readPage(root, input);

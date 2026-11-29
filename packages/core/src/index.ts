@@ -71,3 +71,13 @@ export {
   writeSkillMarkdown
 } from "./skill-file";
 export type { SkillFile } from "./skill-file";
+export {
+  clearPluginSecret,
+  decryptSecret,
+  encryptSecret,
+  pluginSecretNames,
+  pluginSecretResolver,
+  pluginSecretsKey,
+  readPluginSecret,
+  setPluginSecret
+} from "./plugin-secrets";

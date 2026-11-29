@@ -141,6 +141,9 @@ importers:
       '@flagstage/jobs':
         specifier: workspace:*
         version: link:../../packages/jobs
+      '@flagstage/plugins':
+        specifier: workspace:*
+        version: link:../../packages/plugins
       '@flagstage/publish':
         specifier: workspace:*
         version: link:../../packages/publish
@@ -251,6 +254,9 @@ importers:
       '@flagstage/db':
         specifier: workspace:*
         version: link:../db
+      '@flagstage/plugins':
+        specifier: workspace:*
+        version: link:../plugins
       '@flagstage/publish':
         specifier: workspace:*
         version: link:../publish
@@ -477,6 +483,9 @@ importers:
       '@flagstage/db':
         specifier: workspace:*
         version: link:../db
+      '@flagstage/plugins':
+        specifier: workspace:*
+        version: link:../plugins
       '@flagstage/publish':
         specifier: workspace:*
         version: link:../publish
@@ -506,6 +515,23 @@ importers:
         specifier: ^5.9.3
         version: 5.9.3
 
+  packages/plugins:
+    dependencies:
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
+    devDependencies:
+      '@types/node':
+        specifier: ^22.19.1
+        version: 22.20.5
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+    optionalDependencies:
+      esbuild:
+        specifier: 0.25.12
+        version: 0.25.12
+
   packages/publish:
     dependencies:
       '@aws-sdk/client-cloudfront':
@@ -523,6 +549,9 @@ importers:
       '@flagstage/domains':
         specifier: workspace:*
         version: link:../domains
+      '@flagstage/plugins':
+        specifier: workspace:*
+        version: link:../plugins
       '@flagstage/sitebuild':
         specifier: workspace:*
         version: link:../sitebuild
@@ -541,6 +570,10 @@ importers:
         version: 5.9.3
 
   packages/sitebuild:
+    dependencies:
+      '@flagstage/plugins':
+        specifier: workspace:*
+        version: link:../plugins
     devDependencies:
       typescript:
         specifier: ^5.9.3

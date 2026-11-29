@@ -78,6 +78,13 @@
       "when": 1763010000000,
       "tag": "0010_drop_form_webhooks",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1763020000000,
+      "tag": "0011_plugin_secret",
+      "breakpoints": true
     }
   ]
 }

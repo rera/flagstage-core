@@ -1,0 +1,230 @@
+import { notFound } from "next/navigation";
+
+import { can } from "@flagstage/core";
+import { getPlugin } from "@flagstage/plugins";
+import { Alert, Badge, Button, Field, PageHeader, Textarea } from "@flagstage/ui";
+
+import { requireSite } from "../../../../../../../../src/guard";
+import { Page } from "../../../../../../../../src/page";
+import {
+  clearPluginSecretAction,
+  savePluginSettingsAction,
+  setPluginSecretAction
+} from "../../../../../../../../src/plugin-actions";
+import {
+  loadSitePlugins,
+  manageAction,
+  readAction
+} from "../../../../../../../../src/plugin-config";
+import { SiteIdentity } from "../../../../../../../../src/site-nav";
+
+function show(value: unknown, type: string): string {
+  if (value === undefined || value === null) return "";
+  if (type === "list") return Array.isArray(value) ? value.join("\n") : "";
+  if (type === "json") return JSON.stringify(value, null, 2);
+  return String(value);
+}
+
+export default async function PluginPage({
+  params,
+  searchParams
+}: {
+  params: Promise<{ accountSlug: string; siteId: string; pluginId: string }>;
+  searchParams: Promise<{ error?: string; saved?: string }>;
+}) {
+  const { accountSlug, siteId, pluginId } = await params;
+  const query = await searchParams;
+  const { principal, site: found } = await requireSite(accountSlug, siteId);
+  const base = `/a/${accountSlug}/sites/${found.id}`;
+  const { rows } = await loadSitePlugins({ siteId: found.id, base });
+  const row = rows.find((item) => item.id === pluginId);
+  const plugin = getPlugin(pluginId);
+  if (!row || !plugin) notFound();
+  const scope = { accountId: found.accountId, siteId: found.id };
+  if (!can(principal, readAction(plugin), scope)) notFound();
+  const canManage = can(principal, manageAction(plugin), scope);
+  return (
+    <Page>
+      <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
+      <div>
+        <a href={`${base}/plugins`} className="text-sm font-medium text-primary">
+          Plugins
+        </a>
+        <div className="mt-3">
+          <PageHeader
+            level={2}
+            title={row.label}
+            description={plugin.hooks.adminPage?.description ?? row.description}
+          />
+        </div>
+      </div>
+      {query.error ? <Alert variant="destructive">{query.error}</Alert> : null}
+      {query.saved === "secret" ? <Alert>Saved.</Alert> : null}
+      {query.saved === "1" ? (
+        <Alert>Saved to your draft. Go live to publish the change.</Alert>
+      ) : null}
+      <form
+        action={savePluginSettingsAction}
+        className="grid max-w-xl gap-4 rounded-xl border border-border bg-card px-5 py-5"
+      >
+        <input type="hidden" name="siteId" value={found.id} />
+        <input type="hidden" name="pluginId" value={row.id} />
+        <label className="flex items-center gap-3 text-sm font-medium">
+          <input
+            type="checkbox"
+            name="enabled"
+            defaultChecked={row.enabled}
+            disabled={!canManage}
+            className="size-4"
+          />
+          Turn on {row.label}
+          <Badge variant={row.enabled ? "success" : "default"}>{row.enabled ? "On" : "Off"}</Badge>
+        </label>
+        {row.fields.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{row.label} has no settings.</p>
+        ) : null}
+        {row.fields.map((field) => {
+          const name = `setting:${field.name}`;
+          const value = row.settings[field.name] ?? field.defaultValue;
+          if (field.type === "boolean") {
+            return (
+              <label key={field.name} className="flex items-center gap-3 text-sm">
+                <input
+                  type="checkbox"
+                  name={name}
+                  defaultChecked={value === true}
+                  disabled={!canManage}
+                  className="size-4"
+                />
+                <span>
+                  {field.label}
+                  {field.help ? (
+                    <span className="block text-xs text-muted-foreground">{field.help}</span>
+                  ) : null}
+                </span>
+              </label>
+            );
+          }
+          if (field.type === "choice") {
+            return (
+              <Field key={field.name} id={name} label={field.label} hint={field.help}>
+                <select
+                  id={name}
+                  name={name}
+                  defaultValue={show(value, field.type)}
+                  disabled={!canManage}
+                  className="h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm"
+                >
+                  {(field.choices ?? []).map((choice) => (
+                    <option key={choice} value={choice}>
+                      {choice}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            );
+          }
+          if (field.type === "list" || field.type === "json") {
+            return (
+              <Field
+                key={field.name}
+                id={name}
+                label={field.label}
+                hint={field.type === "list" ? (field.help || "One per line.") : (field.help || "JSON.")}
+              >
+                <Textarea
+                  id={name}
+                  name={name}
+                  defaultValue={show(value, field.type)}
+                  disabled={!canManage}
+                  className={field.type === "json" ? "font-mono text-xs" : undefined}
+                />
+              </Field>
+            );
+          }
+          return (
+            <Field
+              key={field.name}
+              id={name}
+              name={name}
+              label={field.label}
+              hint={field.help}
+              type={field.type === "number" ? "number" : "text"}
+              autoComplete="off"
+              defaultValue={show(value, field.type)}
+              disabled={!canManage}
+            />
+          );
+        })}
+        {canManage ? (
+          <div>
+            <Button type="submit">Save</Button>
+          </div>
+        ) : null}
+      </form>
+      {row.secrets.length > 0 ? (
+        <section className="grid max-w-xl gap-4 rounded-xl border border-border bg-card px-5 py-5">
+          <div>
+            <h3 className="text-base font-semibold">Server-side keys</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              These are stored encrypted for this site and are never shown again or sent to a
+              browser.
+            </p>
+          </div>
+          {row.secrets.map((secret) => (
+            <div key={secret.name} className="grid gap-2 border-t border-border pt-4">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                {secret.name}
+                <Badge variant={secret.set ? "success" : "warning"}>
+                  {secret.set ? "Set" : "Not set"}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">{secret.description}</p>
+              {canManage ? (
+                <div className="flex flex-wrap items-end gap-3">
+                  <form action={setPluginSecretAction} className="flex flex-wrap items-end gap-3">
+                    <input type="hidden" name="siteId" value={found.id} />
+                    <input type="hidden" name="pluginId" value={row.id} />
+                    <input type="hidden" name="name" value={secret.name} />
+                    <Field
+                      id={`secret-${secret.name}`}
+                      name="value"
+                      label={secret.set ? "Replace the key" : "Enter the key"}
+                      type="password"
+                      autoComplete="off"
+                    />
+                    <Button type="submit" variant="outline">
+                      Save key
+                    </Button>
+                  </form>
+                  {secret.set ? (
+                    <form action={clearPluginSecretAction}>
+                      <input type="hidden" name="siteId" value={found.id} />
+                      <input type="hidden" name="pluginId" value={row.id} />
+                      <input type="hidden" name="name" value={secret.name} />
+                      <Button type="submit" variant="ghost">
+                        Clear
+                      </Button>
+                    </form>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {row.claims.length > 0 ? (
+        <section className="max-w-xl">
+          <h3 className="text-base font-semibold">Found during import</h3>
+          <ul className="mt-2 grid gap-2 text-sm text-muted-foreground">
+            {row.claims.slice(0, 20).map((claim, index) => (
+              <li key={`${claim.page}-${index}`}>
+                {claim.evidence ?? `${claim.label ?? "Match"} on ${claim.page}`}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </Page>
+  );
+}

@@ -108,7 +108,8 @@ export async function hydrateCaptured(
     return {
       path: file.path,
       body: stored.body,
-      contentType: stored.contentType || file.contentType
+      contentType: stored.contentType || file.contentType,
+      ...(file.source ? { source: file.source } : {})
     };
   };
   return {
