@@ -110,7 +110,7 @@ test("the Plugins page lists every registered plugin, and a site can turn one on
   await expect(page.getByLabel("App id")).toBeVisible();
   await expect(page.getByText("The partner application id.")).toBeVisible();
   await page.getByLabel("App id").fill("APP123");
-  await page.getByLabel("Index name").fill("pga-stories");
+  await page.getByLabel("Index name").fill("acme-stories");
   await page.getByLabel("Results per page").fill("24");
   await page.getByLabel("Layout").selectOption("grid");
   await page.getByLabel("Allowed hosts").fill("www.example.com\nexample.com");
@@ -168,7 +168,7 @@ test("a server-side key is stored for the site, never shown, and a plugin route 
     headers: { origin: `http://${live.slug}.sites.example.com` }
   });
   expect(ok.status()).toBe(200);
-  expect(await ok.json()).toEqual({ event: "open", leaders: ["A. Player"] });
+  expect(await ok.json()).toEqual({ event: "open", results: ["Item A"] });
   expect(ok.headers()["cache-control"]).toBe("public, max-age=60");
   expect(ok.headers()["access-control-allow-origin"]).toBe(`http://${live.slug}.sites.example.com`);
   expect(JSON.stringify(ok.headers())).not.toContain(SECRET);

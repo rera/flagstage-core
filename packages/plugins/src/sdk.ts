@@ -15,7 +15,7 @@ export const PLUGIN_API_VERSION = 1;
  * plugin package can export it without importing the registry:
  *
  * ```ts
- * export default definePlugin({ id: "leaderboards", label: "Leaderboards", settings, hooks });
+ * export default definePlugin({ id: "events", label: "Events", settings, hooks });
  * ```
  *
  * The host registers what a plugin module exports. See {@link PluginModule}.

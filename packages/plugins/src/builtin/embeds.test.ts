@@ -26,10 +26,10 @@ describe("rendering", () => {
   it("expands a directive into a link that stays in the page, with no request to the video service", () => {
     const { out } = build(
       {},
-      page('<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Course tour" -->')
+      page('<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Venue tour" -->')
     );
     expect(out).toContain(
-      '<a class="fs-embed-link" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ">Watch: Course tour</a>'
+      '<a class="fs-embed-link" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ">Watch: Venue tour</a>'
     );
     expect(out).toContain('data-provider="youtube"');
     expect(out).not.toContain("<iframe");

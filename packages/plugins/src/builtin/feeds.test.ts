@@ -178,9 +178,9 @@ describe("navigation and footer from an include", () => {
   });
 
   it("keeps a parent that is only a label, and drops placeholders and script links", () => {
-    const html = `<nav><ul><li><button>Play</button><ul><li><a href="/golf">Golf</a></li></ul></li><li><a href="#">Soon</a></li><li><a href="javascript:void(0)">Run</a></li><li><a href="java&#10;script:alert(1)">Also run</a></li></ul></nav>`;
+    const html = `<nav><ul><li><button>Play</button><ul><li><a href="/gardening">Gardening</a></li></ul></li><li><a href="#">Soon</a></li><li><a href="javascript:void(0)">Run</a></li><li><a href="java&#10;script:alert(1)">Also run</a></li></ul></nav>`;
     expect(navigationFrom(html)).toEqual([
-      { label: "Play", children: [{ label: "Golf", href: "/golf" }] }
+      { label: "Play", children: [{ label: "Gardening", href: "/gardening" }] }
     ]);
   });
 
@@ -295,8 +295,8 @@ describe("entry addresses", () => {
     expect(at("about.html")).toEqual({ type: "pages", id: "about" });
     expect(at("index.html")).toEqual({ type: "pages", id: "index" });
     expect(at("Mixed Case/Page.html")).toEqual({ type: "mixed-case", id: "Page" });
-    expect(at("a/b/c.html", "Course News", "section")).toEqual({
-      type: "course-news",
+    expect(at("a/b/c.html", "Garden News", "section")).toEqual({
+      type: "garden-news",
       id: "a/b/c"
     });
     expect(at("a/b/c.html", "", "section")).toEqual({ type: "a", id: "b/c" });
@@ -336,7 +336,7 @@ describe("the Feeds plugin", () => {
         alerts: [
           {
             id: "weather",
-            message: "Course closed for weather",
+            message: "Garden closed for weather",
             level: "warning",
             href: "/weather",
             startsAt: "2026-07-01",
@@ -355,7 +355,7 @@ describe("the Feeds plugin", () => {
     expect(chrome.alerts).toEqual([
       {
         id: "weather",
-        message: "Course closed for weather",
+        message: "Garden closed for weather",
         level: "warning",
         href: "/weather",
         startsAt: "2026-07-01T00:00:00.000Z",
@@ -484,7 +484,7 @@ describe("the Feeds plugin", () => {
 
   it("can limit the types and take the type from the section", () => {
     const pages = {
-      "a/one.html": page("One", { section: "Course News" }),
+      "a/one.html": page("One", { section: "Garden News" }),
       "b/two.html": page("Two", { section: "Events" }),
       "b/three.html": page("Three")
     };

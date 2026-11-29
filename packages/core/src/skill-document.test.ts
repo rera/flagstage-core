@@ -18,7 +18,7 @@ import {
 const rich = [
   "---",
   "name: Event facts",
-  'description: "Dates, course, and other facts."',
+  'description: "Dates, venue, and other facts."',
   'globs: "**/*"',
   "alwaysApply: true",
   "notes:",
@@ -28,16 +28,16 @@ const rich = [
   "# Event facts",
   "",
   "Use these facts when a page mentions the event.",
-  "Do not invent a date, a course, or a winner.",
+  "Do not invent a date, a venue, or a winner.",
   "",
-  "## This championship",
+  "## This event",
   "",
   "- Event: Acme Open",
-  "- Site: pgachampionship.com",
+  "- Site: acme-open.example.com",
   "",
   "### Leave out",
   "",
-  "- Do not guess a tee time.",
+  "- Do not guess a start time.",
   "  - Do not guess a hole.",
   "    - Do not guess a yardage.",
   "- Do not name a player unless the page is a player page.",
@@ -67,17 +67,17 @@ describe("skill document round trip", () => {
   it("keeps headings, nested lists, plain lists, paragraphs, blank lines, and unknown keys", () => {
     const doc = parseSkillDocument(rich);
     expect(serializeSkillDocument(doc)).toBe(rich);
-    expect(doc.description).toBe("Dates, course, and other facts.");
+    expect(doc.description).toBe("Dates, venue, and other facts.");
     expect(doc.blocks.filter((item) => item.kind === "heading").map((item) => item.text)).toEqual([
       "Event facts",
-      "This championship",
+      "This event",
       "Leave out"
     ]);
     const nested = doc.blocks.find((item) => item.kind === "list" && item.items.length === 4);
     expect(
       nested && nested.kind === "list" ? nested.items.map((item) => [item.depth, item.text]) : []
     ).toEqual([
-      [0, "Do not guess a tee time."],
+      [0, "Do not guess a start time."],
       [1, "Do not guess a hole."],
       [2, "Do not guess a yardage."],
       [0, "Do not name a player unless the page is a player page."]
@@ -108,24 +108,24 @@ describe("skill document round trip", () => {
   });
 
   it("changes the description without rewriting the rest of the file", () => {
-    const next = withSkillDescription(rich, "Dates and the course.");
+    const next = withSkillDescription(rich, "Dates and the venue.");
     expect(next).not.toBe(rich);
-    expect(next).toContain('description: "Dates and the course."');
+    expect(next).toContain('description: "Dates and the venue."');
     expect(next).toContain('globs: "**/*"');
     expect(next).toContain("alwaysApply: true");
     expect(next).toContain("  owner: site");
     expect(next).toContain("    - Do not guess a yardage.");
     expect(next).toContain("\n\nKeep each sponsor line with the sponsor.");
-    expect(withSkillDescription(next, "Dates and the course.")).toBe(next);
-    expect(withSkillDescription(rich, "Dates, course, and other facts.")).toBe(rich);
+    expect(withSkillDescription(next, "Dates and the venue.")).toBe(next);
+    expect(withSkillDescription(rich, "Dates, venue, and other facts.")).toBe(rich);
   });
 
   it("writes the existing name and leaves a matching name untouched", () => {
     const quoted = rich.replace("name: Event facts", 'name: "Event facts"');
     expect(withSkillName(quoted, "Event facts")).toBe(quoted);
     expect(withSkillName(rich, "Event facts")).toBe(rich);
-    const renamed = withSkillName(rich, "Championship facts");
-    expect(renamed).toContain("name: Championship facts");
+    const renamed = withSkillName(rich, "Event facts");
+    expect(renamed).toContain("name: Event facts");
     expect(renamed).toContain('globs: "**/*"');
     expect(renamed).toContain("    - Do not guess a yardage.");
     expect(serializeSkillDocument(parseSkillDocument(renamed))).toBe(renamed);
@@ -136,9 +136,9 @@ describe("skill document round trip", () => {
     const edited = withBlockText(
       rich,
       paragraph.id,
-      "Use these facts when a page mentions the event.\nName the course the first time."
+      "Use these facts when a page mentions the event.\nName the venue the first time."
     );
-    expect(edited).toContain("Name the course the first time.");
+    expect(edited).toContain("Name the venue the first time.");
     expect(edited).toContain('globs: "**/*"');
     expect(edited).toContain("# Event facts");
     expect(edited).toContain("    - Do not guess a yardage.");
@@ -157,8 +157,8 @@ describe("skill document round trip", () => {
     const nested = withListItemText(rich, list.id, index, "Do not guess a pin position.");
     expect(nested).toContain("  - Do not guess a pin position.");
     expect(nested).toContain("    - Do not guess a yardage.");
-    expect(nested).toContain("- Do not guess a tee time.");
-    expect(nested).toContain('description: "Dates, course, and other facts."');
+    expect(nested).toContain("- Do not guess a start time.");
+    expect(nested).toContain('description: "Dates, venue, and other facts."');
     expect(withListItemText(nested, list.id, index, "Do not guess a hole.")).toBe(rich);
   });
 
@@ -191,7 +191,7 @@ describe("skill document round trip", () => {
     const original = new TextEncoder().encode(rich);
     expect(skillFileBytes(original, rich, "Event facts")).toBe(original);
     expect(skillFileBytes(original, rich.replace(/\n/g, "\r\n"), "Event facts")).toBe(original);
-    const described = withSkillDescription(rich, "Dates and the course.");
+    const described = withSkillDescription(rich, "Dates and the venue.");
     const bytes = skillFileBytes(original, described, "Event facts");
     expect(bytes).not.toBe(original);
     const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
@@ -202,7 +202,7 @@ describe("skill document round trip", () => {
   it("round-trips an account skill body and description", () => {
     const skill = {
       name: "Brand voice",
-      description: 'How the account sounds, including "championship".',
+      description: 'How the account sounds, including "event".',
       body: "Use short sentences.\n\n- Headlines name the event.\n  - No exclamation mark.\n\n\nKeep the dates together.\n"
     };
     const source = skillSourceFromParts(skill);
@@ -228,7 +228,7 @@ describe("skill document round trip", () => {
   it("matches today's writer for a plain skill and does not trim an edited body", () => {
     const skill = {
       name: "Event facts",
-      description: "Dates, course, and other facts for this championship.",
+      description: "Dates, venue, and other facts for this event.",
       body: "Event: Acme Open\n\nUse these facts.\n"
     };
     const written = writeSkillMarkdown({ ...skill, body: skill.body.replace(/\s+$/, "") });

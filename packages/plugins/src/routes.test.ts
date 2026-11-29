@@ -330,11 +330,11 @@ describe("runPluginRoute: handler", () => {
           }
         }
       ],
-      settings: { event: "pga" },
+      settings: { event: "acme" },
       path: "echo/hi",
       request: new Request("https://a.example/x")
     });
     expect(response.status).toBe(201);
-    expect(seen).toEqual([{ word: "hi" }, { event: "pga" }, site, "k-123", undefined, undefined]);
+    expect(seen).toEqual([{ word: "hi" }, { event: "acme" }, site, "k-123", undefined, undefined]);
   });
 });

@@ -127,7 +127,7 @@ test("a site keeps a path on another origin, and the live host passes the origin
     headers: { origin: "https://www.example.com", "x-api-key": "e2e-admin-key" }
   });
   expect(granted.status()).toBe(200);
-  expect(await granted.json()).toEqual({ event: "open", leaders: ["A. Player"] });
+  expect(await granted.json()).toEqual({ event: "open", results: ["Item A"] });
 
   const missing = await page.request.get(`${live}/api/nothing`);
   expect(missing.status()).toBe(404);

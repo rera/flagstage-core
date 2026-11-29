@@ -92,7 +92,7 @@ describe("plugins claim the areas an importer leaves", () => {
             kind: "contentful.entry",
             data: {
               fields: {
-                hero: { provider: "YouTube", id: "dQw4w9WgXcQ", title: "Course tour" }
+                hero: { provider: "YouTube", id: "dQw4w9WgXcQ", title: "Venue tour" }
               }
             }
           }
@@ -100,7 +100,7 @@ describe("plugins claim the areas an importer leaves", () => {
       ]
     });
     expect(result.replaced.get("a/index.html")).toContain(
-      '<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Course tour" -->'
+      '<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Venue tour" -->'
     );
   });
 

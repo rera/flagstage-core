@@ -230,9 +230,9 @@ describe("generated pages", () => {
       },
       [1],
       {},
-      () => ({ tags: ["Golf", "Golf"] })
+      () => ({ tags: ["Gardening", "Gardening"] })
     );
-    expect(out.get("tags/golf/index.html")?.match(/<li>/g)).toHaveLength(1);
+    expect(out.get("tags/gardening/index.html")?.match(/<li>/g)).toHaveLength(1);
   });
 
   it("uses the site's listing template when it has item markers, with a {{pageTitle}} placeholder", () => {
@@ -447,7 +447,7 @@ describe("discovery", () => {
         discoverPlugins({
           importer: "public",
           only: ["pagination"],
-          pages: pages(() => ({ section: "Events", tags: ["Golf"] }))
+          pages: pages(() => ({ section: "Events", tags: ["Gardening"] }))
         })
       )
     ).toEqual(["news", "section", "tag"]);
@@ -465,7 +465,7 @@ describe("discovery", () => {
         discoverPlugins({
           importer: "public",
           only: ["pagination"],
-          pages: pages((day) => (day === 1 ? { tags: ["Golf"] } : {}))
+          pages: pages((day) => (day === 1 ? { tags: ["Gardening"] } : {}))
         })
       )
     ).toEqual(["news"]);

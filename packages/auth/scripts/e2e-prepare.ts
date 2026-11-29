@@ -254,30 +254,30 @@ await ensureUser({
   orgRole: "none"
 });
 
-const championshipsId = await ensureAccount("Championships", "championships");
-await ensureMembership(championshipsId, alexId, "account_admin");
-await ensureMembership(championshipsId, averyId, "account_admin");
-await ensureMembership(championshipsId, taylorId, "member");
+const eventsId = await ensureAccount("Acme Events", "acme-events");
+await ensureMembership(eventsId, alexId, "account_admin");
+await ensureMembership(eventsId, averyId, "account_admin");
+await ensureMembership(eventsId, taylorId, "member");
 
-const pgaRows = await db.select().from(site).where(eq(site.slug, "pga-championship"));
-let pgaId = pgaRows[0]?.id;
-if (!pgaId) {
-  pgaId = randomUUID();
+const openRows = await db.select().from(site).where(eq(site.slug, "acme-open"));
+let openId = openRows[0]?.id;
+if (!openId) {
+  openId = randomUUID();
   const snapId = randomUUID();
   const storage = process.env.FS_STORAGE_DIR;
-  const prefix = `snapshots/${pgaId}/${snapId}/`;
+  const prefix = `snapshots/${openId}/${snapId}/`;
   await db.insert(site).values({
-    id: pgaId,
-    accountId: championshipsId,
-    name: "PGA Championship",
-    slug: "pga-championship",
-    sourceUrl: "https://pgachampionship.com",
+    id: openId,
+    accountId: eventsId,
+    name: "Acme Open",
+    slug: "acme-open",
+    sourceUrl: "https://acme-open.example.com",
     status: "importing",
     timeZone: "America/New_York"
   });
   await db.insert(snapshot).values({
     id: snapId,
-    siteId: pgaId,
+    siteId: openId,
     kind: "publish",
     storagePrefix: prefix,
     fileCount: 4,
@@ -288,7 +288,7 @@ if (!pgaId) {
   await db
     .update(site)
     .set({ status: "live", currentSnapshotId: snapId })
-    .where(eq(site.id, pgaId));
+    .where(eq(site.id, openId));
   if (storage) {
     const src = join(storage, prefix, "src");
     const skill = (slug: string, name: string, description: string, body: string) => {
@@ -301,19 +301,19 @@ if (!pgaId) {
     mkdirSync(src, { recursive: true });
     writeFileSync(
       join(src, "index.html"),
-      "<!doctype html><html><body><h1>PGA Championship</h1></body></html>"
+      "<!doctype html><html><body><h1>Acme Open</h1></body></html>"
     );
     skill(
       "event-facts",
       "Event facts",
-      "Dates, course, and other facts for this championship.",
-      "Use these facts when a page mentions the event. Do not invent a date, a course, or a winner.\n\n## This championship\n\n- Event: PGA Championship\n- Site: pgachampionship.com\n- Dates: May 14–17, 2026\n- Course: Aronimink Golf Club\n\n## How to use them\n\n- Name the course the first time it appears on a page.\n- Keep the dates together on one line.\n- Do not add a winner, a purse, or a weather line.\n\n## Leave out\n\n- Do not guess a tee time.\n- Do not name a player unless the page is a player page."
+      "Dates, venue, and other facts for this event.",
+      "Use these facts when a page mentions the event. Do not invent a date, a venue, or a winner.\n\n## This event\n\n- Event: Acme Open\n- Site: acme-open.example.com\n- Dates: May 14–17, 2026\n- Venue: Fernwood Garden Club\n\n## How to use them\n\n- Name the venue the first time it appears on a page.\n- Keep the dates together on one line.\n- Do not add a winner, a prize, or a weather line.\n\n## Leave out\n\n- Do not guess a start time.\n- Do not name an entrant unless the page is an entrant page."
     );
     skill(
       "page-structure",
       "Page structure",
       "Which pages exist, and which blocks are shared.",
-      "Home, Schedule, Tickets, Course, and News are the main pages.\n\nThe header and the footer are shared. Change them once, not on each page.\n\nDo not add a page that is not listed here."
+      "Home, Schedule, Tickets, Venue, and News are the main pages.\n\nThe header and the footer are shared. Change them once, not on each page.\n\nDo not add a page that is not listed here."
     );
     skill(
       "sponsor-lines",
@@ -330,10 +330,10 @@ async function ensureSiteRole(siteId: string, userId: string, role: string) {
   await db.insert(siteMembership).values({ id: randomUUID(), siteId, userId, role });
 }
 
-await ensureSiteRole(pgaId, jordanId, "owner");
-await ensureSiteRole(pgaId, samPatelId, "editor");
-await ensureSiteRole(pgaId, rileyId, "viewer");
-await ensureSiteRole(pgaId, morganId, "analyst");
+await ensureSiteRole(openId, jordanId, "owner");
+await ensureSiteRole(openId, samPatelId, "editor");
+await ensureSiteRole(openId, rileyId, "viewer");
+await ensureSiteRole(openId, morganId, "analyst");
 
 async function ensureAccountSkill(input: {
   slug: string;
@@ -345,11 +345,11 @@ async function ensureAccountSkill(input: {
   const existing = await db
     .select()
     .from(accountSkill)
-    .where(eq(accountSkill.accountId, championshipsId));
+    .where(eq(accountSkill.accountId, eventsId));
   if (existing.some((row) => row.slug === input.slug)) return;
   await db.insert(accountSkill).values({
     id: randomUUID(),
-    accountId: championshipsId,
+    accountId: eventsId,
     slug: input.slug,
     name: input.name,
     description: input.description,
@@ -358,7 +358,7 @@ async function ensureAccountSkill(input: {
   for (const entry of input.history) {
     await db.insert(skillRevision).values({
       id: randomUUID(),
-      accountId: championshipsId,
+      accountId: eventsId,
       slug: input.slug,
       actorUserId: entry.userId,
       action: entry.action,
@@ -377,15 +377,15 @@ await ensureAccountSkill({
 ## Headlines
 
 - Headlines name the event.
-- Say "championship" in a headline. Do not say "tournament" there.
+- Say "event" in a headline. Do not say "competition" there.
 - Do not use an exclamation mark.
 
 ## Names
 
 - Use the official event names in Naming rules.
 - Write the apostrophe in Women's. Do not write Womens.
-- Do not shorten PGA Championship to PGA in a headline.
-- Do not name a player unless the page is a player page.
+- Do not shorten Acme Open to Open in a headline.
+- Do not name an entrant unless the page is an entrant page.
 
 ## Body
 
@@ -403,7 +403,7 @@ await ensureAccountSkill({
       userId: alexId,
       action: "Saved",
       at: "2026-09-03T17:26:00.000Z",
-      note: "Added the player-name rule."
+      note: "Added the entrant-name rule."
     },
     {
       userId: averyId,
@@ -437,13 +437,13 @@ await ensureAccountSkill({
   slug: "naming-rules",
   name: "Naming rules",
   description: "Official names, and names to avoid.",
-  body: "PGA Championship\nWomen's PGA Championship\n\nWrite the apostrophe in Women's. Do not write Womens.\n\nDo not shorten PGA Championship to PGA in a headline.",
+  body: "Acme Open\nAcme Women's Open\n\nWrite the apostrophe in Women's. Do not write Womens.\n\nDo not shorten Acme Open to Open in a headline.",
   history: [
     {
       userId: averyId,
       action: "Saved",
       at: "2026-08-21T18:05:00.000Z",
-      note: "Added Women's PGA Championship."
+      note: "Added Acme Women's Open."
     },
     {
       userId: alexId,
@@ -462,7 +462,7 @@ const siteHistory = [
         userId: jordanId,
         action: "Saved",
         at: "2026-11-24T20:42:00.000Z",
-        note: "Updated the course name."
+        note: "Updated the venue name."
       },
       {
         userId: samPatelId,
@@ -510,13 +510,13 @@ const siteHistory = [
 const existingRevisions = await db
   .select()
   .from(skillRevision)
-  .where(eq(skillRevision.siteId, pgaId));
+  .where(eq(skillRevision.siteId, openId));
 if (existingRevisions.length === 0) {
   for (const skill of siteHistory) {
     for (const entry of skill.entries) {
       await db.insert(skillRevision).values({
         id: randomUUID(),
-        siteId: pgaId,
+        siteId: openId,
         slug: skill.slug,
         actorUserId: entry.userId,
         action: entry.action,
@@ -527,21 +527,21 @@ if (existingRevisions.length === 0) {
   }
 }
 
-const existingForms = await db.select().from(leadForm).where(eq(leadForm.siteId, pgaId));
+const existingForms = await db.select().from(leadForm).where(eq(leadForm.siteId, openId));
 if (existingForms.length === 0) {
   const contactId = randomUUID();
   const ticketsId = randomUUID();
   await db.insert(leadForm).values([
     {
       id: contactId,
-      siteId: pgaId,
+      siteId: openId,
       formKey: "contact",
       name: "Contact",
       notifyEmails: ["desk@example.com"]
     },
     {
       id: ticketsId,
-      siteId: pgaId,
+      siteId: openId,
       formKey: "tickets",
       name: "Tickets",
       notifyEmails: []
@@ -551,7 +551,7 @@ if (existingForms.length === 0) {
     {
       id: randomUUID(),
       leadFormId: contactId,
-      siteId: pgaId,
+      siteId: openId,
       fields: {
         name: "Front desk",
         email: "desk@example.com",
@@ -563,7 +563,7 @@ if (existingForms.length === 0) {
     {
       id: randomUUID(),
       leadFormId: ticketsId,
-      siteId: pgaId,
+      siteId: openId,
       fields: {
         name: "Ticket window",
         email: "tickets@example.com",
@@ -576,7 +576,7 @@ if (existingForms.length === 0) {
     {
       id: randomUUID(),
       leadFormId: contactId,
-      siteId: pgaId,
+      siteId: openId,
       fields: {
         email: "press@example.com",
         message: "Where is press parking?"

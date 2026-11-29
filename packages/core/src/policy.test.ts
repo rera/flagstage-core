@@ -12,7 +12,7 @@ import {
 } from "./policy";
 
 const account = "acct-digital";
-const site = "site-pga";
+const site = "site-acme";
 
 function principal(partial: Partial<Principal>): Principal {
   return {

@@ -32,10 +32,10 @@ function post(n: number) {
     datePublished: at,
     description: `Summary ${n}`
   });
-  return `<!doctype html><html lang="en"><head><title>Update ${n}</title><script type="application/ld+json">${ld}</script></head><body><main><article><h1>Update ${n}</h1><p>Birdie on hole ${n}.</p></article></main></body></html>`;
+  return `<!doctype html><html lang="en"><head><title>Update ${n}</title><script type="application/ld+json">${ld}</script></head><body><main><article><h1>Update ${n}</h1><p>Report from stage ${n}.</p></article></main></body></html>`;
 }
 
-const LIVE_PAGE = `<!doctype html><html lang="en"><head><title>Live blog</title></head><body><header>Tournament</header><main><h1>Live blog</h1><section data-flagstage-live="final" aria-label="Live posts"></section></main></body></html>`;
+const LIVE_PAGE = `<!doctype html><html lang="en"><head><title>Live blog</title></head><body><header>Festival</header><main><h1>Live blog</h1><section data-flagstage-live="final" aria-label="Live posts"></section></main></body></html>`;
 
 const PLUGINS = JSON.stringify({
   version: 1,
@@ -175,7 +175,7 @@ test("posts published one after another appear on a live page, once each, and ol
     await expect(page.locator("[data-live-id]")).toHaveCount(PAGE_SIZE);
     expect(await ids()).toEqual(expectedIds(4, 2));
     await expect(page.getByRole("link", { name: "Update 4" })).toBeVisible();
-    await expect(page.getByText("Birdie on hole 4.")).toBeVisible();
+    await expect(page.getByText("Report from stage 4.")).toBeVisible();
     await expect(page.getByRole("button", { name: "Older posts" })).toBeVisible();
 
     const firstFeed = await page.request.get(`${live}/live/final/posts.json`);

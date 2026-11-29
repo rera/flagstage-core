@@ -112,11 +112,11 @@ describe("feed", () => {
 
   it("carries the article body without its title, scripts, or comments, and the summary", () => {
     const html = post(1, {
-      body: '<p>Birdie on 9.</p><script>alert(1)</script><!-- note --><img src="/a.jpg" alt="">'
+      body: '<p>Report from stage 9.</p><script>alert(1)</script><!-- note --><img src="/a.jpg" alt="">'
     });
     const files = build([{ id: "final" }], { "live/final/a.html": html });
     const [first] = feed(files, "live/final/posts.json").posts;
-    expect(first?.body).toBe('<p>Birdie on 9.</p><img src="/a.jpg" alt="">');
+    expect(first?.body).toBe('<p>Report from stage 9.</p><img src="/a.jpg" alt="">');
     expect(first?.summary).toBe("Summary 1");
     expect(first).toMatchObject({
       id: "live/final/a.html",

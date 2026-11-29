@@ -29,10 +29,10 @@ async function hideNav(page: Page) {
 }
 
 async function sitePath(page: Page) {
-  await expect(page).toHaveURL(/\/a\/championships\/sites\/([^/]+)/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/sites\/([^/]+)/);
   const siteId = page.url().match(/\/sites\/([^/?]+)/)?.[1] ?? "";
   expect(siteId).not.toBe("");
-  return `/a/championships/sites/${siteId}`;
+  return `/a/acme-events/sites/${siteId}`;
 }
 
 function peopleCard(page: Page) {
@@ -139,7 +139,7 @@ test("overview leaves forms off the page and widens people when analytics is sho
   await page.context().clearCookies();
   await signIn(page, "riley.chen@example.com");
   await page.goto(site);
-  await expect(page.getByRole("heading", { name: "PGA Championship" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Acme Open" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Analytics", level: 2 })).toHaveCount(0);
   await expect(peopleCard(page)).not.toHaveClass(/lg:col-span-2/);
 });

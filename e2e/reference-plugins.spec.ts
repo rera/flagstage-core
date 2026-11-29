@@ -125,7 +125,7 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
   await expect.poll(() => requests.some((url) => url.includes("gtm.js?id=GTM-E2E1234"))).toBe(true);
 
   await page.goto(`${live}/watch`);
-  await expect(page.getByRole("link", { name: "Watch: Course tour" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: "Watch: Venue tour" })).toHaveAttribute(
     "href",
     "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
   );
@@ -136,9 +136,9 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
       window as unknown as { flagstage: { consent: { grant(category: string): void } } }
     ).flagstage.consent.grant("functional")
   );
-  const play = page.getByRole("button", { name: "Play: Course tour" });
+  const play = page.getByRole("button", { name: "Play: Venue tour" });
   await expect(play).toBeVisible();
-  await expect(page.getByRole("link", { name: "Watch: Course tour" })).toBeHidden();
+  await expect(page.getByRole("link", { name: "Watch: Venue tour" })).toBeHidden();
   await still(page, testInfo, "embed-play-button");
   await play.click();
   await expect(page.locator("iframe.fs-embed-frame")).toHaveAttribute(

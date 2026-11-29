@@ -32,7 +32,7 @@ const page = (title: string, body: string) =>
 
 const PAGES: Record<string, string> = {
   "index.html": page("Home", "<!--#search --><p>Welcome to the club.</p>"),
-  "news/open.html": page("Open results", "<p>The Open champion was crowned on Sunday.</p>"),
+  "news/open.html": page("Open results", "<p>The Open winner was announced on Sunday.</p>"),
   "news/range.html": page("Practice range", "<p>Hours for the driving range this week.</p>")
 };
 
@@ -200,7 +200,7 @@ test("native search: a box on the live site finds pages from an index built at p
   await page.goto(`${live}/`);
   const box = page.getByRole("searchbox", { name: "Search the club" });
   await expect(box).toBeVisible();
-  await box.fill("champion");
+  await box.fill("winner");
   const results = page.locator(".fs-search-results");
   await expect(results.getByRole("link", { name: "Open results" })).toHaveAttribute(
     "href",

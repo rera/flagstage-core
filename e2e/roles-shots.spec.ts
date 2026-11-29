@@ -21,9 +21,9 @@ test("writes the people and skills screens", async ({ browser }, testInfo) => {
   const desktop = await contextFor(browser, testInfo, { width: 1280, height: 900 });
   const page = await desktop.newPage();
   await signIn(page, "jordan.lee@example.com");
-  await expect(page).toHaveURL(/\/a\/championships\/sites\/([^/]+)/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/sites\/([^/]+)/);
   const siteId = page.url().match(/\/sites\/([^/?]+)/)?.[1] ?? "";
-  const site = `/a/championships/sites/${siteId}`;
+  const site = `/a/acme-events/sites/${siteId}`;
 
   await page.goto(`${site}/people`);
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
@@ -70,16 +70,16 @@ test("writes the people and skills screens", async ({ browser }, testInfo) => {
   const admin = await contextFor(browser, testInfo, { width: 1280, height: 900 });
   const alex = await admin.newPage();
   await signIn(alex, "alex.morgan@example.com");
-  await alex.goto("/a/championships/people");
+  await alex.goto("/a/acme-events/people");
   await expect(alex.getByRole("heading", { name: "People" })).toBeVisible();
   await shot(alex, "account-people");
-  await alex.goto("/a/championships/people?dialog=add");
+  await alex.goto("/a/acme-events/people?dialog=add");
   await expect(alex.getByText("They will be an account admin.")).toBeVisible();
   await shot(alex, "account-add-person", false);
-  await alex.goto("/a/championships/sites");
+  await alex.goto("/a/acme-events/sites");
   await alex.getByRole("button", { name: "New site" }).click();
   await expect(alex.getByRole("heading", { name: "New site" })).toBeVisible();
-  await alex.getByLabel("Site name").fill("PGA Championship");
+  await alex.getByLabel("Site name").fill("Acme Open");
   const wordpress = `http://127.0.0.1:${process.env.E2E_WP_PORT ?? "4001"}/`;
   await alex.getByLabel("Site address").fill(wordpress);
   await expect(

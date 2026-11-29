@@ -57,30 +57,30 @@ test("writes the skill editor screenshots", async ({ browser }, testInfo) => {
   const desktop = await contextFor(browser, testInfo, { width: 1280, height: 900 });
   const page = await desktop.newPage();
   await signIn(page, "jordan.lee@example.com");
-  await expect(page).toHaveURL(/\/a\/championships\/sites\/([^/]+)/);
+  await expect(page).toHaveURL(/\/a\/acme-events\/sites\/([^/]+)/);
   const siteId = page.url().match(/\/sites\/([^/?]+)/)?.[1] ?? "";
-  const siteSkill = `/a/championships/sites/${siteId}/skills/event-facts`;
+  const siteSkill = `/a/acme-events/sites/${siteId}/skills/event-facts`;
 
   await page.goto(siteSkill);
   await expect(page.getByRole("heading", { name: "Event facts" })).toBeVisible();
-  await expect(heading(page, "This championship")).toBeVisible();
+  await expect(heading(page, "This event")).toBeVisible();
   await expect(heading(page, "How to use them")).toBeVisible();
   await expect(heading(page, "Leave out")).toBeVisible();
-  await expect(bullet(page, "Event: PGA Championship")).toBeVisible();
-  await expect(bullet(page, "Do not guess a tee time.")).toBeVisible();
+  await expect(bullet(page, "Event: Acme Open")).toBeVisible();
+  await expect(bullet(page, "Do not guess a start time.")).toBeVisible();
   await expect(page.getByText(/ET/).first()).toBeVisible();
   await shot(page, "site-skill-desktop");
 
   await page
     .getByLabel("Description")
-    .fill("Dates, the course, and the facts for this championship.");
-  await bullet(page, "Event: PGA Championship").fill("Event: The PGA Championship");
-  await expect(heading(page, "This championship")).toBeVisible();
-  await expect(bullet(page, "Event: The PGA Championship")).toBeVisible();
+    .fill("Dates, the venue, and the facts for this event.");
+  await bullet(page, "Event: Acme Open").fill("Event: The Acme Open");
+  await expect(heading(page, "This event")).toBeVisible();
+  await expect(bullet(page, "Event: The Acme Open")).toBeVisible();
   await shot(page, "site-skill-desktop-unsaved");
 
   await page.goto(siteSkill);
-  await expect(heading(page, "This championship")).toBeVisible();
+  await expect(heading(page, "This event")).toBeVisible();
   const fresh = page.getByRole("textbox", { name: "Paragraph" }).last();
   await fresh.click();
   await page.keyboard.type("## Weather");
@@ -97,14 +97,14 @@ test("writes the skill editor screenshots", async ({ browser }, testInfo) => {
   await signIn(phone, "jordan.lee@example.com");
   await phone.goto(siteSkill);
   await expect(phone.getByRole("heading", { name: "Event facts" })).toBeVisible();
-  await expect(heading(phone, "This championship")).toBeVisible();
-  await expect(bullet(phone, "Course: Aronimink Golf Club")).toBeVisible();
+  await expect(heading(phone, "This event")).toBeVisible();
+  await expect(bullet(phone, "Venue: Fernwood Garden Club")).toBeVisible();
   await expect(phone.getByText(/ET/).first()).toBeVisible();
   await shot(phone, "site-skill-390");
   await phone
     .getByLabel("Description")
-    .fill("Dates, the course, and the facts for this championship.");
-  await bullet(phone, "Event: PGA Championship").fill("Event: The PGA Championship");
+    .fill("Dates, the venue, and the facts for this event.");
+  await bullet(phone, "Event: Acme Open").fill("Event: The Acme Open");
   await expect(heading(phone, "How to use them")).toBeVisible();
   await shot(phone, "site-skill-390-unsaved");
   await mobile.close();
@@ -112,7 +112,7 @@ test("writes the skill editor screenshots", async ({ browser }, testInfo) => {
   const account = await contextFor(browser, testInfo, { width: 1280, height: 900 });
   const alex = await account.newPage();
   await signIn(alex, "alex.morgan@example.com");
-  await alex.goto("/a/championships/skills/brand-voice");
+  await alex.goto("/a/acme-events/skills/brand-voice");
   await expect(alex.getByRole("heading", { name: "Brand voice" })).toBeVisible();
   await expect(heading(alex, "Headlines")).toBeVisible();
   await expect(heading(alex, "Names")).toBeVisible();
