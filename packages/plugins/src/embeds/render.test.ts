@@ -167,6 +167,8 @@ describe("players back to pages", () => {
     "https://player.vimeo.com.attacker.test/video/123456789",
     "https://w.soundcloud.com/player/?url=https%3A%2F%2Fevil.example%2Fx",
     "https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F1",
+    "https://www.youtube.com/embed/videoseries?list=PLacmeParksTours0123456789",
+    "https://www.youtube-nocookie.com/embed/live_stream?channel=UCacmeParks0123456789",
     "https://maps.example.com/embed/xyz",
     "javascript:alert(1)",
     ""

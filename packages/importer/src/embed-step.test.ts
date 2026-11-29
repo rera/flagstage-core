@@ -79,6 +79,14 @@ describe("the embed step", () => {
     const inner = (html: string) => /<main>([\s\S]*)<\/main>/.exec(html)?.[1] ?? "";
     expect(inner(run(inner(once)))).toBe(inner(once));
   });
+
+  it("leaves a YouTube playlist or live stream player as the iframe it was", () => {
+    const playlist =
+      '<iframe src="https://www.youtube.com/embed/videoseries?list=PLacmeParksTours0123456789" title="Park tours"></iframe>';
+    const live =
+      '<iframe src="https://www.youtube.com/embed/live_stream?channel=UCacmeParks0123456789"></iframe>';
+    expect(run(playlist + live)).toBe(run(playlist + live, null));
+  });
 });
 
 describe("the embed step after shared blocks are extracted", () => {

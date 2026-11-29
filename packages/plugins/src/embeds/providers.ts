@@ -25,6 +25,8 @@ export type EmbedProvider = {
 };
 
 const YOUTUBE_ID = /^[A-Za-z0-9_-]{6,32}$/;
+/** Player paths that fit the id pattern but play a playlist or a channel's live stream, not a video. */
+const YOUTUBE_NOT_VIDEO = new Set(["videoseries", "live_stream"]);
 const VIMEO_ID = /^\d{3,14}$/;
 
 function segment(url: URL, prefix: string, pattern: RegExp): string | null {
@@ -56,7 +58,7 @@ const youtube: EmbedProvider = {
   fromPlayer(src) {
     if (src.hostname === "youtu.be") return null;
     const id = segment(src, "/embed/", YOUTUBE_ID);
-    return id ? `https://www.youtube.com/watch?v=${id}` : null;
+    return id && !YOUTUBE_NOT_VIDEO.has(id) ? `https://www.youtube.com/watch?v=${id}` : null;
   },
   privacy(src) {
     if (src.hostname === "youtube.com" || src.hostname === "www.youtube.com") {
