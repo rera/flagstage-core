@@ -35,6 +35,12 @@ describe("template language", () => {
     );
   });
 
+  it("escapes a plain text value in a raw placeholder, such as a Text body", () => {
+    expect(renderTemplate("{{{cf.body}}}", { body: "<img src=x onerror=alert(1)> & more" })).toBe(
+      "&lt;img src=x onerror=alert(1)&gt; &amp; more"
+    );
+  });
+
   it("does not run a value that looks like a placeholder", () => {
     expect(renderTemplate("{{cf.title}}", { title: "{{cf.secret}}", secret: "no" })).toBe(
       "{{cf.secret}}"

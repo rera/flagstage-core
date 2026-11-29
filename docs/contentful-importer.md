@@ -148,7 +148,7 @@ The template language:
 
 ```
 {{cf.title}}                the value, HTML-escaped
-{{{cf.body}}}               rendered HTML
+{{{cf.body}}}               rendered HTML (plain text, such as a Text field, is escaped)
 {{cf.date|date:long}}       date: iso, ymd, long, medium, short
 {{cf.title|json}}           for application/ld+json
 {{cf.tag.label|slug}}       a slug

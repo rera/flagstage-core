@@ -11,7 +11,7 @@ import type { TypeAnalysis } from "./model";
  * can change it.
  *
  *   {{cf.title}}             the value, HTML-escaped
- *   {{{cf.body}}}            rendered HTML, not escaped
+ *   {{{cf.body}}}            rendered HTML, not escaped. Plain text is still escaped.
  *   {{cf.date|date:long}}    a date: iso, ymd, long, medium, or short
  *   {{cf.title|json}}        a JSON string body, for application/ld+json
  *   <!--cf:if image-->…<!--cf:end-->            only when the value exists
@@ -169,10 +169,7 @@ function stringify(value: DataValue | undefined, filters: readonly string[], raw
   if (filters.includes("json")) {
     return JSON.stringify(plain(value, filters)).slice(1, -1).replace(/</g, "\\u003c");
   }
-  if (raw) {
-    if (isHtml(value)) return value.html;
-    return plain(value, filters);
-  }
+  if (raw && isHtml(value)) return value.html;
   return escapeHtml(plain(value, filters));
 }
 
