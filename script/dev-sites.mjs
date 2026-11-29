@@ -8,6 +8,8 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { edgeAction } from "./dev-sites-edge.mjs";
+
 const root = resolve(process.env.FS_STORAGE_DIR ?? ".data/storage");
 const port = Number(process.env.DEV_SITES_PORT ?? 8088);
 const mapPath = join(root, "hostmap.json");
@@ -52,37 +54,16 @@ function contentType(key) {
   return types[ext] ?? "application/octet-stream";
 }
 
-function samePath(left, right) {
-  const trim = (value) => (value.length > 1 ? value.replace(/\/+$/, "") : value);
-  return trim(left) === trim(right);
-}
-
-// The same rules `resolveEdge` applies in @flagstage/plugins, for the file a build
-// writes at /_flagstage/edge.json. CloudFront needs them compiled into its function.
-function edgeAction(prefix, pathname, query) {
+function edgeRules(prefix) {
   const normalized = prefix.endsWith("/") ? prefix : `${prefix}/`;
-  let rules = [];
   try {
-    const parsed = JSON.parse(readFileSync(resolve(root, `${normalized}_flagstage/edge.json`), "utf8"));
-    if (parsed.version === 1 && Array.isArray(parsed.rules)) rules = parsed.rules;
+    const parsed = JSON.parse(
+      readFileSync(resolve(root, `${normalized}_flagstage/edge.json`), "utf8")
+    );
+    return parsed.version === 1 && Array.isArray(parsed.rules) ? parsed.rules : [];
   } catch {
-    return null;
+    return [];
   }
-  for (const rule of rules) {
-    if (rule.kind === "redirect" && samePath(rule.from, pathname)) {
-      return { redirect: rule.to, status: rule.status ?? 301 };
-    }
-    if (rule.kind === "rewrite" && samePath(rule.from, pathname)) return { rewrite: rule.to };
-    if (rule.kind === "query-rewrite" && samePath(rule.path, pathname)) {
-      const raw = query.get(rule.param);
-      if (raw === null || !/^\d{1,9}$/.test(raw)) continue;
-      const value = Number.parseInt(raw, 10);
-      const page = rule.mode === "page" ? value : Math.floor(value / (rule.size || 1)) + 1;
-      if (page <= 1) continue;
-      return { rewrite: String(rule.to).replaceAll("{n}", String(page)) };
-    }
-  }
-  return null;
 }
 
 const server = createServer((request, response) => {
@@ -103,7 +84,7 @@ const server = createServer((request, response) => {
   }
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   let pathname = url.pathname;
-  const action = edgeAction(prefix, pathname, url.searchParams);
+  const action = edgeAction(edgeRules(prefix), pathname, url.searchParams);
   if (action?.redirect) {
     response.writeHead(action.status, { location: action.redirect });
     response.end();

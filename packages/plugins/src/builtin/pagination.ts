@@ -659,7 +659,13 @@ export function inferPager(html: string, pageUrl = "/"): Inferred | null {
   const offsets = [...joined.matchAll(/[?&]offset=(\d+)/gi)]
     .map((match) => Number(match[1]))
     .filter((n) => n > 0);
-  const size = offsets.length > 0 ? Math.min(...offsets) : undefined;
+  const distinctOffsets = [...new Set(offsets)];
+  const gcd = (left: number, right: number): number =>
+    right === 0 ? left : gcd(right, left % right);
+  const size =
+    distinctOffsets.length > 1
+      ? distinctOffsets.reduce((result, offset) => gcd(result, offset))
+      : undefined;
   const bases = new Map<string, number>();
   for (const anchor of pagerHrefs) {
     const found = listBase(anchor.href, pageUrl);
@@ -713,11 +719,15 @@ export const paginationPlugin = registerPlugin({
     },
     claimedPaths: ({ settings, readFile }) => {
       if (readFile(LEGACY_LISTINGS) !== null) return [];
-      return (settings as Settings).groups.flatMap((entry) => {
+      const value = settings as Settings;
+      return value.groups.flatMap((entry) => {
         const root = rootless(entry.base).replace(/^\//, "");
         return [
           root ? `${root}/index.html` : "index.html",
-          `${root ? `${root}/` : ""}page/{n}/index.html`
+          `${root ? `${root}/` : ""}page/{n}/index.html`,
+          ...(value.mode === "load-more" || value.mode === "infinite"
+            ? [`${root ? `${root}/` : ""}page/{n}/fragment.html`]
+            : [])
         ];
       });
     },

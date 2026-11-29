@@ -367,9 +367,16 @@ describe("inferPager", () => {
     expect(inferPager(html)).toMatchObject({ mode: "numbered", scheme: "path" });
   });
 
-  it("reads offset addresses and the page size from the smallest offset", () => {
+  it("reads offset addresses and their page size", () => {
     const html = `<ul class="pager"><li><a href="/stories/all?offset=24">3</a></li><li><a href="/stories/all?offset=12">2</a></li><li><a href="/stories/all?offset=36">4</a></li></ul>`;
     expect(inferPager(html)).toMatchObject({ mode: "numbered", scheme: "offset", size: 12 });
+  });
+
+  it("infers an offset page size from corroborating boundaries, not one arbitrary offset", () => {
+    expect(
+      inferPager('<a href="/stories/all?offset=24">3</a><a href="/stories/all?offset=36">4</a>')
+    ).toMatchObject({ scheme: "offset", size: 12 });
+    expect(inferPager('<a href="/stories/all?offset=24">Older</a>')).not.toHaveProperty("size");
   });
 
   it("reads previous and next links, load more buttons, and infinite scroll", () => {

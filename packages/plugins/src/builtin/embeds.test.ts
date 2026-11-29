@@ -171,6 +171,16 @@ describe("discovery", () => {
     expect(result.config.plugins.embeds?.settings).toEqual({ providers: ["youtube"] });
   });
 
+  it("does not claim lookalike provider hostnames", () => {
+    const result = found(
+      '<iframe src="https://attacker.youtube.com/embed/dQw4w9WgXcQ"></iframe><iframe src="https://player.vimeo.com.attacker.test/video/123456789"></iframe>'
+    );
+
+    expect(result.claims).toEqual([]);
+    expect(result.replaced.size).toBe(0);
+    expect(result.config.plugins.embeds).toBeUndefined();
+  });
+
   it("claims nothing on a page with no video", () => {
     expect(found("<p>none</p>").claims).toEqual([]);
   });

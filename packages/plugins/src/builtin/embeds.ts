@@ -110,10 +110,30 @@ const PLAY_MODULE = `export default function (config, ctx) {
 
 const IFRAME = /<iframe\b[^>]*?(?:\/>|>[\s\S]*?<\/iframe\s*>)/gi;
 
-const SOURCES: Array<{ provider: Provider; pattern: RegExp }> = [
-  { provider: "youtube", pattern: /(?:youtube(?:-nocookie)?\.com\/embed\/)([A-Za-z0-9_-]{6,32})/i },
-  { provider: "vimeo", pattern: /player\.vimeo\.com\/video\/(\d{3,14})/i }
-];
+function embeddedVideo(src: string): { provider: Provider; id: string } | null {
+  let url: URL;
+  try {
+    url = new URL(src, "https://flagstage.invalid");
+  } catch {
+    return null;
+  }
+  const host = url.hostname.toLowerCase();
+  const youtubeHosts = new Set([
+    "youtube.com",
+    "www.youtube.com",
+    "youtube-nocookie.com",
+    "www.youtube-nocookie.com"
+  ]);
+  if (youtubeHosts.has(host)) {
+    const id = /^\/embed\/([A-Za-z0-9_-]{6,32})(?:\/|$)/i.exec(url.pathname)?.[1];
+    return id ? { provider: "youtube", id } : null;
+  }
+  if (host === "player.vimeo.com") {
+    const id = /^\/video\/(\d{3,14})(?:\/|$)/i.exec(url.pathname)?.[1];
+    return id ? { provider: "vimeo", id } : null;
+  }
+  return null;
+}
 
 export const embedsPlugin = registerPlugin({
   id: EMBEDS_PLUGIN_ID,
@@ -154,19 +174,17 @@ export const embedsPlugin = registerPlugin({
       for (const { region, match } of findRanges(page.html, IFRAME)) {
         const attrs = readAttributes(/^<iframe\b([^>]*)/i.exec(match[0])?.[1] ?? "");
         const src = attrs.get("src") ?? attrs.get("data-src") ?? "";
-        for (const { provider, pattern } of SOURCES) {
-          const id = pattern.exec(src)?.[1];
-          if (!id) continue;
-          claims.push({
-            confidence: 0.9,
-            region,
-            label: provider,
-            replacement: embedDirective(provider, id, attrs.get("title") ?? ""),
-            config: { providers: [provider] },
-            evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
-          });
-          break;
-        }
+        const video = embeddedVideo(src);
+        if (!video) continue;
+        const { provider, id } = video;
+        claims.push({
+          confidence: 0.9,
+          region,
+          label: provider,
+          replacement: embedDirective(provider, id, attrs.get("title") ?? ""),
+          config: { providers: [provider] },
+          evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
+        });
       }
       return claims;
     },
