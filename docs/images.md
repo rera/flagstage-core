@@ -58,7 +58,7 @@ Markup you write is never changed, only added to. Alt text, classes, captions, a
 A page that already has `srcset`, `sizes`, or a `<picture>` keeps all of it.
 
 - An `<img srcset>` whose files are all stored in the site stays as it is, and gains AVIF and WebP `<source>` elements ahead of it, one per candidate, with the same descriptors and the same `sizes`. If one candidate is not a stored file, the image is left alone, because a partial list could pick a different picture.
-- A `<picture>` keeps its `<source>` elements in order. Each stored JPEG or PNG source gets modern counterparts immediately before it, with the same `media` and `sizes`, so art direction still works. A picture that already has AVIF or WebP sources is not changed. A picture with only a fallback `<img>` gets modern sources for it.
+- A `<picture>` keeps its `<source>` elements in order. Each stored JPEG or PNG source gets modern counterparts immediately before it, with the same `media` and `sizes`, so art direction still works. A source that already has an AVIF or WebP source before it with the same `media` is not given another. A picture with no modern source at all gets one for its fallback `<img>`.
 - An image on another host stays as it is, apart from loading.
 
 ## Settings
@@ -87,7 +87,7 @@ Every site has these defaults. To change them, use the Images page of the site's
 
 Set `"enabled": false` on the `images` entry to turn the whole pipeline off for a site.
 
-To leave one image exactly as written, add `data-flagstage-image="off"` to the `<img>` or the `<picture>`. It is not counted as skipped for loading: it still counts as one of the body images, so the image after it is lazy.
+To leave one image exactly as written, add `data-flagstage-image="off"` to the `<img>` or the `<picture>`. It still counts as one of the body images, so the image after it is lazy.
 
 Wrapping an `<img>` in a `<picture>` changes the DOM, so a style rule such as `.card > img` no longer matches. Write `.card img`, or opt the image out.
 

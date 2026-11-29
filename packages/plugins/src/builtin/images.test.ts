@@ -39,6 +39,16 @@ describe("asset map", () => {
   });
 });
 
+describe("the plugin", () => {
+  it("is on for every site, and leaves the work to the core pipeline", () => {
+    const plugin = getPlugin("images");
+    expect(plugin?.defaultEnabled).toBe(true);
+    for (const hook of ["index", "generate", "transform", "edge", "client"] as const) {
+      expect(plugin?.hooks[hook], hook).toBeUndefined();
+    }
+  });
+});
+
 describe("settings", () => {
   it("rejects a resizer without the placeholders, and draws a form", () => {
     const plugin = getPlugin("images");
