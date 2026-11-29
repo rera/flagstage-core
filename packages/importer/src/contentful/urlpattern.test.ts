@@ -5,14 +5,14 @@ import { expandPattern } from "./urlpattern";
 const entry = {
   id: "abc123",
   type: "story",
-  fields: { slug: "my-slug", route: "partner/golf", empty: "", n: 7 },
+  fields: { slug: "my-slug", route: "partner/garden", empty: "", n: 7 },
   date: "2026-03-09T12:00:00Z"
 };
 
 describe("URL patterns", () => {
   it.each([
     ["/story/{slug}", "/story/my-slug"],
-    ["/{route}/{slug}", "/partner/golf/my-slug"],
+    ["/{route}/{slug}", "/partner/garden/my-slug"],
     ["/{missing|slug}", "/my-slug"],
     ["/{empty|n}", "/7"],
     ["/news/{yyyy}/{mm}/{dd}/{slug}", "/news/2026/03/09/my-slug"],
@@ -44,7 +44,7 @@ describe("URL patterns", () => {
   );
 
   it("splits a value on encoded slashes the same as on plain ones", () => {
-    const encoded = { ...entry, fields: { slug: "partner%2Fgolf" } };
-    expect(expandPattern("/story/{slug}", encoded)).toBe("/story/partner/golf");
+    const encoded = { ...entry, fields: { slug: "partner%2Fgarden" } };
+    expect(expandPattern("/story/{slug}", encoded)).toBe("/story/partner/garden");
   });
 });

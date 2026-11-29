@@ -21,7 +21,7 @@ vi.mock("@flagstage/importer", async (original) => ({
 const { dryRunContentfulAction, inspectContentfulAction } = await import("./contentful-actions");
 
 const form = {
-  spaceId: "56u5qdsjym8c",
+  spaceId: "acmespace001",
   environment: "master",
   token: "token-for-the-test",
   locale: "",

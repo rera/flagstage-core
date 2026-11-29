@@ -71,23 +71,23 @@ describe("flagstage commands", () => {
     expect(
       parseCommand([
         "import",
-        "https://www.pga.com",
+        "https://www.example.com",
         "--account",
-        "pga",
+        "acme",
         "--source",
         "contentful",
         "--config",
-        "pga.json",
+        "acme.json",
         "--site",
         "site-1"
       ])
     ).toEqual({
       kind: "import",
-      url: "https://www.pga.com",
-      account: "pga",
+      url: "https://www.example.com",
+      account: "acme",
       name: undefined,
       source: "contentful",
-      configFile: "pga.json",
+      configFile: "acme.json",
       site: "site-1"
     });
     expect(
@@ -95,12 +95,12 @@ describe("flagstage commands", () => {
         "contentful",
         "dry-run",
         "--url",
-        "https://www.pga.com",
+        "https://www.example.com",
         "--config",
-        "pga.json"
+        "acme.json"
       ])
-    ).toEqual({ kind: "contentful-dry-run", url: "https://www.pga.com", configFile: "pga.json" });
-    expect(() => parseCommand(["contentful", "dry-run", "--config", "pga.json"])).toThrow(
+    ).toEqual({ kind: "contentful-dry-run", url: "https://www.example.com", configFile: "acme.json" });
+    expect(() => parseCommand(["contentful", "dry-run", "--config", "acme.json"])).toThrow(
       /flagstage contentful dry-run/
     );
   });

@@ -21,7 +21,7 @@ const data: DataObject = {
     assetId: "a"
   },
   author: { name: "Maria" },
-  tags: [{ label: "Golf Tips" }, { label: "News" }],
+  tags: [{ label: "Garden Tips" }, { label: "News" }],
   words: ["a", "b"]
 };
 
@@ -65,7 +65,7 @@ describe("template language", () => {
         "{{cf.author.name}} {{cf.image.src}} {{cf.image.alt}} {{cf.tags.label}} {{cf.words}}",
         data
       )
-    ).toBe("Maria /assets/a.jpg An image Golf Tips, News a, b");
+    ).toBe("Maria /assets/a.jpg An image Garden Tips, News a, b");
     expect(renderTemplate("{{cf.missing}}|{{cf.author.missing}}", data)).toBe("|");
   });
 
@@ -76,7 +76,7 @@ describe("template language", () => {
         data
       )
     ).toBe(
-      '<ul><li><a href="/t/golf-tips">Golf Tips</a></li><li><a href="/t/news">News</a></li></ul>'
+      '<ul><li><a href="/t/garden-tips">Garden Tips</a></li><li><a href="/t/news">News</a></li></ul>'
     );
     expect(renderTemplate("<!--cf:each words--><b>{{cf.item}}</b><!--cf:end-->", data)).toBe(
       "<b>a</b><b>b</b>"
@@ -86,7 +86,7 @@ describe("template language", () => {
         "<!--cf:each tags--><!--cf:if item.label-->[{{cf.item.label}}]<!--cf:end--><!--cf:end-->",
         data
       )
-    ).toBe("[Golf Tips][News]");
+    ).toBe("[Garden Tips][News]");
   });
 
   it("drops a block whose value is missing", () => {
@@ -129,7 +129,7 @@ describe("template language", () => {
         "<!--cf:each tags as tag limit=1-->{{cf.tag.label}}/{{cf.loop.index}} of {{cf.loop.count}}<!--cf:end-->",
         data
       )
-    ).toBe("Golf Tips/1 of 1");
+    ).toBe("Garden Tips/1 of 1");
     expect(
       renderTemplate(
         "<!--cf:each tags--><!--cf:if loop.first-->first <!--cf:end-->{{cf.loop.index}}<!--cf:unless loop.last-->, <!--cf:end--><!--cf:end-->",
@@ -141,7 +141,7 @@ describe("template language", () => {
         "<!--cf:each tags as tag--><!--cf:each words as word-->{{cf.tag.label}}{{cf.word}}{{cf.loop.index}} <!--cf:end--><!--cf:end-->",
         data
       )
-    ).toBe("Golf Tipsa1 Golf Tipsb2 Newsa1 Newsb2 ");
+    ).toBe("Garden Tipsa1 Garden Tipsb2 Newsa1 Newsb2 ");
   });
 
   it("only lets safe addresses into a link", () => {
@@ -174,7 +174,7 @@ describe("template language", () => {
   });
 
   it("lists plain fields and references in a plain page, and leaves each out when empty", () => {
-    const config = parseContentfulConfig({ spaceId: "56u5qdsjym8c" });
+    const config = parseContentfulConfig({ spaceId: "acmespace001" });
     const event = CONTENT_TYPES.find((type) => type.sys.id === "event");
     if (!event) throw new Error("fixture");
     const template = fallbackTemplate(analyzeType(event, config), "en");
@@ -182,13 +182,13 @@ describe("template language", () => {
       title: "Open",
       venue: "Lakeside",
       endDate: { iso: "2026-05-17T00:00:00Z" },
-      tour: { title: "Pro Tour" },
-      tourHtml: { html: "<aside>Pro Tour</aside>", text: "" }
+      series: { title: "Regional Series" },
+      seriesHtml: { html: "<aside>Regional Series</aside>", text: "" }
     });
     expect(full).toContain("<dt>venue</dt><dd>Lakeside</dd>");
     expect(full).toContain("<dt>endDate</dt><dd>May 17, 2026</dd>");
     expect(full).toContain(
-      '<section class="cf-references"><h2>Tour</h2><aside>Pro Tour</aside></section>'
+      '<section class="cf-references"><h2>Series</h2><aside>Regional Series</aside></section>'
     );
     const bare = renderTemplate(template, { title: "Open" });
     expect(bare).not.toContain("<dt>");
@@ -197,7 +197,7 @@ describe("template language", () => {
   });
 
   it("builds a plain page from a content type", () => {
-    const config = parseContentfulConfig({ spaceId: "56u5qdsjym8c" });
+    const config = parseContentfulConfig({ spaceId: "acmespace001" });
     const story = CONTENT_TYPES.find((type) => type.sys.id === "story");
     if (!story) throw new Error("fixture");
     const html = renderTemplate(fallbackTemplate(analyzeType(story, config), "en-US"), {

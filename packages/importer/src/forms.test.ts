@@ -260,12 +260,12 @@ describe("generic form detection", () => {
 
   it("uses a heading or aria-label, and skips a personal name", () => {
     const booking = detect(
-      `<h2>Request a tee time</h2><form id="tee-time" action="/booking"><input type="text" name="date"><input type="email" name="email"></form>`,
+      `<h2>Request an appointment</h2><form id="appointment" action="/booking"><input type="text" name="date"><input type="email" name="email"></form>`,
       "/booking"
     );
     expect(booking.mapped[0]).toMatchObject({
-      formKey: "booking-tee-time",
-      name: "Request a tee time"
+      formKey: "booking-appointment",
+      name: "Request an appointment"
     });
 
     const labelled = detect(

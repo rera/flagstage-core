@@ -32,7 +32,7 @@ const rich = [
   "",
   "## This championship",
   "",
-  "- Event: PGA Championship",
+  "- Event: Acme Open",
   "- Site: pgachampionship.com",
   "",
   "### Leave out",
@@ -229,13 +229,13 @@ describe("skill document round trip", () => {
     const skill = {
       name: "Event facts",
       description: "Dates, course, and other facts for this championship.",
-      body: "Event: PGA Championship\n\nUse these facts.\n"
+      body: "Event: Acme Open\n\nUse these facts.\n"
     };
     const written = writeSkillMarkdown({ ...skill, body: skill.body.replace(/\s+$/, "") });
     expect(parseSkillMarkdown(written, skill.name)).toEqual({
       name: skill.name,
       description: skill.description,
-      body: "Event: PGA Championship\n\nUse these facts."
+      body: "Event: Acme Open\n\nUse these facts."
     });
     expect(serializeSkillDocument(parseSkillDocument(written))).toBe(written);
     const appended = withAppendedText('---\nname: Skill\ndescription: ""\n---\n\n', "Hello");

@@ -32,7 +32,7 @@ import {
   FIXTURE_SPACE,
   CONTENT_TYPES,
   MockContentful,
-  PGA_CONTENT_TYPES,
+  FIXTURE_CONTENT_TYPES,
   buildSpace,
   createPublicSite
 } from "./contentful/fixtures";
@@ -287,7 +287,7 @@ describe("importer to plugin wiring", () => {
     const { db, client } = await database("srch");
     try {
       const store = memoryStore();
-      const form = `<form role="search" action="/search" method="get"><input type="search" name="q" placeholder="Find a course"></form>`;
+      const form = `<form role="search" action="/search" method="get"><input type="search" name="q" placeholder="Find a page"></form>`;
       const result = await runImport({
         db,
         store,
@@ -314,7 +314,7 @@ describe("importer to plugin wiring", () => {
       expect(home).not.toContain("<form");
       expect((await stored(store, id, "srch")).plugins?.plugins.search).toEqual({
         enabled: true,
-        settings: { placeholder: "Find a course" },
+        settings: { placeholder: "Find a page" },
         source: "import"
       });
     } finally {
@@ -328,7 +328,7 @@ describe("importer to plugin wiring", () => {
       registerPlugin(plugin as unknown as Parameters<typeof registerPlugin>[0]);
     }
     const space = buildSpace({ stories: 4 });
-    const social = CONTENT_TYPES.find((type) => type.sys.id === "embedSocial");
+    const social = CONTENT_TYPES.find((type) => type.sys.id === "socialEmbed");
     const [title, provider] = social?.fields ?? [];
     if (!social || !title || !provider) throw new Error("The fixture lost its embed type.");
     space.contentTypes.push(
@@ -354,7 +354,7 @@ describe("importer to plugin wiring", () => {
       }) as typeof template;
     space.entries.push(
       entry("video1", "videoEmbed", {
-        title: "Course tour",
+        title: "Venue tour",
         provider: "YouTube",
         id: "dQw4w9WgXcQ"
       }),
@@ -392,7 +392,7 @@ describe("importer to plugin wiring", () => {
         appOrigin: "https://app.example.com",
         caps: { maxDepth: 1 },
         source: "contentful",
-        config: { spaceId: FIXTURE_SPACE, contentTypes: PGA_CONTENT_TYPES },
+        config: { spaceId: FIXTURE_SPACE, contentTypes: FIXTURE_CONTENT_TYPES },
         secrets: { accessToken: mock.token },
         fetchPage: publicSite.fetchPage
       });
@@ -402,10 +402,10 @@ describe("importer to plugin wiring", () => {
         store,
         id,
         "cf",
-        "story/scheffler-holds-off-the-field-at-kapalua-1/index.html"
+        "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html"
       );
       expect(first).toContain(
-        '<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Course tour" -->'
+        '<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Venue tour" -->'
       );
       expect(first).not.toContain('data-flagstage-area="video:video1"');
       expect(first).toContain('data-flagstage-area="form:form1"');

@@ -94,7 +94,7 @@ describe("robots.txt", () => {
 
 describe("public crawler discovery", () => {
   it("reads a sitemap index, a gzip nested sitemap, and /sitemap.xml, and skips robots disallows", async () => {
-    const origin = "https://golf.example";
+    const origin = "https://garden.example";
     const nested = `<urlset>
       <url><loc>${origin}/news</loc></url>
       <url><loc>${origin}/blocked</loc></url>

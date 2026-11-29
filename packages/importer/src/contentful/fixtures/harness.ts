@@ -7,7 +7,7 @@ import {
   FIXTURE_SITE,
   FIXTURE_SPACE,
   MockContentful,
-  PGA_CONTENT_TYPES,
+  FIXTURE_CONTENT_TYPES,
   type MockOptions,
   type PublicSiteOptions,
   type SpaceOptions
@@ -34,7 +34,7 @@ export function harness(
     },
     hostIntervalMs: 0
   });
-  const baseConfig = { spaceId: FIXTURE_SPACE, contentTypes: PGA_CONTENT_TYPES };
+  const baseConfig = { spaceId: FIXTURE_SPACE, contentTypes: FIXTURE_CONTENT_TYPES };
 
   function run(
     config: Record<string, unknown> = {},

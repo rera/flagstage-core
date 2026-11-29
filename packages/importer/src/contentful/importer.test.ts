@@ -19,7 +19,7 @@ describe("sample limits", () => {
     expect(collection.items).toHaveLength(5);
     const newest = collection.items.map((item: { id: string }) => item.id).sort();
     expect(newest).toEqual(["story0001", "story0002", "story0003", "story0004", "story0005"]);
-    expect(result.pages.some((file) => file.path === "pga-of-america/about/index.html")).toBe(true);
+    expect(result.pages.some((file) => file.path === "acme/about/index.html")).toBe(true);
   });
 
   it("lets one type override the default, and null means no limit", async () => {
@@ -28,15 +28,15 @@ describe("sample limits", () => {
       sampleLimit: 2,
       contentTypes: {
         story: { urlPattern: "/story/{slug}", limit: 4 },
-        page: { urlPattern: "/pga-of-america/{slug}", limit: null },
+        page: { urlPattern: "/acme/{slug}", limit: null },
         customPage: { urlPattern: "/{route}/{slug}" }
       }
     });
     expect(storyPaths(result)).toHaveLength(4);
-    const pages = result.pages.filter((file) => file.path.startsWith("pga-of-america/"));
+    const pages = result.pages.filter((file) => file.path.startsWith("acme/"));
     expect(pages).toHaveLength(3);
     const custom = result.pages.filter(
-      (file) => file.path.startsWith("partner/") || file.path.startsWith("golf-venture-fund/")
+      (file) => file.path.startsWith("partner/") || file.path.startsWith("garden-venture-fund/")
     );
     expect(custom).toHaveLength(2);
   });
@@ -60,7 +60,7 @@ describe("sample limits", () => {
     const result = await run({
       contentTypes: { story: { urlPattern: "/story/{slug}" }, page: { include: false } }
     });
-    expect(result.pages.some((file) => file.path.startsWith("pga-of-america/"))).toBe(false);
+    expect(result.pages.some((file) => file.path.startsWith("acme/"))).toBe(false);
   });
 });
 
@@ -68,15 +68,15 @@ describe("pages", () => {
   it("writes each entry at its URL pattern and binds fields into a derived template", async () => {
     const { run } = harness({ space: { stories: 8 } });
     const result = await run({ sampleLimit: 8 });
-    const page = textOf(result, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html");
+    const page = textOf(result, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html");
     expect(page).toContain(
-      '<h1 class="story__headline">Scheffler holds off the field at Kapalua</h1>'
+      '<h1 class="story__headline">Maple Grove holds off the field at Lakeside</h1>'
     );
     expect(page).toContain(
-      'class="story__dek">Scottie Scheffler closed with a 66 to win by two shots.'
+      'class="story__dek">Maple Grove closed with a score of 66 to win by two points.'
     );
     expect(page).toContain('<time datetime="2026-11-19T15:00:00.000Z">November 19, 2026</time>');
-    expect(page).toContain('"headline":"Scheffler holds off the field at Kapalua"');
+    expect(page).toContain('"headline":"Maple Grove holds off the field at Lakeside"');
     expect(page).toContain('src="/assets/contentful/asset002/hero-2.jpg"');
     expect(page).toContain("story__hero-img");
     const template = textOf(result, "_templates/cf-story.html");
@@ -94,34 +94,34 @@ describe("pages", () => {
       [...textOf(result, path).matchAll(/story__tag"><a href="[^"]*">([^<]*)</g)].map(
         (match) => match[1]
       );
-    expect(tags("story/scheffler-holds-off-the-field-at-kapalua-1/index.html")).toEqual([
-      "PGA Championship",
+    expect(tags("story/maple-grove-holds-off-the-field-at-lakeside-1/index.html")).toEqual([
+      "Acme Open",
       "Instruction"
     ]);
-    expect(tags("story/inside-the-pga-championship-setup-2/index.html")).toEqual([
+    expect(tags("story/inside-the-acme-open-setup-2/index.html")).toEqual([
       "Instruction",
-      "Junior Golf"
+      "Junior Gardening"
     ]);
-    expect(textOf(result, "story/inside-the-pga-championship-setup-2/index.html")).toContain(
-      "/tags/junior-golf"
+    expect(textOf(result, "story/inside-the-acme-open-setup-2/index.html")).toContain(
+      "/tags/junior-gardening"
     );
   });
 
   it("renders rich text, embedded entries, and embedded assets", async () => {
     const { run } = harness({ space: { stories: 8 } });
     const result = await run({ sampleLimit: 8 });
-    const page = textOf(result, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html");
+    const page = textOf(result, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html");
     expect(page).toContain("<strong>This is the full report.</strong>");
     expect(page).toContain("<h2>What happened</h2>");
-    expect(page).toContain('<a href="https://www.pgatour.com/leaderboard">the leaderboard</a>');
+    expect(page).toContain('<a href="https://results.example.com/standings">the standings</a>');
     expect(page).toContain("<blockquote><p>You never really master the short game.");
-    expect(page).toContain("<th>Player</th>");
-    expect(page).toContain('<a href="https://www.pgamagazine.com/subscribe">Subscribe</a>');
+    expect(page).toContain("<th>Entrant</th>");
+    expect(page).toContain('<a href="https://magazine.example.com/subscribe">Subscribe</a>');
     expect(page).toContain(
-      '<a href="/story/scheffler-holds-off-the-field-at-kapalua-1">our opening report</a>'
+      '<a href="/story/maple-grove-holds-off-the-field-at-lakeside-1">our opening report</a>'
     );
     expect(page).toContain('width="1600" height="900"');
-    const guide = textOf(result, "pga-of-america/about/index.html");
+    const guide = textOf(result, "acme/about/index.html");
     expect(guide).toContain(
       '<a href="/assets/contentful/assetPdf/partner-guide.pdf">Partner guide</a>'
     );
@@ -131,21 +131,21 @@ describe("pages", () => {
   it("renders sections of a page from their own content types", async () => {
     const { run } = harness();
     const result = await run();
-    const page = textOf(result, "partner/golf-industry/index.html");
+    const page = textOf(result, "partner/garden-industry/index.html");
     expect(page).toContain("Become a partner");
     expect(page).toContain("The partnership grew our programs.");
     expect(page).toContain("Frequently asked questions");
-    expect(page).toContain("PGA Coach");
-    expect(page).toContain("Junior Golf");
-    const other = textOf(result, "golf-venture-fund/overview/index.html");
-    expect(other).toContain("Golf Venture Fund overview");
+    expect(page).toContain("Acme Mentor");
+    expect(page).toContain("Junior Gardening");
+    const other = textOf(result, "garden-venture-fund/overview/index.html");
+    expect(other).toContain("Garden Venture Fund overview");
     expect(other).not.toContain("Become a partner");
   });
 
   it("links to pages outside the sample on the live site", async () => {
     const { run } = harness({ space: { stories: 12 } });
     const result = await run({ sampleLimit: 3 });
-    const page = textOf(result, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html");
+    const page = textOf(result, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html");
     expect(page).toContain(`${FIXTURE_SITE}/story/`);
   });
 
@@ -153,14 +153,14 @@ describe("pages", () => {
     const { run } = harness({ space: { stories: 4 } });
     const spanish = await run({ locale: "es" });
     expect(
-      textOf(spanish, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html")
-    ).toContain("Scheffler holds off the field at Kapalua (es)");
-    expect(textOf(spanish, "story/how-to-read-a-green-like-a-tour-caddie-3/index.html")).toContain(
-      "How to read a green like a tour caddie"
+      textOf(spanish, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html")
+    ).toContain("Maple Grove holds off the field at Lakeside (es)");
+    expect(textOf(spanish, "story/how-to-read-soil-like-a-head-gardener-3/index.html")).toContain(
+      "How to read soil like a head gardener"
     );
     const english = await run();
     expect(
-      textOf(english, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html")
+      textOf(english, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html")
     ).not.toContain("(es)");
   });
 
@@ -183,14 +183,14 @@ describe("templates from public pages", () => {
     const { run } = harness({ space: { stories: 8 } });
     const result = await run({ sampleLimit: 8 });
     const template = textOf(result, "_templates/cf-story.html");
-    expect(template).not.toContain("Participation among players");
+    expect(template).not.toContain("Participation among members");
     expect(template).not.toContain("hero-2.jpg");
-    const page = textOf(result, "story/how-to-read-a-green-like-a-tour-caddie-3/index.html");
-    expect(page).toContain("Three habits that save strokes on every putt.");
-    expect(page).not.toContain("Scottie Scheffler closed with a 66");
+    const page = textOf(result, "story/how-to-read-soil-like-a-head-gardener-3/index.html");
+    expect(page).toContain("Three habits that save time on every planting.");
+    expect(page).not.toContain("Maple Grove closed with a score of 66");
   });
 
-  it("leaves lists of other pages and players to plugins instead of copying the sample's", async () => {
+  it("leaves lists of other pages and entrants to plugins instead of copying the sample's", async () => {
     const { run } = harness({ space: { stories: 8 } });
     const result = await run({ sampleLimit: 8 });
     const template = textOf(result, "_templates/cf-story.html");
@@ -210,12 +210,12 @@ describe("templates from public pages", () => {
     const { run } = harness({ space: { stories: 4 } });
     const result = await run({ sampleLimit: 4 });
     const page = result.pages.find(
-      (file) => file.path === "story/scheffler-holds-off-the-field-at-kapalua-1/index.html"
+      (file) => file.path === "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html"
     );
     expect(page?.source?.kind).toBe("contentful.entry");
     expect(page?.source?.data).toMatchObject({
       sys: { contentType: "story" },
-      fields: { title: "Scheffler holds off the field at Kapalua" }
+      fields: { title: "Maple Grove holds off the field at Lakeside" }
     });
     const meta = result.pages.filter((file) => file.path.startsWith(".flagstage/"));
     expect(meta.every((file) => file.source === undefined)).toBe(true);
@@ -227,16 +227,16 @@ describe("templates from public pages", () => {
     const template = textOf(result, "_templates/cf-story.html");
     expect(template).toContain("<!--cf:each recommended.articlesCollection-->");
     expect(template).not.toContain('data-flagstage-area="template:related"');
-    const page = textOf(result, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html");
+    const page = textOf(result, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html");
     expect(page).toContain(
-      '<a href="/story/inside-the-pga-championship-setup-2">Inside the PGA Championship setup</a>'
+      '<a href="/story/inside-the-acme-open-setup-2">Inside the Acme Open setup</a>'
     );
   });
 
   it("marks embeds in rich text as areas with their fields as config", async () => {
     const { run } = harness({ space: { stories: 8 } });
     const result = await run({ sampleLimit: 8 });
-    const page = textOf(result, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html");
+    const page = textOf(result, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html");
     expect(page).toContain('data-flagstage-area="consent-script:social1"');
     expect(page).toContain("embedsocial-hashtag");
     const areas = JSON.parse(textOf(result, ".flagstage/contentful/areas.json")).areas;
@@ -249,16 +249,16 @@ describe("templates from public pages", () => {
       space: { stories: 4 },
       site: {
         missing: [
-          "/story/scheffler-holds-off-the-field-at-kapalua-1",
-          "/story/inside-the-pga-championship-setup-2",
-          "/story/how-to-read-a-green-like-a-tour-caddie-3",
-          "/story/junior-golf-numbers-keep-climbing-4"
+          "/story/maple-grove-holds-off-the-field-at-lakeside-1",
+          "/story/inside-the-acme-open-setup-2",
+          "/story/how-to-read-soil-like-a-head-gardener-3",
+          "/story/junior-gardening-numbers-keep-climbing-4"
         ]
       }
     });
     const result = await run();
-    const page = textOf(result, "story/inside-the-pga-championship-setup-2/index.html");
-    expect(page).toContain("<h1>Inside the PGA Championship setup</h1>");
+    const page = textOf(result, "story/inside-the-acme-open-setup-2/index.html");
+    expect(page).toContain("<h1>Inside the Acme Open setup</h1>");
     expect(page).toContain('type="application/ld+json"');
     expect(page).toContain("<main>");
     expect(
@@ -275,10 +275,10 @@ describe("templates from public pages", () => {
       space: { stories: 4 },
       site: {
         gated: [
-          "/story/scheffler-holds-off-the-field-at-kapalua-1",
-          "/story/inside-the-pga-championship-setup-2",
-          "/story/how-to-read-a-green-like-a-tour-caddie-3",
-          "/story/junior-golf-numbers-keep-climbing-4"
+          "/story/maple-grove-holds-off-the-field-at-lakeside-1",
+          "/story/inside-the-acme-open-setup-2",
+          "/story/how-to-read-soil-like-a-head-gardener-3",
+          "/story/junior-gardening-numbers-keep-climbing-4"
         ]
       }
     });
@@ -300,7 +300,7 @@ describe("templates from public pages", () => {
     const assets = result.assets.map((file) => file.path);
     expect(assets).toContain("_next/static/css/app.css");
     expect(assets).toContain("site.js");
-    expect(textOf(result, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html")).toContain(
+    expect(textOf(result, "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html")).toContain(
       '<link rel="stylesheet" href="/_next/static/css/app.css">'
     );
   });
@@ -338,7 +338,7 @@ describe("assets", () => {
     const { run } = harness({ space: { stories: 8 } });
     const result = await run({ sampleLimit: 8 });
     expect(result.assets.some((file) => file.path.includes("assetEmbargo"))).toBe(false);
-    expect(textOf(result, "story/inside-the-pga-championship-setup-2/index.html")).not.toContain(
+    expect(textOf(result, "story/inside-the-acme-open-setup-2/index.html")).not.toContain(
       "assetEmbargo"
     );
     expect(
@@ -350,8 +350,8 @@ describe("assets", () => {
     const { run } = harness({ space: { stories: 3 } });
     const result = await run({ assets: "link" });
     expect(result.assets.some((file) => file.path.startsWith("assets/contentful/"))).toBe(false);
-    const page = textOf(result, "story/how-to-read-a-green-like-a-tour-caddie-3/index.html");
-    expect(page).toContain("https://images.ctfassets.net/56u5qdsjym8c/");
+    const page = textOf(result, "story/how-to-read-soil-like-a-head-gardener-3/index.html");
+    expect(page).toContain("https://images.ctfassets.net/acmespace001/");
   });
 
   it("reports a file that did not download and keeps the page", async () => {
@@ -466,7 +466,7 @@ describe("repeat imports", () => {
     files.set("_templates/cf-story.html", new TextEncoder().encode(edited));
     const before = site.requests.length;
     const second = await run({}, { previous: async (path) => files.get(path) ?? null });
-    expect(textOf(second, "story/inside-the-pga-championship-setup-2/index.html")).toContain(
+    expect(textOf(second, "story/inside-the-acme-open-setup-2/index.html")).toContain(
       'data-edited="yes"'
     );
     expect(site.requests.slice(before).filter((url) => url.includes("/story/"))).toEqual([]);
@@ -474,7 +474,7 @@ describe("repeat imports", () => {
       { refreshTemplates: true },
       { previous: async (path) => files.get(path) ?? null }
     );
-    expect(textOf(refreshed, "story/inside-the-pga-championship-setup-2/index.html")).not.toContain(
+    expect(textOf(refreshed, "story/inside-the-acme-open-setup-2/index.html")).not.toContain(
       "data-edited"
     );
   });
@@ -506,7 +506,7 @@ describe("repeat imports", () => {
 
     const paths = storyPaths(second);
     expect(paths).toContain("story/a-new-slug-3/index.html");
-    expect(paths).not.toContain("story/how-to-read-a-green-like-a-tour-caddie-3/index.html");
+    expect(paths).not.toContain("story/how-to-read-soil-like-a-head-gardener-3/index.html");
     expect(paths.some((path) => path.includes("-6/"))).toBe(false);
     expect(paths).toHaveLength(5);
     expect(textOf(second, "story/a-new-slug-3/index.html")).toContain(
@@ -514,7 +514,7 @@ describe("repeat imports", () => {
     );
     expect(second.redirects).toEqual([
       {
-        fromPath: "/story/how-to-read-a-green-like-a-tour-caddie-3",
+        fromPath: "/story/how-to-read-soil-like-a-head-gardener-3",
         toPath: "/story/a-new-slug-3",
         source: "contentful"
       }
@@ -594,7 +594,7 @@ describe("blocks and data", () => {
       }
     });
     const fragment = textOf(result, "_inc/contentful/content-promo-block-promoStory.html");
-    expect(fragment).toContain("Get the PGA Magazine");
+    expect(fragment).toContain("Get the Acme Magazine");
   });
 
   it("indexes every imported type for plugins", async () => {
@@ -630,7 +630,7 @@ describe("dry run", () => {
         sampleLimit: 5,
         contentTypes: {
           story: { urlPattern: "/story/{slug}" },
-          page: { urlPattern: "/pga-of-america/{slug}", limit: null },
+          page: { urlPattern: "/acme/{slug}", limit: null },
           nope: {}
         }
       },
@@ -646,7 +646,7 @@ describe("dry run", () => {
       via: "query"
     });
     expect(story?.examples[0]).toMatchObject({
-      path: "/story/scheffler-holds-off-the-field-at-kapalua-1",
+      path: "/story/maple-grove-holds-off-the-field-at-lakeside-1",
       status: 200
     });
     const page = report.types.find((type) => type.id === "page");
@@ -670,12 +670,12 @@ describe("dry run", () => {
       customPage: "page",
       storiesPage: "page",
       event: "page",
-      tour: "page",
+      series: "page",
       person: "data",
       tag: "data",
       contentPromoBlock: "element",
-      navigationMainRefresh: "element",
-      footerRefresh: "element",
+      navigation: "element",
+      footer: "element",
       pullQuote: "element",
       table: "element"
     });

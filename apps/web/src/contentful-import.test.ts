@@ -11,7 +11,7 @@ import {
 const secret = "a-server-secret-of-at-least-32-characters";
 
 const form = (extra: Partial<ContentfulForm> = {}): ContentfulForm => ({
-  spaceId: "56u5qdsjym8c",
+  spaceId: "acmespace001",
   environment: "master",
   token: "cfpat-real-looking-token-1234",
   locale: "",
@@ -26,11 +26,11 @@ const form = (extra: Partial<ContentfulForm> = {}): ContentfulForm => ({
 describe("Contentful import form", () => {
   it("reads the form fields", () => {
     const data = new FormData();
-    data.set("contentfulSpace", " 56u5qdsjym8c ");
+    data.set("contentfulSpace", " acmespace001 ");
     data.set("contentfulToken", " tok ");
     data.set("contentfulSampleLimit", "5");
     expect(readContentfulForm(data)).toMatchObject({
-      spaceId: "56u5qdsjym8c",
+      spaceId: "acmespace001",
       token: "tok",
       sampleLimit: "5",
       environment: "",
@@ -42,7 +42,7 @@ describe("Contentful import form", () => {
     const prepared = prepareContentfulImport(form(), secret);
     if (!prepared.ok) throw new Error(prepared.error);
     expect(prepared.config).toMatchObject({
-      spaceId: "56u5qdsjym8c",
+      spaceId: "acmespace001",
       environment: "master",
       sampleLimit: 300,
       contentTypes: {

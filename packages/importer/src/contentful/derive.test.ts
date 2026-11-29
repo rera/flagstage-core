@@ -16,7 +16,7 @@ function page(options: {
 }): string {
   return `<!doctype html><html><head><title>${options.title} | Site</title>
 <meta name="description" content="${options.dek}"></head>
-<body><nav><a href="/golf">Golf</a><a href="/news">${options.nav ?? "News"}</a></nav>
+<body><nav><a href="/gardening">Gardening</a><a href="/news">${options.nav ?? "News"}</a></nav>
 <article><h1 class="t">${options.title}</h1><p class="dek">${options.dek}</p>
 <span class="by">By ${options.author}</span>
 <div class="body">${options.body}</div>
@@ -51,10 +51,10 @@ const options = {
 };
 
 const one = {
-  title: "Alpha story about putting",
+  title: "Alpha story about pruning",
   dek: "A short summary of the alpha story.",
   author: "Maria Delgado",
-  tags: ["Golf", "Putting"],
+  tags: ["Gardening", "Pruning"],
   body: "Alpha body text that is long enough to be found as one block by the matcher."
 };
 const two = {
@@ -102,7 +102,7 @@ describe("template derivation", () => {
     expect(out).toContain(
       '<li><a href="/tags/one-two">One Two</a></li><li><a href="/tags/three">Three</a></li>'
     );
-    expect(out).not.toContain("Putting");
+    expect(out).not.toContain("Pruning");
   });
 
   it("does not bind a value that only matches static text on one page", () => {

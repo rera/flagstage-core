@@ -26,7 +26,7 @@ describe("generic sections", () => {
     expect(html.match(/<details><summary>/g)).toHaveLength(3);
     expect(html).toContain("<summary>Is there a fee?</summary><p>Fees depend on the program.</p>");
     expect(html).toContain('<section class="cf-tabs"><h2>Resources</h2>');
-    expect(html).toMatch(/<a href="#tab-tabs2-1">PGA Coach<\/a>/);
+    expect(html).toMatch(/<a href="#tab-tabs2-1">Acme Mentor<\/a>/);
     expect(html).toMatch(/<section id="tab-tabs2-2" class="cf-tab-panel">/);
     expect(html).toContain('<section class="cf-cards"><h2>Programs</h2><div class="cf-card-grid">');
   });
@@ -112,7 +112,7 @@ describe("generic sections", () => {
       '<section class="cf-cards"><h2>Top stories</h2><div class="cf-card-grid">'
     );
     expect(home).toContain(
-      '<article class="cf-link-card"><a href="/articles/the-short-game-drill">'
+      '<article class="cf-link-card"><a href="/articles/the-seed-starting-routine">'
     );
   });
 });
