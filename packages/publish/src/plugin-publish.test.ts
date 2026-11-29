@@ -59,6 +59,7 @@ describe("plugin publish hooks run when a snapshot goes live", () => {
     vi.stubEnv("DATABASE_URL", "postgres://unused");
     vi.stubEnv("BETTER_AUTH_SECRET", SECRET);
     vi.stubEnv("APP_URL", "http://127.0.0.1:3000");
+    vi.stubEnv("FLAGSTAGE_ALGOLIA_ENDPOINTS", "http://127.0.0.1:4010");
     vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body)) as {
         requests: Array<{ action: string; body: { objectID: string } }>;

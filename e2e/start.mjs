@@ -366,6 +366,7 @@ const env = {
   E2E_EMAIL: "e2e@example.com",
   E2E_PASSWORD: "e2e-password-e2e-password",
   FLAGSTAGE_CONFIG: join(process.cwd(), "flagstage.e2e.config.json"),
+  FLAGSTAGE_ALGOLIA_ENDPOINTS: `http://127.0.0.1:${process.env.E2E_ALGOLIA_PORT ?? "4010"}`,
   NODE_ENV: "development",
   LOG_LEVEL: "info",
   NEXT_TELEMETRY_DISABLED: "1"

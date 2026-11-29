@@ -4,7 +4,13 @@ import { findRanges } from "../discover";
 import { decodeEntities, escapeHtml, readAttributes } from "../facts";
 import { registerPlugin } from "../registry";
 import type { Claim, ClientModule, GeneratedFile, PageFacts } from "../types";
-import { RECORDS_PATH, publishAlgoliaRecords, type SearchRecord } from "./search-algolia";
+import {
+  ALGOLIA_ENDPOINT_ERROR,
+  RECORDS_PATH,
+  algoliaEndpoint,
+  publishAlgoliaRecords,
+  type SearchRecord
+} from "./search-algolia";
 import { SEARCH_MODULE } from "./search-client";
 
 export const SEARCH_PLUGIN_ID = "search";
@@ -38,7 +44,6 @@ const DEFAULT_MAPPING: Record<string, Fact> = {
 const APP_ID = /^[A-Za-z0-9]{4,32}$/;
 const INDEX_NAME = /^[\w.-]{1,100}$/;
 const KEY = /^[A-Za-z0-9+/=_-]{8,512}$/;
-const ENDPOINT = /^(https:\/\/[^\s/]+|http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?)(\/[^\s]*)?$/;
 
 const optional = (pattern: RegExp, message: string) =>
   z
@@ -46,47 +51,62 @@ const optional = (pattern: RegExp, message: string) =>
     .refine((value) => value === "" || pattern.test(value), message)
     .default("");
 
-const settingsSchema = z.object({
-  provider: z
-    .enum(["native", "algolia"])
-    .default("native")
-    .describe(
-      "Where the search index lives. Native is a file built with the site and needs no account. Algolia is a hosted search service."
+const settingsSchema = z
+  .object({
+    provider: z
+      .enum(["native", "algolia"])
+      .default("native")
+      .describe(
+        "Where the search index lives. Native is a file built with the site and needs no account. Algolia is a hosted search service."
+      ),
+    placeholder: z.string().max(80).default("Search").describe("Text in the empty search box."),
+    maxResults: z.number().int().min(1).max(50).default(10).describe("Most results shown."),
+    textLength: z
+      .number()
+      .int()
+      .min(0)
+      .max(8000)
+      .default(1000)
+      .describe(
+        "How many characters of each page's text go into the index. 0 leaves the text out."
+      ),
+    algoliaAppId: optional(APP_ID, "Use the application ID from the Algolia dashboard."),
+    algoliaIndex: optional(
+      INDEX_NAME,
+      "An index name is letters, digits, dots, dashes, and underscores."
     ),
-  placeholder: z.string().max(80).default("Search").describe("Text in the empty search box."),
-  maxResults: z.number().int().min(1).max(50).default(10).describe("Most results shown."),
-  textLength: z
-    .number()
-    .int()
-    .min(0)
-    .max(8000)
-    .default(1000)
-    .describe("How many characters of each page's text go into the index. 0 leaves the text out."),
-  algoliaAppId: optional(APP_ID, "Use the application ID from the Algolia dashboard."),
-  algoliaIndex: optional(
-    INDEX_NAME,
-    "An index name is letters, digits, dots, dashes, and underscores."
-  ),
-  algoliaSearchKey: optional(
-    KEY,
-    "Use a search-only API key. It is sent to every visitor's browser."
-  ).describe(
-    "A search-only API key. Visitors' browsers receive it, so never put the admin key here."
-  ),
-  recordMapping: z
-    .record(z.string().regex(/^(?!objectID$)[A-Za-z][A-Za-z0-9_]{0,39}$/), z.enum(FACTS))
-    .default(DEFAULT_MAPPING)
-    .describe(
-      'Which page fact fills each Algolia attribute, as JSON. Facts: title, description, url, path, date, section, tags, image, text. The search box shows the attributes named "title", "url", and "description".'
+    algoliaSearchKey: optional(
+      KEY,
+      "Use a search-only API key. It is sent to every visitor's browser."
+    ).describe(
+      "A search-only API key. Visitors' browsers receive it, so never put the admin key here."
     ),
-  dryRun: z
-    .boolean()
-    .default(false)
-    .describe("On publish, log the records that would be sent to Algolia and send nothing."),
-  algoliaEndpoint: optional(ENDPOINT, "Use an https address, or http for localhost.").describe(
-    "Send Algolia requests here instead of the Algolia API. For a proxy. Usually empty."
-  )
-});
+    recordMapping: z
+      .record(z.string().regex(/^(?!objectID$)[A-Za-z][A-Za-z0-9_]{0,39}$/), z.enum(FACTS))
+      .default(DEFAULT_MAPPING)
+      .describe(
+        'Which page fact fills each Algolia attribute, as JSON. Facts: title, description, url, path, date, section, tags, image, text. The search box shows the attributes named "title", "url", and "description".'
+      ),
+    dryRun: z
+      .boolean()
+      .default(false)
+      .describe("On publish, log the records that would be sent to Algolia and send nothing."),
+    algoliaEndpoint: z
+      .string()
+      .default("")
+      .describe(
+        "An operator-approved Algolia-compatible origin. Usually empty for Algolia's own API."
+      )
+  })
+  .superRefine((value, ctx) => {
+    if (value.algoliaEndpoint && !algoliaEndpoint(value)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["algoliaEndpoint"],
+        message: ALGOLIA_ENDPOINT_ERROR
+      });
+    }
+  });
 
 type Settings = z.output<typeof settingsSchema>;
 
@@ -302,6 +322,8 @@ export const searchPlugin = registerPlugin({
       };
       if (value.provider === "algolia") {
         if (!value.algoliaAppId || !value.algoliaIndex || !value.algoliaSearchKey) return [];
+        const endpoint = algoliaEndpoint(value);
+        if (!endpoint) return [];
         const mapping = value.recordMapping;
         return [
           {
@@ -314,9 +336,10 @@ export const searchPlugin = registerPlugin({
                 appId: value.algoliaAppId,
                 index: value.algoliaIndex,
                 key: value.algoliaSearchKey,
-                endpoint: (
-                  value.algoliaEndpoint || `https://${value.algoliaAppId}-dsn.algolia.net`
-                ).replace(/\/+$/, ""),
+                endpoint:
+                  value.algoliaEndpoint === ""
+                    ? `https://${value.algoliaAppId}-dsn.algolia.net`
+                    : endpoint,
                 fields: {
                   title: attributeFor(mapping, "title") || "title",
                   url: attributeFor(mapping, "url") || "objectID",

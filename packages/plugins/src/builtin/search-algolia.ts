@@ -25,18 +25,56 @@ export type AlgoliaSettings = {
 const BATCH_SIZE = 500;
 const REQUEST_TIMEOUT_MS = 20_000;
 const LOGGED_RECORDS = 20;
+export const ALGOLIA_ENDPOINT_ERROR =
+  "The Algolia endpoint is not allowed by this server. Use an Algolia origin for this app, or ask an operator to add the origin to FLAGSTAGE_ALGOLIA_ENDPOINTS.";
 
 export function recordHash(record: SearchRecord): string {
   return createHash("sha256").update(JSON.stringify(record)).digest("hex").slice(0, 16);
 }
 
-export function algoliaWriteEndpoint(
-  settings: Pick<AlgoliaSettings, "algoliaAppId" | "algoliaEndpoint">
-) {
-  return (settings.algoliaEndpoint || `https://${settings.algoliaAppId}.algolia.net`).replace(
-    /\/+$/,
-    ""
-  );
+function origin(value: string): URL | null {
+  try {
+    const url = new URL(value);
+    if (
+      (url.protocol !== "https:" && url.protocol !== "http:") ||
+      url.username ||
+      url.password ||
+      url.pathname !== "/" ||
+      url.search ||
+      url.hash ||
+      url.origin === "null"
+    ) {
+      return null;
+    }
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+export function algoliaEndpoint(
+  settings: Pick<AlgoliaSettings, "algoliaAppId" | "algoliaEndpoint">,
+  configured = process.env.FLAGSTAGE_ALGOLIA_ENDPOINTS ?? ""
+): string | null {
+  const fallback = `https://${settings.algoliaAppId}.algolia.net`;
+  const candidate = origin(settings.algoliaEndpoint || fallback);
+  if (!candidate) return null;
+  const app = settings.algoliaAppId.toLowerCase();
+  const host = candidate.hostname.toLowerCase();
+  const algolia =
+    candidate.protocol === "https:" &&
+    candidate.port === "" &&
+    (host === `${app}.algolia.net` ||
+      host === `${app}-dsn.algolia.net` ||
+      new RegExp(`^${app.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}-\\d+\\.algolianet\\.com$`).test(
+        host
+      ));
+  if (algolia) return candidate.origin;
+  const allowed = configured
+    .split(",")
+    .map((item) => origin(item.trim())?.origin)
+    .filter((item): item is string => Boolean(item));
+  return allowed.includes(candidate.origin) ? candidate.origin : null;
 }
 
 function readState(value: unknown, app: string, index: string): Record<string, string> {
@@ -135,6 +173,8 @@ export async function publishAlgoliaRecords(
   const pushed = readState(ctx.state, appId, index);
   const plan = planChanges(records, pushed);
   const counts = `${plan.upserts.length} to add or update, ${plan.deletes.length} to remove`;
+  const endpoint = algoliaEndpoint(ctx.settings);
+  if (!endpoint) return { error: ALGOLIA_ENDPOINT_ERROR };
 
   if (dryRun) {
     ctx.log(`Dry run for index ${index}: ${counts}. Nothing was sent.`);
@@ -156,7 +196,7 @@ export async function publishAlgoliaRecords(
 
   const key = await ctx.secret("admin_key");
   if (!key) return { error: "Enter the Algolia admin key, then publish again." };
-  const url = `${algoliaWriteEndpoint(ctx.settings)}/1/indexes/${encodeURIComponent(index)}/batch`;
+  const url = `${endpoint}/1/indexes/${encodeURIComponent(index)}/batch`;
   const next = { ...pushed };
   let sent = 0;
   let removed = 0;

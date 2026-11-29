@@ -522,20 +522,22 @@ Flagstage's own analytics beacon is not routed through Tags yet.
 
 Search adds a box and a results list to a site. Write `<!--#search -->` where the box goes, or let an import do it: a search form that posts to the imported site is replaced with that line, and the form's placeholder text carries over. Results appear under the box, with no page reload. A visitor who submits the form without script lands on the same page with `?q=`, and the box searches for it when script runs.
 
-| Setting            | Values                  | Meaning                                                                                |
-| ------------------ | ----------------------- | -------------------------------------------------------------------------------------- |
-| `provider`         | native, algolia         | Where the index lives                                                                  |
-| `placeholder`      | text                    | Text in the empty box                                                                  |
-| `maxResults`       | 1 to 50, default 10     | Most results shown                                                                     |
-| `textLength`       | 0 to 8000, default 1000 | Characters of each page's text in the index. 0 leaves the text out                     |
-| `algoliaAppId`     | text                    | The application ID from the Algolia dashboard                                          |
-| `algoliaIndex`     | text                    | The index that holds this site's pages                                                 |
-| `algoliaSearchKey` | text                    | A search-only API key. Browsers receive it                                             |
-| `recordMapping`    | JSON, attribute to fact | Which page fact fills each Algolia attribute                                           |
-| `dryRun`           | on or off               | Log the records a publish would send, and send nothing                                 |
-| `algoliaEndpoint`  | `https://...` or empty  | Send Algolia requests to a proxy instead. `http` is allowed for `localhost`, for tests |
+| Setting            | Values                  | Meaning                                                            |
+| ------------------ | ----------------------- | ------------------------------------------------------------------ |
+| `provider`         | native, algolia         | Where the index lives                                              |
+| `placeholder`      | text                    | Text in the empty box                                              |
+| `maxResults`       | 1 to 50, default 10     | Most results shown                                                 |
+| `textLength`       | 0 to 8000, default 1000 | Characters of each page's text in the index. 0 leaves the text out |
+| `algoliaAppId`     | text                    | The application ID from the Algolia dashboard                      |
+| `algoliaIndex`     | text                    | The index that holds this site's pages                             |
+| `algoliaSearchKey` | text                    | A search-only API key. Browsers receive it                         |
+| `recordMapping`    | JSON, attribute to fact | Which page fact fills each Algolia attribute                       |
+| `dryRun`           | on or off               | Log the records a publish would send, and send nothing             |
+| `algoliaEndpoint`  | origin or empty         | An Algolia-compatible origin approved by the server operator       |
 
 The index has one record per public page: its address, title, description, section, tags, date, image, and the readable text of its `main` area (or its body, minus navigation, header, footer, and scripts). A page with `<meta name="robots" content="noindex">` and a `404.html` are left out. Pages a plugin generates, such as list pages, are not indexed.
+
+The server sends the admin key only to the configured app's exact HTTPS Algolia origins: `{appId}.algolia.net`, `{appId}-dsn.algolia.net`, and `{appId}-N.algolianet.com`. An operator can add trusted Algolia-compatible origins with `FLAGSTAGE_ALGOLIA_ENDPOINTS`, as a comma-separated list. It is empty by default. A site cannot save or publish another origin.
 
 **Native.** The build writes `/_flagstage/search/index.json`, and the browser module scores titles, tags, sections, descriptions, and text. It needs no account and fits a site of a few thousand pages: the file holds every page's text, so lower `textLength` as the site grows, or use Algolia.
 

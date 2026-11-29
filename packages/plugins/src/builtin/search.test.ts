@@ -1,6 +1,6 @@
 import vm from "node:vm";
 
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PluginBuild } from "../build";
 import { discoverPlugins } from "../discover";
@@ -9,7 +9,11 @@ import { getPlugin } from "../registry";
 import { staticSecrets } from "../secrets";
 import { runPublishHooks } from "../publish-hooks";
 import "../index";
-import { RECORDS_PATH } from "./search-algolia";
+import { RECORDS_PATH, publishAlgoliaRecords } from "./search-algolia";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 const page = (title: string, body: string, head = "") =>
   `<!doctype html><html><head><title>${title}</title>${head}</head><body><nav>Menu Home About</nav><main>${body}</main><footer>Copyright</footer></body></html>`;
@@ -77,6 +81,32 @@ describe("settings", () => {
     expect(schema.safeParse({ algoliaIndex: "a/b" }).success).toBe(false);
     expect(schema.safeParse({ algoliaSearchKey: "short" }).success).toBe(false);
     expect(schema.safeParse({ algoliaEndpoint: "http://evil.example" }).success).toBe(false);
+    expect(
+      schema.safeParse({
+        algoliaAppId: "APP12345",
+        algoliaEndpoint: "https://evil.example"
+      }).success
+    ).toBe(false);
+    for (const endpoint of [
+      "https://APP12345.algolia.net",
+      "https://APP12345-dsn.algolia.net",
+      "https://APP12345-1.algolianet.com"
+    ]) {
+      expect(
+        schema.safeParse({ algoliaAppId: "APP12345", algoliaEndpoint: endpoint }).success
+      ).toBe(true);
+    }
+    for (const endpoint of [
+      "http://APP12345.algolia.net",
+      "https://APP12345.algolia.net.evil.example",
+      "https://APP12345.algolia.net:444",
+      "https://APP12345.algolia.net/proxy"
+    ]) {
+      expect(
+        schema.safeParse({ algoliaAppId: "APP12345", algoliaEndpoint: endpoint }).success
+      ).toBe(false);
+    }
+    vi.stubEnv("FLAGSTAGE_ALGOLIA_ENDPOINTS", "http://127.0.0.1:4010");
     expect(schema.safeParse({ algoliaEndpoint: "http://127.0.0.1:4010" }).success).toBe(true);
     expect(schema.safeParse({ recordMapping: { objectID: "title" } }).success).toBe(false);
     expect(schema.safeParse({ recordMapping: { name: "nothing" } }).success).toBe(false);
@@ -248,7 +278,7 @@ describe("publish to a provider", () => {
     expect(outcome?.summary).toMatch(/Added or updated 2 records and removed 0/);
     expect([...algolia.objects.keys()]).toEqual(["/", "/news/open.html"]);
     expect(algolia.calls).toHaveLength(1);
-    expect(algolia.calls[0]?.url).toBe("https://APP12345.algolia.net/1/indexes/site_pages/batch");
+    expect(algolia.calls[0]?.url).toBe("https://app12345.algolia.net/1/indexes/site_pages/batch");
     expect(algolia.calls[0]?.headers["x-algolia-api-key"]).toBe(ADMIN);
     expect(algolia.calls[0]?.headers["x-algolia-application-id"]).toBe("APP12345");
   });
@@ -383,6 +413,7 @@ describe("publish to a provider", () => {
   });
 
   it("sends requests to a configured endpoint", async () => {
+    vi.stubEnv("FLAGSTAGE_ALGOLIA_ENDPOINTS", "http://127.0.0.1:4010");
     const algolia = mockAlgolia();
     const { files } = build(SITE, settings);
     await run(files, {
@@ -390,6 +421,40 @@ describe("publish to a provider", () => {
       overrides: { algoliaEndpoint: "http://127.0.0.1:4010/" }
     });
     expect(algolia.calls[0]?.url).toBe("http://127.0.0.1:4010/1/indexes/site_pages/batch");
+  });
+
+  it("does not send the admin key to an editor-configured endpoint outside the operator allowlist", async () => {
+    const calls: RequestInit[] = [];
+    let secretReads = 0;
+    const fetcher = (async (_url: string | URL | Request, init?: RequestInit) => {
+      calls.push(init ?? {});
+      return new Response("{}");
+    }) as typeof fetch;
+    const { files } = build(SITE, settings);
+
+    const outcome = await publishAlgoliaRecords({
+      settings: {
+        ...settings,
+        algoliaEndpoint: "https://evil.example",
+        dryRun: false
+      },
+      site: { siteId: "site-1" },
+      state: undefined,
+      readFile: async (path) => {
+        const body = files.get(path);
+        return body === undefined ? null : new TextEncoder().encode(body);
+      },
+      secret: async () => {
+        secretReads += 1;
+        return ADMIN;
+      },
+      fetch: fetcher,
+      log: () => undefined
+    });
+
+    expect(outcome.error).toMatch(/not allowed/i);
+    expect(secretReads).toBe(0);
+    expect(calls).toEqual([]);
   });
 });
 

@@ -18,6 +18,31 @@ const boolish = z.preprocess(
 );
 
 const optionalString = z.preprocess(blankToUndefined, z.string().min(1).optional());
+const originList = z.preprocess(
+  blankToUndefined,
+  z
+    .string()
+    .refine(
+      (value) =>
+        value.split(",").every((item) => {
+          try {
+            const url = new URL(item.trim());
+            return (
+              (url.protocol === "https:" || url.protocol === "http:") &&
+              !url.username &&
+              !url.password &&
+              url.pathname === "/" &&
+              !url.search &&
+              !url.hash
+            );
+          } catch {
+            return false;
+          }
+        }),
+      "must be a comma-separated list of HTTP(S) origins"
+    )
+    .optional()
+);
 const pluginSecretsKey = z.preprocess(
   blankToUndefined,
   z
@@ -83,6 +108,7 @@ export const envSchema = z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
     METRICS_TOKEN: optionalString,
+    FLAGSTAGE_ALGOLIA_ENDPOINTS: originList,
     PLUGIN_SECRETS_KEY: pluginSecretsKey
   })
   .superRefine((value, ctx) => {

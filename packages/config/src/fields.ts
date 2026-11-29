@@ -212,6 +212,14 @@ export const ENV_FIELDS = [
     example: ""
   },
   {
+    name: "FLAGSTAGE_ALGOLIA_ENDPOINTS",
+    description:
+      "Comma-separated origins that Search may use instead of Algolia's own hosts. The server may send a site's Algolia admin key to these origins. Empty by default.",
+    requirement: "optional",
+    secret: false,
+    example: ""
+  },
+  {
     name: "PLUGIN_SECRETS_KEY",
     description:
       "Key that encrypts plugin secrets, such as a search provider's admin key, before they are stored. 32 bytes, base64. When unset, a key is derived from BETTER_AUTH_SECRET, so rotating that secret makes stored plugin secrets unreadable until they are entered again.",
