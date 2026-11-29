@@ -5,11 +5,10 @@ import { can, loadGrants } from "@flagstage/core";
 import { site, snapshot } from "@flagstage/db";
 import { createBlobStore } from "@flagstage/storage";
 
-import { edgeActionFor } from "../../../../../src/edge-serve";
+import { servePreview } from "../../../../../src/edge-serve";
 
 import { currentSession } from "../../../../../src/auth";
 import { database } from "../../../../../src/guard";
-import { servePublicFile } from "../../../../../src/public-file";
 
 export async function GET(
   request: Request,
@@ -43,18 +42,13 @@ export async function GET(
   const storagePrefix = snaps[0]?.storagePrefix;
   if (!storagePrefix) return new Response("Not found", { status: 404 });
   const store = createBlobStore(loadConfig());
-  let requestPath = path && path.length > 0 ? `/${path.join("/")}` : "/";
-  const action = await edgeActionFor(store, storagePrefix, request, requestPath);
-  if (action?.type === "redirect") {
-    return Response.redirect(
-      new URL(`/sites/${siteId}/live${action.to}`, request.url),
-      action.status
-    );
-  }
-  if (action?.type === "rewrite") requestPath = action.path;
-  const object = await servePublicFile(store, storagePrefix, requestPath);
-  if (!object) return new Response("Not found", { status: 404 });
-  return new Response(Buffer.from(object.body), {
-    headers: { "content-type": object.contentType, "cache-control": "no-store" }
+  const requestPath = path && path.length > 0 ? `/${path.join("/")}` : "/";
+  return servePreview({
+    store,
+    storagePrefix,
+    request,
+    requestPath,
+    base: `/sites/${siteId}/live`,
+    headers: { "cache-control": "no-store" }
   });
 }

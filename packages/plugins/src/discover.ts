@@ -207,8 +207,13 @@ export function discoverPlugins(options: DiscoveryOptions): DiscoveryResult {
     }
     const current = existing.plugins[id];
     if (current?.source === "manual") {
-      keptManual.push(id);
       if (current.enabled === false) disabled.add(id);
+      if (hint.merge === true) {
+        config.plugins[id] = { ...current, settings };
+        configured.push(id);
+      } else {
+        keptManual.push(id);
+      }
       continue;
     }
     const entry: PluginEntry = { enabled: hint.enabled ?? true, settings, source: "import" };
@@ -404,7 +409,9 @@ function hintFor(
         siteId: options.siteId,
         defaults: plugin.settings.parse({}),
         paths: pages.map((page) => page.path),
-        readPage: (path) => byPath.get(path)?.html ?? null
+        readPage: (path) => byPath.get(path)?.html ?? null,
+        existing: options.existing?.plugins[plugin.id]?.settings,
+        existingSource: options.existing?.plugins[plugin.id]?.source
       }) ?? "declined"
     );
   } catch {

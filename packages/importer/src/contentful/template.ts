@@ -1,6 +1,6 @@
 import { areaAttributes, type DetectedArea } from "./areas";
 import { isAssetValue, isDate, isHtml, lookup, type DataObject, type DataValue } from "./data";
-import { escapeHtml } from "./env";
+import { escapeAttr, escapeHtml, safeHref } from "./env";
 import type { TypeAnalysis } from "./model";
 
 /**
@@ -14,8 +14,13 @@ import type { TypeAnalysis } from "./model";
  *   {{{cf.body}}}            rendered HTML, not escaped. Plain text is still escaped.
  *   {{cf.date|date:long}}    a date: iso, ymd, long, medium, or short
  *   {{cf.title|json}}        a JSON string body, for application/ld+json
- *   <!--cf:if image-->…<!--cf:end-->            only when the value exists
- *   <!--cf:each tags-->…{{cf.item.label}}…<!--cf:end-->   once per list item
+ *   {{cf.url|href}}         a link address. Only http, https, mailto, tel, and site paths pass.
+ *   <!--cf:if image-->…<!--cf:else-->…<!--cf:end-->      when the value exists, else the other part
+ *   <!--cf:unless image-->…<!--cf:end-->                 when it does not
+ *   <!--cf:each tags-->…{{cf.item.label}}…<!--cf:end-->  once per list item
+ *   <!--cf:each tags as tag limit=3-->…{{cf.tag.label}}…<!--cf:else-->…<!--cf:end-->
+ *                           `as` names the item, `limit` keeps the first few, `else` is the empty list
+ *   {{cf.loop.index}}       inside a row: index (from 1), count, first, last
  *
  * A path is a field ID (`headline`), a field of a linked entry
  * (`author.name`), or a role alias (`title`, `summary`, `body`, `image`,
@@ -23,64 +28,118 @@ import type { TypeAnalysis } from "./model";
  */
 
 const PLACEHOLDER = /\{\{(\{?)cf\.([A-Za-z0-9_.]+)((?:\|[a-z]+(?::[a-z]+)?)*)\}\}\}?/g;
-const BLOCK = /<!--cf:(each|if) ([A-Za-z0-9_.]+)-->|<!--cf:end-->/g;
+const TAG =
+  /<!--cf:(?:(each|if|unless) ([A-Za-z0-9_.]+)(?: as ([A-Za-z][A-Za-z0-9_]*))?(?: limit=(\d+))?|(else)|(end))-->/g;
+
+type Block = {
+  kind: "each" | "if" | "unless";
+  path: string;
+  alias: string | undefined;
+  limit: number | undefined;
+  main: Node[];
+  other: Node[] | null;
+};
+type Node = string | Block;
+type Frame = { open: RegExpExecArray | null; nodes: Node[]; main: Node[] | null };
+
+function parseTemplate(template: string): Node[] {
+  const stack: Frame[] = [{ open: null, nodes: [], main: null }];
+  const top = (): Frame => stack[stack.length - 1] as Frame;
+  let cursor = 0;
+  TAG.lastIndex = 0;
+  for (let match = TAG.exec(template); match; match = TAG.exec(template)) {
+    top().nodes.push(template.slice(cursor, match.index));
+    cursor = match.index + match[0].length;
+    if (match[1]) {
+      stack.push({ open: match, nodes: [], main: null });
+    } else if (match[5]) {
+      const frame = top();
+      if (frame.open && frame.main === null) {
+        frame.main = frame.nodes;
+        frame.nodes = [];
+      } else {
+        frame.nodes.push(match[0]);
+      }
+    } else if (stack.length > 1) {
+      const frame = stack.pop() as Frame;
+      const open = frame.open as RegExpExecArray;
+      top().nodes.push({
+        kind: open[1] as Block["kind"],
+        path: open[2] ?? "",
+        alias: open[3],
+        limit: open[4] ? Number(open[4]) : undefined,
+        main: frame.main ?? frame.nodes,
+        other: frame.main ? frame.nodes : null
+      });
+    } else {
+      top().nodes.push(match[0]);
+    }
+  }
+  top().nodes.push(template.slice(cursor));
+  while (stack.length > 1) {
+    const frame = stack.pop() as Frame;
+    const open = frame.open as RegExpExecArray;
+    top().nodes.push(
+      open[0],
+      ...(frame.main ? [...frame.main, "<!--cf:else-->", ...frame.nodes] : frame.nodes)
+    );
+  }
+  return top().nodes;
+}
+
+type Track = Set<string> | undefined;
+
+function renderNodes(nodes: readonly Node[], data: DataObject, track: Track): string {
+  let out = "";
+  for (const node of nodes) {
+    if (typeof node === "string") {
+      out += fill(node, data, track);
+      continue;
+    }
+    const value = lookup(data, node.path);
+    if (node.kind === "each") {
+      if (Array.isArray(value) && value.length > 0) {
+        const items = node.limit === undefined ? value : value.slice(0, node.limit);
+        items.forEach((item, index) => {
+          const scope: DataObject = {
+            ...data,
+            item: item as DataValue,
+            loop: {
+              index: index + 1,
+              count: items.length,
+              first: index === 0,
+              last: index === items.length - 1
+            }
+          };
+          if (node.alias) scope[node.alias] = item as DataValue;
+          out += renderNodes(node.main, scope, undefined);
+        });
+      } else if (node.other) {
+        out += renderNodes(node.other, data, track);
+      }
+      continue;
+    }
+    const show = truthy(value) === (node.kind === "if");
+    if (show) out += renderNodes(node.main, data, track);
+    else if (node.other) out += renderNodes(node.other, data, track);
+  }
+  return out;
+}
 
 export function renderTemplate(template: string, data: DataObject): string {
-  let out = "";
-  let cursor = 0;
-  for (;;) {
-    const open = nextOpen(template, cursor);
-    if (!open) break;
-    out += fill(template.slice(cursor, open.index), data);
-    const close = findEnd(template, open.index + open.length);
-    if (close === -1) {
-      cursor = open.index;
-      break;
-    }
-    const inner = template.slice(open.index + open.length, close);
-    const value = lookup(data, open.path);
-    if (open.kind === "if") {
-      if (truthy(value)) out += renderTemplate(inner, data);
-    } else if (Array.isArray(value)) {
-      for (const item of value) {
-        out += renderTemplate(inner, { ...data, item: item as DataValue });
-      }
-    }
-    cursor = close + "<!--cf:end-->".length;
-  }
-  return out + fill(template.slice(cursor), data);
+  return renderNodes(parseTemplate(template), data, undefined);
 }
 
-function nextOpen(
-  template: string,
-  from: number
-): { index: number; length: number; kind: "each" | "if"; path: string } | null {
-  const re = /<!--cf:(each|if) ([A-Za-z0-9_.]+)-->/g;
-  re.lastIndex = from;
-  const match = re.exec(template);
-  if (!match) return null;
-  return {
-    index: match.index,
-    length: match[0].length,
-    kind: match[1] === "each" ? "each" : "if",
-    path: match[2] ?? ""
-  };
-}
-
-function findEnd(template: string, from: number): number {
-  const re = new RegExp(BLOCK.source, "g");
-  re.lastIndex = from;
-  let depth = 1;
-  for (;;) {
-    const match = re.exec(template);
-    if (!match) return -1;
-    if (match[0] === "<!--cf:end-->") {
-      depth -= 1;
-      if (depth === 0) return match.index;
-    } else {
-      depth += 1;
-    }
-  }
+/**
+ * Paths the template reads outside any repeated row that have no value in
+ * `data`. A placeholder inside a `cf:if` is only read when its value exists,
+ * so it never shows up here. What is left is a binding that would print an
+ * empty string on this page.
+ */
+export function unboundPaths(template: string, data: DataObject): string[] {
+  const missing = new Set<string>();
+  renderNodes(parseTemplate(template), data, missing);
+  return [...missing].sort();
 }
 
 function truthy(value: DataValue | undefined): boolean {
@@ -91,9 +150,10 @@ function truthy(value: DataValue | undefined): boolean {
   return true;
 }
 
-function fill(template: string, data: DataObject): string {
+function fill(template: string, data: DataObject, track: Track): string {
   return template.replace(PLACEHOLDER, (_whole, raw: string, path: string, filters: string) => {
     const value = lookup(data, path);
+    if (track && value === undefined) track.add(path);
     return stringify(value, filters.split("|").filter(Boolean), raw === "{");
   });
 }
@@ -166,6 +226,7 @@ export function slugOf(value: string): string {
 
 function stringify(value: DataValue | undefined, filters: readonly string[], raw: boolean): string {
   if (filters.includes("slug")) return escapeHtml(slugOf(plain(value, filters)));
+  if (filters.includes("href")) return escapeAttr(safeHref(plain(value, filters)));
   if (filters.includes("json")) {
     return JSON.stringify(plain(value, filters)).slice(1, -1).replace(/</g, "\\u003c");
   }
@@ -175,14 +236,18 @@ function stringify(value: DataValue | undefined, filters: readonly string[], raw
 
 function schemaFor(analysis: TypeAnalysis): string | null {
   if (!analysis.fields.date || !analysis.fields.title) return null;
+  const optional = (path: string, key: string, value: string) =>
+    `<!--cf:if ${path}-->,"${key}":"${value}"<!--cf:end-->`;
   const parts = [
     `"@context":"https://schema.org"`,
     `"@type":"${analysis.fields.body ? "Article" : "WebPage"}"`,
-    `"headline":"{{cf.title|json}}"`,
-    `"datePublished":"{{cf.date|date:iso|json}}"`
-  ];
-  if (analysis.fields.summary) parts.push(`"description":"{{cf.summary|json}}"`);
-  return `<script type="application/ld+json">{${parts.join(",")}}</script>`;
+    `"headline":"{{cf.title|json}}"`
+  ].join(",");
+  const rest = [
+    optional("date", "datePublished", "{{cf.date|date:iso|json}}"),
+    analysis.fields.summary ? optional("summary", "description", "{{cf.summary|json}}") : ""
+  ].join("");
+  return `<script type="application/ld+json">{${parts}${rest}}</script>`;
 }
 
 /**
@@ -221,7 +286,39 @@ export function fallbackTemplate(analysis: TypeAnalysis, lang: string): string {
     );
   }
   if (f.body) body.push("{{{cf.body}}}");
+  if (analysis.details.length > 0) {
+    const rows = analysis.details.map(
+      (item) =>
+        `<!--cf:if ${item.id}--><div><dt>${escapeHtml(item.name)}</dt><dd>{{cf.${item.id}${item.date ? "|date:long" : ""}}}</dd></div><!--cf:end-->`
+    );
+    body.push(`<dl class="cf-details">${rows.join("")}</dl>`);
+  }
+  for (const reference of analysis.references) {
+    if (reference.fieldId === f.image) continue;
+    if (reference.kind === "asset") {
+      if (reference.many) {
+        body.push(
+          `<!--cf:each ${reference.fieldId}--><figure><img src="{{cf.item.src}}" alt="{{cf.item.alt}}" loading="lazy"></figure><!--cf:end-->`
+        );
+      }
+      continue;
+    }
+    const name = analysis.fieldNames[reference.fieldId] ?? reference.fieldId;
+    const heading = escapeHtml(name.includes(" ") ? name : humanize(name));
+    body.push(
+      `<!--cf:if ${reference.fieldId}--><section class="cf-references"><h2>${heading}</h2>{{{cf.${reference.fieldId}Html}}}</section><!--cf:end-->`
+    );
+  }
   return `<!doctype html>\n<html lang="${escapeHtml(lang)}">\n<head>\n${head.join("\n")}\n</head>\n<body>\n<main>\n<article>\n${body.join("\n")}\n</article>\n</main>\n</body>\n</html>\n`;
+}
+
+function humanize(name: string): string {
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/[_-]+/g, " ")
+    .trim()
+    .toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 export function areaMarker(area: DetectedArea): string {
