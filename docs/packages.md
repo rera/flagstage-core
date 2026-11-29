@@ -104,6 +104,8 @@ Two complete site repositories show it, one for each install:
 
 Each has `src/acme-importer.ts`, which implements `Importer`, `src/register.ts`, which registers it once at process start, and `src/main.ts`, which detects a site with it, runs it, and builds a small site.
 
+For a whole site repository, start from [`examples/site-repo`](../examples/site-repo): one `flagstage` dependency, a site-private plugin loaded from `flagstage.config.json`, and the plugin's tests. See [Write a plugin](plugins.md#site-private-plugins-in-a-consuming-site-repo).
+
 [Write your own importer](importers.md) describes the interface, detectors, and the shape of `ImportResult`. Keep these rules for a plugin that lives outside Core:
 
 - Import only from the published packages. A deep import such as `@flagstage/importer/dist/...` is not an API and the `exports` map blocks it.
@@ -118,10 +120,10 @@ Plugins are the larger extension point. [Write a plugin](plugins.md) describes `
 ```bash
 pnpm install
 node script/verify-packages.mjs   # builds and packs every published package into .packs/
-node script/check-consumer.mjs    # installs the tarballs into copies of both examples
+node script/check-consumer.mjs    # installs the tarballs into copies of every example
 ```
 
-The second script runs each example with plain npm in a temporary directory outside the repository. It installs the tarballs, compiles the example with `module: NodeNext`, checks that Flagstage declaration files have no type errors, imports every public entry point, and runs the example. For the umbrella example it also fails if the example depends on a `@flagstage/*` package or names one in its source. CI runs both on every pull request, then `pnpm -r publish --dry-run`.
+The second script runs each example with plain npm in a temporary directory outside the repository. It installs the tarballs, compiles the example with `module: NodeNext`, checks that Flagstage declaration files have no type errors, imports every public entry point, and runs the example. For an umbrella-only example it also fails if the example depends on a `@flagstage/*` package or names one in its source. CI runs both on every pull request, then `pnpm -r publish --dry-run`.
 
 To use the tarballs in your own repository, install them with `file:` specs and add an `overrides` entry for each `@flagstage/*` package and for `flagstage`, as `script/check-consumer.mjs` does.
 
@@ -132,7 +134,7 @@ Maintainers publish with Changesets and the `publish-packages` workflow.
 1. Every pull request that changes behavior adds a changeset with `pnpm changeset`. All packages, private ones and the umbrella included, move together as one fixed group.
 2. Run `pnpm version-packages` and merge the result as a `Version packages` pull request.
 3. Tag that commit `vX.Y.Z` and push the tag. The tag must equal the version of `@flagstage/core`, and `flagstage` has the same version. Tag the merged commit on `main`. The workflow refuses a tag on a commit that is not on `main`, such as the pull request's own commit after a squash merge.
-4. The `publish-packages` workflow runs on that tag. A `build` job type-checks, runs the tests, packs, installs both examples from the tarballs, and uploads the thirteen tarballs. A `publish` job waits for a reviewer to approve the `release` environment, then runs `npm publish` on exactly those tarballs.
+4. The `publish-packages` workflow runs on that tag. A `build` job type-checks, runs the tests, packs, installs every example from the tarballs, and uploads the thirteen tarballs. A `publish` job waits for a reviewer to approve the `release` environment, then runs `npm publish` on exactly those tarballs.
 
 The workflow runs only on a `v*` tag or a manual dispatch. A dispatch defaults to a dry run, which publishes nothing and needs no approval, and a real publish from a dispatch needs the run to start on a `v*` tag. Nothing runs on a push to a branch or on a pull request.
 

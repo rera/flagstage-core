@@ -105,3 +105,4 @@ export {
   type PublishOutcome,
   type PublishRunOptions
 } from "./publish-hooks";
+export { LIVE_PLUGIN_ID, feedFiles, livePlugin } from "./builtin/live";
