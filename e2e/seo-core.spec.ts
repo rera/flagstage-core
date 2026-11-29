@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 
 import { expect, test, type Page } from "@playwright/test";
 
-const source = `http://127.0.0.1:${process.env.E2E_SEO_PORT ?? "4006"}/`;
+const source = `http://127.0.0.1:${process.env.E2E_SEO_PORT ?? "4007"}/`;
 const livePort = Number(process.env.DEV_SITES_PORT ?? 8088);
 const LIVE = "https://harbor.example.com";
 

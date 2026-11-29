@@ -23,122 +23,196 @@ const build = (settings: Record<string, unknown>, html: string) => {
 };
 
 describe("rendering", () => {
-  it("expands a directive into a link that stays in the page, with no request to the video service", () => {
+  it("expands a directive into a link in a marker that stays in the page, with no request to the service", () => {
     const { out } = build(
       {},
-      page('<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Venue tour" -->')
+      page('<!--#embed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" title="Venue tour" -->')
     );
-    expect(out).toContain(
-      '<a class="fs-embed-link" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ">Watch: Venue tour</a>'
-    );
+    expect(out).toContain('data-embed="link"');
     expect(out).toContain('data-provider="youtube"');
+    expect(out).toContain(
+      '<a class="fs-embed-link" href="https://www.youtube.com/watch?v=dQw4w9WgXcQ">Venue tour</a>'
+    );
     expect(out).not.toContain("<iframe");
     expect(out).not.toContain("<!--#embed");
   });
 
-  it("keeps a facade-off player behind consent instead of putting a provider iframe in the page", () => {
+  it("still reads the older provider and id directive", () => {
+    const { out } = build(
+      {},
+      page('<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Venue tour" -->')
+    );
+    expect(out).toContain('data-url="https://www.youtube.com/watch?v=dQw4w9WgXcQ"');
+    const vimeo = build({}, page('<!--#embed provider="vimeo" id="123456789" -->')).out;
+    expect(vimeo).toContain('data-url="https://vimeo.com/123456789"');
+    expect(vimeo).toContain(">Vimeo link</a>");
+  });
+
+  it("keeps a provider iframe out of the page, and names the consent category in the loader", () => {
     const { out, files } = build(
       { facade: false, consent: "marketing" },
-      page('<!--#embed provider="youtube" id="dQw4w9WgXcQ" -->')
+      page('<!--#embed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" -->')
     );
     expect(out).not.toContain("<iframe");
     const loader = files.get("_flagstage/islands.js") ?? "";
     expect(loader).toContain('"consent":"marketing"');
-    expect(loader).toContain("https://www.youtube-nocookie.com/embed/{id}");
+    expect(loader).toContain('"facade":false');
   });
 
-  it("uses youtube.com when privacy is off, and the Vimeo player address", () => {
-    const source = (settings: Record<string, unknown>, directive: string) =>
-      build(settings, page(directive)).files.get("_flagstage/islands.js") ?? "";
+  it("escapes the title, drops directives with no usable address, and keeps a plain link for a service the site did not allow", () => {
+    const settings = getPlugin("embeds")!.settings.parse({ providers: ["youtube"] }) as never;
     expect(
-      source(
-        { facade: false, privacy: false },
-        '<!--#embed provider="youtube" id="abcdefghijk" -->'
-      )
-    ).toContain("https://www.youtube.com/embed/{id}");
-    expect(source({ facade: false }, '<!--#embed provider="vimeo" id="123456789" -->')).toContain(
-      "https://player.vimeo.com/video/{id}"
+      renderEmbed('url="https://www.youtube.com/watch?v=abcdefghijk" title=\'a "b" <c>\'', settings)
+    ).toContain("a &quot;b&quot; &lt;c&gt;");
+    expect(renderEmbed('provider="youtube" id="../x"', settings)).toBe("");
+    expect(renderEmbed('url="javascript:alert(1)"', settings)).toBe("");
+    expect(renderEmbed('url="https://user:pw@www.youtube.com/watch?v=abcdefghijk"', settings)).toBe(
+      ""
     );
+    expect(renderEmbed('provider="myspace" id="123456"', settings)).toBe("");
+    const plain = renderEmbed('url="https://vimeo.com/123456" title="Reel"', settings);
+    expect(plain).toBe('<a class="fs-embed-link" href="https://vimeo.com/123456">Reel</a>');
+    expect(renderEmbed('url="https://media.example.org/v/9"', settings)).not.toContain(
+      "data-embed"
+    );
+    const open = getPlugin("embeds")!.settings.parse({}) as never;
+    expect(renderEmbed('url="https://media.example.org/v/9"', open)).toContain('data-embed="link"');
   });
 
-  it("escapes the title, drops malformed directives, and keeps a safe link for a provider the site did not allow", () => {
-    const settings = { providers: ["youtube"] };
-    const parse = getPlugin("embeds")!.settings.parse(settings) as never;
-    expect(renderEmbed('provider="youtube" id="abcdefghijk" title=\'a "b" <c>\'', parse)).toContain(
-      "a &quot;b&quot; &lt;c&gt;"
+  it("allows a service by host as well as by id", () => {
+    const settings = getPlugin("embeds")!.settings.parse({
+      providers: ["media.example.org"]
+    }) as never;
+    expect(renderEmbed('url="https://www.media.example.org/v/9"', settings)).toContain(
+      'data-embed="link"'
     );
-    expect(renderEmbed('provider="youtube" id="../x"', parse)).toBe("");
-    expect(renderEmbed('provider="vimeo" id="123456"', parse)).toContain(
-      'href="https://vimeo.com/123456"'
-    );
-    expect(renderEmbed('provider="myspace" id="123456"', parse)).toBe("");
+    expect(
+      renderEmbed('url="https://www.youtube.com/watch?v=abcdefghijk"', settings)
+    ).not.toContain("data-embed");
   });
 
-  it("writes one play module, gated on the chosen consent category, with player addresses", () => {
-    const { files, out } = build(
-      { consent: "marketing", providers: ["youtube"] },
-      page("<p>x</p>")
-    );
+  it("writes one play module, gated on the chosen consent category", () => {
+    const { files, out } = build({ consent: "marketing" }, page("<p>x</p>"));
     const loader = files.get("_flagstage/islands.js") ?? "";
     expect(loader).toContain('"consent":"marketing"');
-    expect(loader).toContain("https://www.youtube-nocookie.com/embed/{id}?autoplay=1");
-    expect(loader).not.toContain("vimeo");
+    expect(loader).toContain('"facade":true');
     expect(out).toContain("/_flagstage/islands.js");
   });
 
-  it("does not create a player after the visitor revokes consent", () => {
-    const { files } = build(
-      { consent: "marketing", providers: ["youtube"] },
-      page('<!--#embed provider="youtube" id="dQw4w9WgXcQ" -->')
-    );
+  type FakeNode = {
+    src?: string;
+    hidden?: boolean;
+    className?: string;
+    children: FakeNode[];
+    attrs: Map<string, string>;
+    setAttribute(name: string, value: string): void;
+    getAttribute(name: string): string | null | undefined;
+    appendChild(node: FakeNode): void;
+    addEventListener?(event: string, handler: () => void): void;
+    querySelector?(selector: string): FakeNode | null;
+    parentNode?: { insertBefore(node: FakeNode, before: FakeNode): void };
+    textContent?: string;
+  };
+
+  function runModule(options: {
+    attrs: Record<string, string>;
+    config: { facade: boolean; consent: string };
+    granted: () => boolean;
+  }) {
+    const { files } = build({}, page("<p>x</p>"));
     const source = [...files].find(([path]) => path.startsWith("_flagstage/m/embeds"))?.[1] ?? "";
-    let click: (() => void) | undefined;
-    const frames: Array<{ src?: string }> = [];
-    const link = {
-      hidden: false,
-      parentNode: { insertBefore: () => undefined }
+    const clicks: Array<() => void> = [];
+    const frames: FakeNode[] = [];
+    const inserted: FakeNode[] = [];
+    const node = (attrs: Record<string, string> = {}): FakeNode => {
+      const map = new Map(Object.entries(attrs));
+      return {
+        children: [],
+        attrs: map,
+        setAttribute: (name, value) => void map.set(name, value),
+        getAttribute: (name) => map.get(name),
+        appendChild(child) {
+          this.children.push(child);
+        }
+      };
     };
-    const box = {
-      textContent: "",
-      getAttribute: (name: string) =>
-        ({ "data-provider": "youtube", "data-id": "dQw4w9WgXcQ", "data-title": "Tour" })[name],
-      setAttribute: () => undefined,
-      querySelector: () => link,
-      appendChild: (node: { src?: string }) => void frames.push(node)
-    };
+    const thumb = node();
+    const link = node();
+    link.querySelector = (selector) => (selector === "img" ? thumb : null);
+    link.parentNode = { insertBefore: (added) => void inserted.push(added) };
+    const box = node(options.attrs);
+    box.querySelector = () => link;
+    box.appendChild = (child) => void frames.push(child);
     const context = vm.createContext({
       document: {
         querySelectorAll: () => [box],
-        createElement: (name: string) =>
-          name === "button"
-            ? {
-                addEventListener: (_event: string, handler: () => void) => {
-                  click = handler;
-                }
-              }
-            : { setAttribute: () => undefined }
+        createElement: (name: string) => {
+          const created = node();
+          if (name === "button") {
+            created.addEventListener = (_event, handler) => void clicks.push(handler);
+          }
+          return created;
+        }
       },
-      Array,
-      encodeURIComponent
+      Array
     });
     const run = vm.runInContext(`(${source.replace("export default", "")})`, context) as (
       config: object,
       context: object
     ) => void;
-    let granted = true;
-    run(
-      {
-        facade: true,
-        consent: "marketing",
-        players: {
-          youtube: "https://www.youtube-nocookie.com/embed/{id}?autoplay=1"
-        }
-      },
-      { consent: { has: () => granted } }
-    );
-    granted = false;
-    click?.();
+    run(options.config, { consent: { has: () => options.granted() } });
+    return { box, link, frames, inserted, clicks, thumb };
+  }
+
+  const facadeAttrs = {
+    "data-embed": "facade",
+    "data-src": "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ",
+    "data-autoplay": "autoplay=1",
+    "data-title": "Tour"
+  };
+
+  it("swaps the player in only when the play button is pressed, with autoplay and a sandbox", () => {
+    const { frames, inserted, clicks, link, thumb } = runModule({
+      attrs: facadeAttrs,
+      config: { facade: true, consent: "marketing" },
+      granted: () => true
+    });
     expect(frames).toEqual([]);
+    expect(link.hidden).toBe(true);
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]?.children[0]).toBe(thumb);
+    clicks[0]?.();
+    expect(frames).toHaveLength(1);
+    expect(frames[0]?.src).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1");
+    expect(frames[0]?.attrs.get("sandbox")).toContain("allow-scripts");
+    expect(frames[0]?.attrs.get("referrerpolicy")).toBe("strict-origin-when-cross-origin");
+  });
+
+  it("does not create a player after the visitor revokes consent", () => {
+    let granted = true;
+    const { frames, clicks } = runModule({
+      attrs: facadeAttrs,
+      config: { facade: true, consent: "marketing" },
+      granted: () => granted
+    });
+    granted = false;
+    clicks[0]?.();
+    expect(frames).toEqual([]);
+  });
+
+  it("puts the player straight in, without autoplay, when the facade is off, and refuses a non-https address", () => {
+    const direct = runModule({
+      attrs: facadeAttrs,
+      config: { facade: false, consent: "functional" },
+      granted: () => true
+    });
+    expect(direct.frames[0]?.src).toBe("https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ");
+    const insecure = runModule({
+      attrs: { ...facadeAttrs, "data-src": "http://www.youtube.com/embed/dQw4w9WgXcQ" },
+      config: { facade: false, consent: "functional" },
+      granted: () => true
+    });
+    expect(insecure.frames).toEqual([]);
   });
 });
 
@@ -150,32 +224,36 @@ describe("discovery", () => {
       pages: [{ path: "a/index.html", html: page(html) }]
     });
 
-  it("replaces YouTube and Vimeo iframes with directives and records the providers", () => {
+  it("replaces known services' iframes with directives and turns the plugin on", () => {
     const result = found(
-      '<p>Hi</p><iframe width="560" src="https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0" title="Tour" allowfullscreen></iframe><iframe src="https://player.vimeo.com/video/123456789"></iframe>'
+      '<p>Hi</p><iframe width="560" src="https://www.youtube.com/embed/dQw4w9WgXcQ?rel=0" title="Tour" allowfullscreen></iframe><iframe src="https://player.vimeo.com/video/123456789"></iframe><iframe src="https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC?utm_source=oembed"></iframe>'
     );
     const html = result.replaced.get("a/index.html") ?? "";
-    expect(html).toContain('<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Tour" -->');
-    expect(html).toContain('<!--#embed provider="vimeo" id="123456789" -->');
+    expect(html).toContain(
+      '<!--#embed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" title="Tour" -->'
+    );
+    expect(html).toContain('<!--#embed url="https://vimeo.com/123456789" -->');
+    expect(html).toContain(
+      '<!--#embed url="https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC" -->'
+    );
     expect(html).not.toContain("<iframe");
-    expect(result.config.plugins.embeds?.settings).toEqual({ providers: ["youtube", "vimeo"] });
+    expect(result.config.plugins.embeds).toEqual({ enabled: true, settings: {}, source: "import" });
+    expect(result.claims.map((claim) => claim.label)).toEqual(["youtube", "vimeo", "spotify"]);
   });
 
-  it("handles the privacy address and a self-closed or unclosed-looking iframe, and leaves other iframes alone", () => {
+  it("handles the privacy address and a self-closed iframe, and leaves other iframes alone", () => {
     const result = found(
       '<iframe src="https://www.youtube-nocookie.com/embed/abcdefghijk"/><iframe src="https://maps.example.com/embed/xyz"></iframe>'
     );
     const html = result.replaced.get("a/index.html") ?? "";
-    expect(html).toContain('id="abcdefghijk"');
+    expect(html).toContain("watch?v=abcdefghijk");
     expect(html).toContain("maps.example.com");
-    expect(result.config.plugins.embeds?.settings).toEqual({ providers: ["youtube"] });
   });
 
-  it("does not claim lookalike provider hostnames", () => {
+  it("does not claim lookalike hostnames or an iframe that is not on the page", () => {
     const result = found(
       '<iframe src="https://attacker.youtube.com/embed/dQw4w9WgXcQ"></iframe><iframe src="https://player.vimeo.com.attacker.test/video/123456789"></iframe>'
     );
-
     expect(result.claims).toEqual([]);
     expect(result.replaced.size).toBe(0);
     expect(result.config.plugins.embeds).toBeUndefined();

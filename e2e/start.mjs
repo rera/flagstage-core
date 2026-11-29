@@ -137,9 +137,14 @@ const fixture = createServer((_req, res) => {
   }
   if (path.startsWith("/api/scores/")) {
     const ok =
-      _req.headers.origin === "https://www.example.com" && _req.headers["x-api-key"] === "e2e-admin-key";
+      _req.headers.origin === "https://www.example.com" &&
+      _req.headers["x-api-key"] === "e2e-admin-key";
     res.writeHead(ok ? 200 : 403, { "content-type": "application/json" });
-    res.end(JSON.stringify(ok ? { event: path.split("/").pop(), results: ["Item A"] } : { error: "forbidden" }));
+    res.end(
+      JSON.stringify(
+        ok ? { event: path.split("/").pop(), results: ["Item A"] } : { error: "forbidden" }
+      )
+    );
     return;
   }
   if (path !== "/") {
@@ -317,7 +322,9 @@ function storyLinks(from, to) {
   const rows = [];
   for (let n = to; n >= from; n -= 1) {
     const id = String(n).padStart(2, "0");
-    rows.push(`<li><a href="/story/${id}">Story ${id}</a> <time datetime="${storyDay(n)}">${storyDay(n)}</time></li>`);
+    rows.push(
+      `<li><a href="/story/${id}">Story ${id}</a> <time datetime="${storyDay(n)}">${storyDay(n)}</time></li>`
+    );
   }
   return rows.join("");
 }
@@ -329,22 +336,53 @@ const stories = createServer((req, res) => {
     res.end(body);
   };
   if (url.pathname === "/") {
-    return send(200, storiesPage("Stories home", `<main><h1>Stories home</h1><nav aria-label="Archive"><ul>${storyLinks(1, storyCount)}</ul></nav></main>`));
+    return send(
+      200,
+      storiesPage(
+        "Stories home",
+        `<main><h1>Stories home</h1><nav aria-label="Archive"><ul>${storyLinks(1, storyCount)}</ul></nav></main>`
+      )
+    );
   }
   if (url.pathname === "/stories/all") {
     const offset = Math.max(0, Number(url.searchParams.get("offset") ?? "0") || 0);
     const high = storyCount - offset;
-    const pager = [1, 2, 3].map((n) => `<a href="/stories/all${n === 1 ? "" : `?offset=${(n - 1) * 12}`}">${n}</a>`).join("");
-    return send(200, storiesPage("All stories", `<main><h1>All stories</h1><ul>${storyLinks(Math.max(1, high - 11), high)}</ul><nav class="pagination">${pager}</nav></main>`));
+    const pager = [1, 2, 3]
+      .map((n) => `<a href="/stories/all${n === 1 ? "" : `?offset=${(n - 1) * 12}`}">${n}</a>`)
+      .join("");
+    return send(
+      200,
+      storiesPage(
+        "All stories",
+        `<main><h1>All stories</h1><ul>${storyLinks(Math.max(1, high - 11), high)}</ul><nav class="pagination">${pager}</nav></main>`
+      )
+    );
   }
   const story = /^\/story\/(\d\d)$/.exec(url.pathname);
   if (story) {
     const n = Number(story[1]);
-    const ld = JSON.stringify({ "@type": "NewsArticle", headline: `Story ${story[1]}`, datePublished: storyDay(n) });
-    return send(200, storiesPage(`Story ${story[1]}`, `<main><article><h1>Story ${story[1]}</h1><p>Story ${story[1]} tells one visit.</p></article></main>`, `<script type="application/ld+json">${ld}</script>`));
+    const ld = JSON.stringify({
+      "@type": "NewsArticle",
+      headline: `Story ${story[1]}`,
+      datePublished: storyDay(n)
+    });
+    return send(
+      200,
+      storiesPage(
+        `Story ${story[1]}`,
+        `<main><article><h1>Story ${story[1]}</h1><p>Story ${story[1]} tells one visit.</p></article></main>`,
+        `<script type="application/ld+json">${ld}</script>`
+      )
+    );
   }
   if (url.pathname === "/watch") {
-    return send(200, storiesPage("Watch", `<main><h1>Watch</h1><p>The venue tour.</p><iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Venue tour" allowfullscreen></iframe></main>`));
+    return send(
+      200,
+      storiesPage(
+        "Watch",
+        `<main><h1>Watch</h1><p>The venue tour.</p><iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Venue tour" allowfullscreen></iframe></main>`
+      )
+    );
   }
   return send(404, "not found", "text/plain");
 });
@@ -414,7 +452,7 @@ const images = createServer((req, res) => {
 });
 await new Promise((resolve) => images.listen(Number(imagesPort), "127.0.0.1", resolve));
 
-const seoPort = process.env.E2E_SEO_PORT ?? "4006";
+const seoPort = process.env.E2E_SEO_PORT ?? "4007";
 const seoLive = "https://harbor.example.com";
 const seoLd = JSON.stringify({
   "@context": "https://schema.org",
@@ -479,10 +517,102 @@ const seoSource = createServer((req, res) => {
 });
 await new Promise((resolve) => seoSource.listen(Number(seoPort), "127.0.0.1", resolve));
 
+const embedsPort = process.env.E2E_EMBEDS_PORT ?? "4006";
+
+const thumbs = new Map([
+  ["/thumb/youtube.jpg", await photo(320, 180, { r: 200, g: 30, b: 30 })],
+  ["/thumb/vimeo.jpg", await photo(320, 180, { r: 30, g: 160, b: 200 })],
+  ["/thumb/spotify.jpg", await photo(320, 180, { r: 30, g: 200, b: 90 })]
+]);
+
+const embedFrame = (src) => `<iframe src="${src}" width="480" height="270"></iframe>`;
+
+// Stands in for the video services' oEmbed endpoints. Publish reaches it through FLAGSTAGE_OEMBED_API_BASE.
+const oembedAnswers = {
+  youtube: {
+    "https://www.youtube.com/watch?v=dQw4w9WgXcQ": {
+      type: "video",
+      title: "Venue tour",
+      provider_name: "YouTube",
+      width: 480,
+      height: 270,
+      thumbnail_url: `http://127.0.0.1:${embedsPort}/thumb/youtube.jpg`,
+      thumbnail_width: 320,
+      thumbnail_height: 180,
+      html: embedFrame("https://www.youtube.com/embed/dQw4w9WgXcQ?feature=oembed")
+    }
+  },
+  vimeo: {
+    "https://vimeo.com/123456789": {
+      type: "video",
+      title: "Harbor reel",
+      provider_name: "Vimeo",
+      width: 480,
+      height: 270,
+      thumbnail_url: `http://127.0.0.1:${embedsPort}/thumb/vimeo.jpg`,
+      thumbnail_width: 320,
+      thumbnail_height: 180,
+      html: embedFrame("https://player.vimeo.com/video/123456789?h=abcdef1234")
+    }
+  },
+  spotify: {
+    "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC": {
+      type: "rich",
+      title: "Quiet Trail",
+      provider_name: "Spotify",
+      width: 456,
+      height: 152,
+      thumbnail_url: `http://127.0.0.1:${embedsPort}/thumb/spotify.jpg`,
+      thumbnail_width: 320,
+      thumbnail_height: 180,
+      html: embedFrame("https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC")
+    }
+  }
+};
+
+const embedsHome = `<!doctype html><html lang="en"><head><title>Harbor talks</title></head><body><header><a href="/">Harbor talks</a></header><main><h1>Harbor talks</h1>
+<iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Venue tour" allowfullscreen></iframe>
+<iframe width="560" height="315" src="https://player.vimeo.com/video/123456789" allowfullscreen></iframe>
+<iframe width="560" height="152" src="https://open.spotify.com/embed/track/4uLU6hMCjMI75M1A2tKUQC"></iframe>
+<iframe width="560" height="315" src="https://www.youtube.com/embed/aaaaaaaaaaa" title="Old clip" allowfullscreen></iframe>
+<iframe width="560" height="315" src="https://maps.example.com/embed/harbor" title="Harbor map"></iframe>
+</main><footer>Talks footer</footer></body></html>`;
+
+const embeds = createServer((req, res) => {
+  const url = new URL(req.url ?? "/", "http://127.0.0.1");
+  const thumb = thumbs.get(url.pathname);
+  if (thumb) {
+    res.writeHead(200, { "content-type": "image/jpeg" });
+    res.end(thumb);
+    return;
+  }
+  const service = /^\/oembed\/([a-z]+)$/.exec(url.pathname)?.[1];
+  if (service) {
+    const answer = oembedAnswers[service]?.[url.searchParams.get("url") ?? ""];
+    res.writeHead(answer ? 200 : 404, { "content-type": "application/json" });
+    res.end(JSON.stringify(answer ?? { error: "not found" }));
+    return;
+  }
+  if (url.pathname === "/sitemap.xml") {
+    res.writeHead(200, { "content-type": "application/xml" });
+    res.end(`<urlset><url><loc>http://127.0.0.1:${embedsPort}/</loc></url></urlset>`);
+    return;
+  }
+  if (url.pathname === "/") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(embedsHome);
+    return;
+  }
+  res.writeHead(404, { "content-type": "text/plain" });
+  res.end("not found");
+});
+await new Promise((resolve) => embeds.listen(Number(embedsPort), "127.0.0.1", resolve));
+
 const env = {
   ...process.env,
   FLAGSTAGE_CONTENTFUL_API_BASE: `http://127.0.0.1:${contentfulPort}`,
   FLAGSTAGE_ALLOW_PRIVATE_FETCH: "1",
+  FLAGSTAGE_OEMBED_API_BASE: `http://127.0.0.1:${embedsPort}`,
   PATH: `${join(process.cwd(), "e2e/bin")}${delimiter}${process.env.PATH ?? ""}`,
   DATABASE_URL: databaseUrl,
   BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET ?? "local-dev-secret-that-is-long-enough",
@@ -522,6 +652,7 @@ function shutdown(code) {
   stories.close();
   images.close();
   seoSource.close();
+  embeds.close();
   wordpress.close();
   for (const child of children) child.kill("SIGTERM");
   setTimeout(() => process.exit(code), 500);
