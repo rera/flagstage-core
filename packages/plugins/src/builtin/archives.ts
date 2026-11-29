@@ -118,10 +118,26 @@ function termsOf(
       const key = slugify(term);
       const entry = terms.get(key);
       if (!entry) terms.set(key, { label: term, pages: [page] });
-      else if (!entry.pages.includes(page)) entry.pages.push(page);
+      else {
+        if (termIdentity(entry.label) !== termIdentity(term)) {
+          throw new CollectionsError(
+            `Taxonomy terms "${entry.label}" and "${term}" both use the archive slug "${key}".`
+          );
+        }
+        if (!entry.pages.includes(page)) entry.pages.push(page);
+      }
     }
   }
   return terms;
+}
+
+function termIdentity(term: string): string {
+  return term
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/\s+/g, " ");
 }
 
 function defaultPage(readFile: (path: string) => string | null): string {

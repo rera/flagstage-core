@@ -82,6 +82,24 @@ describe("archive generation", () => {
     expect([...out.keys()]).toEqual(["series/green-school/index.html"]);
   });
 
+  it("rejects distinct taxonomy terms that collide at one archive path", () => {
+    const pb = PluginBuild.create({
+      configText: JSON.stringify({
+        version: 1,
+        plugins: {
+          archives: {
+            enabled: true,
+            settings: { archives: [{ taxonomy: "tags", base: "/tags/{term}" }] }
+          }
+        }
+      }),
+      readFile: () => null
+    });
+    pb?.page("cpp.html", article("C++", { keywords: "C++" }));
+    pb?.page("csharp.html", article("C#", { keywords: "C#" }));
+    expect(() => pb?.finish()).toThrow(/terms "C\+\+" and "C#" both use the archive slug "c"/);
+  });
+
   it("only lists the pages of the collection it is tied to", () => {
     const { out } = build({
       archives: [{ collection: "tips-only", taxonomy: "category", base: "/c/{term}" }],
