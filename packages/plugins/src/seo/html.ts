@@ -1,9 +1,14 @@
 import { decodeEntities, readAttributes } from "../facts";
 
+/** Every `<name>` tag, with its attributes in group 1. A quoted value may hold a `>`. */
+export function tagPattern(name: "meta" | "link"): RegExp {
+  return new RegExp(`<${name}\\b((?:"[^"]*"|'[^']*'|[^'">])*?)\\/?>`, "gi");
+}
+
 /** Every `<meta>` in the page by lowercase `property` or `name`. The first one wins and empty ones are ignored. */
 export function metaMap(html: string): Map<string, string> {
   const map = new Map<string, string>();
-  for (const tag of html.matchAll(/<meta\b([^>]*?)\/?>/gi)) {
+  for (const tag of html.matchAll(tagPattern("meta"))) {
     const attrs = readAttributes(tag[1] ?? "");
     const key = (attrs.get("property") ?? attrs.get("name") ?? "").toLowerCase();
     const content = (attrs.get("content") ?? "").trim();
@@ -13,7 +18,7 @@ export function metaMap(html: string): Map<string, string> {
 }
 
 export function canonicalOf(html: string): string {
-  for (const tag of html.matchAll(/<link\b([^>]*?)\/?>/gi)) {
+  for (const tag of html.matchAll(tagPattern("link"))) {
     const attrs = readAttributes(tag[1] ?? "");
     const rel = (attrs.get("rel") ?? "").toLowerCase().split(/\s+/);
     if (rel.includes("canonical")) return (attrs.get("href") ?? "").trim();

@@ -208,6 +208,19 @@ describe("what a page already says is never changed", () => {
     expect(metas(out).get("twitter:image")).toBe(`${ORIGIN}/img/own.jpg`);
   });
 
+  it("reads a tag whose quoted value holds a >, and does not add a second one", () => {
+    const page = bare(
+      `<h1>Prices</h1><p>${PARAGRAPH}</p>`,
+      '<title>Prices</title><meta name="description" content="Tours > $10 every day"><link href="/p?a>b" rel="canonical">'
+    );
+    for (const mode of ["import", "publish"] as const) {
+      const out = enhanceHtml(page, "prices/index.html", settings(), mode);
+      expect(out.match(/name="description"/g)).toHaveLength(1);
+      expect(out.match(/rel="canonical"/g)).toHaveLength(1);
+      expect(metas(out).get("og:description")).toBe("Tours &gt; $10 every day");
+    }
+  });
+
   it("changes nothing when run again on its own output", () => {
     const first = enhanceHtml(own, "a/index.html", settings(), "publish");
     expect(enhanceHtml(first, "a/index.html", settings(), "publish")).toBe(first);
@@ -526,6 +539,18 @@ describe("a page's own SEO", () => {
     const cleared = setPageSeo(again, { description: "", noindex: false });
     expect(cleared).not.toContain('name="description"');
     expect(cleared).not.toContain("noindex");
+  });
+
+  it("replaces a whole tag whose quoted value holds a >", () => {
+    const own = bare(
+      "<h1>Prices</h1>",
+      '<title>Prices</title><meta name="description" content="Tours > $10"><link href="/p?a>b" rel="canonical">'
+    );
+    const set = setPageSeo(own, { description: "Tours from ten dollars", canonical: "/prices/" });
+    expect(set).toContain(
+      '<head><title>Prices</title><meta name="description" content="Tours from ten dollars"><link rel="canonical" href="/prices/"><meta property="og:description"'
+    );
+    expect(set.match(/rel="canonical"/g)).toHaveLength(1);
   });
 
   it("refuses an empty title, a relative image, and a page with no head", () => {

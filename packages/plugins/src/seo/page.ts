@@ -1,5 +1,5 @@
 import { escapeHtml, readAttributes } from "../facts";
-import { canonicalOf, metaMap, textOf } from "./html";
+import { canonicalOf, metaMap, tagPattern, textOf } from "./html";
 import { enhanceHtml } from "./enhance";
 import type { SeoSettings } from "./settings";
 
@@ -34,8 +34,8 @@ export class PageSeoError extends Error {
   }
 }
 
-function metaKey(tag: string): string {
-  const attrs = readAttributes(tag.replace(/^<meta\b/i, "").replace(/\/?>$/, ""));
+function metaKey(raw: string): string {
+  const attrs = readAttributes(raw);
   return (attrs.get("property") ?? attrs.get("name") ?? "").toLowerCase();
 }
 
@@ -47,8 +47,8 @@ function withMeta(
 ): string {
   let found = false;
   const tag = value === null ? "" : `<meta ${kind}="${key}" content="${escapeHtml(value)}">`;
-  const out = html.replace(/<meta\b[^>]*>/gi, (existing) => {
-    if (metaKey(existing) !== key) return existing;
+  const out = html.replace(tagPattern("meta"), (existing, raw: string) => {
+    if (metaKey(raw) !== key) return existing;
     if (found) return "";
     found = true;
     return tag;
@@ -60,8 +60,8 @@ function withMeta(
 function withCanonical(html: string, href: string | null): string {
   let found = false;
   const tag = href === null ? "" : `<link rel="canonical" href="${escapeHtml(href)}">`;
-  const out = html.replace(/<link\b[^>]*>/gi, (existing) => {
-    const attrs = readAttributes(existing.replace(/^<link\b/i, "").replace(/\/?>$/, ""));
+  const out = html.replace(tagPattern("link"), (existing, raw: string) => {
+    const attrs = readAttributes(raw);
     if (!(attrs.get("rel") ?? "").toLowerCase().split(/\s+/).includes("canonical")) {
       return existing;
     }
