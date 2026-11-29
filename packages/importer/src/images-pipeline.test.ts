@@ -342,6 +342,92 @@ describe("the same asset pipeline for every importer", () => {
     }
   }, 60_000);
 
+  it("still pulls out a shared sidebar with an image when pages have different numbers of images", async () => {
+    const origin = "https://example.test";
+    const badge = new Uint8Array(
+      await sharp({ create: { width: 400, height: 400, channels: 3, background: "#225588" } })
+        .jpeg()
+        .toBuffer()
+    );
+    const hero = new Uint8Array(
+      await sharp({ create: { width: 1600, height: 900, channels: 3, background: "#885522" } })
+        .jpeg()
+        .toBuffer()
+    );
+    const sidebar =
+      '<aside class="sidebar"><h2>About the harbor club</h2><p>We sail every weekend from the north dock, all year round.</p><a href="/join/">Join</a> <a href="/events/">Events</a> <a href="/contact/">Contact</a><img src="/photos/badge.jpg" alt="Club badge"></aside>';
+    const withSidebar = (main: string) =>
+      `<!doctype html><html><head><title>Harbor club</title></head><body><main>${main}</main>${sidebar}</body></html>`;
+    const paths = ["/", "/join/", "/events/", "/contact/"];
+    const answers: Record<string, { body: string | Uint8Array; type: string }> = {
+      [`${origin}/robots.txt`]: { body: "User-agent: *\nAllow: /", type: "text/plain" },
+      [`${origin}/sitemap.xml`]: {
+        body: `<urlset>${paths.map((path) => `<url><loc>${origin}${path}</loc></url>`).join("")}</urlset>`,
+        type: "application/xml"
+      },
+      [`${origin}/`]: {
+        body: withSidebar('<h1>Home</h1><img src="/photos/hero.jpg" alt="Hero">'),
+        type: "text/html"
+      },
+      [`${origin}/join/`]: { body: withSidebar("<h1>Join</h1><p>Forms.</p>"), type: "text/html" },
+      [`${origin}/events/`]: {
+        body: withSidebar('<h1>Events</h1><img src="/photos/hero.jpg" alt="Regatta">'),
+        type: "text/html"
+      },
+      [`${origin}/contact/`]: {
+        body: withSidebar("<h1>Contact</h1><p>Write to us.</p>"),
+        type: "text/html"
+      },
+      [`${origin}/photos/badge.jpg`]: { body: badge, type: "image/jpeg" },
+      [`${origin}/photos/hero.jpg`]: { body: hero, type: "image/jpeg" }
+    };
+    const fetchPage = async (url: string): Promise<Fetched> => {
+      const full = new URL(url).toString();
+      const hit = answers[full] ?? answers[`${full}/`];
+      if (!hit) return { status: 404, body: new Uint8Array(), contentType: "text/plain" };
+      return {
+        status: 200,
+        body: typeof hit.body === "string" ? ENC.encode(hit.body) : hit.body,
+        contentType: hit.type
+      };
+    };
+    const { db, client } = await database("sidebar", {});
+    try {
+      const store = memoryStore();
+      await runImport({
+        db,
+        store,
+        siteId: "sidebar",
+        importRunId: "run",
+        sourceUrl: origin,
+        appOrigin: "https://app.example.com",
+        caps: { maxDepth: 2 },
+        source: "public",
+        fetchPage
+      });
+      const row = (await db.select().from(snapshot).where(eq(snapshot.siteId, "sidebar")))[0];
+      const files = await readSourceFiles(store, row?.storagePrefix ?? "");
+      const fragments = [...files.entries()].filter(
+        ([path, body]) => path.startsWith("_inc/") && TEXT.decode(body).includes("Club badge")
+      );
+      expect(fragments).toHaveLength(1);
+      const [fragmentPath, fragment] = fragments[0] ?? ["", new Uint8Array()];
+      expect(TEXT.decode(fragment)).toMatch(/alt="Club badge" width="400" height="400"/);
+      for (const path of [
+        "index.html",
+        "join/index.html",
+        "events/index.html",
+        "contact/index.html"
+      ]) {
+        const html = TEXT.decode(files.get(path) ?? new Uint8Array());
+        expect(html, path).not.toContain("Club badge");
+        expect(html, path).toContain(`<!--#include virtual="/${fragmentPath}"`);
+      }
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
+
   it("takes the host from the Images plugin settings the site already has", async () => {
     const origin = "https://example.test";
     const { db, client } = await database("conf", {});

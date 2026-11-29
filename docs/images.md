@@ -126,7 +126,7 @@ export const exampleStep: HtmlStep = {
 };
 ```
 
-Add it to `IMPORT_HTML_STEPS`. Steps run in order, each on the output of the one before. A step adds to the markup and never removes what the page said. It reads one page at a time and writes no file, so a site of any size is rewritten in constant memory. Running a step on its own output must change nothing, because publish runs the same rules over the same pages later.
+Add it to `IMPORT_HTML_STEPS`. Steps run in order, each on the output of the one before. They run after shared blocks such as the header, footer, and sidebar are pulled out into `_inc/`, so each fragment there is rewritten once as a file of its own, and a page has an `<!--#include -->` where the block was. A step can then write markup that depends on the page, such as lazy loading, without stopping a block from being shared. A step adds to the markup and never removes what the page said. It reads one page at a time and writes no file, so a site of any size is rewritten in constant memory. Running a step on its own output must change nothing, because publish runs the same rules over the same pages later.
 
 ## Known limits
 
