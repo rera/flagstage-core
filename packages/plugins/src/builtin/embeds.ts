@@ -214,12 +214,12 @@ export const embedsPlugin = registerPlugin({
           evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
         });
       }
-      const unresolved = [];
+      const implicit = [];
       for (const area of findAreas(page.html, ["video"])) {
         const provider = String(area.config.provider ?? "").toLowerCase() as Provider;
         const id = String(area.config.id ?? "");
         if (!PROVIDERS.includes(provider) || !ID[provider].test(id)) {
-          unresolved.push(area);
+          if (Object.keys(area.config).length === 0) implicit.push(area);
           continue;
         }
         claims.push({
@@ -231,8 +231,8 @@ export const embedsPlugin = registerPlugin({
           evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
         });
       }
-      const video = unresolved.length === 1 ? structuredVideo(page.source?.data) : null;
-      const area = unresolved[0];
+      const video = implicit.length === 1 ? structuredVideo(page.source?.data) : null;
+      const area = implicit[0];
       if (video && area) {
         claims.push({
           confidence: 0.9,

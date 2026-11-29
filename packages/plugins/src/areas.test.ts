@@ -106,6 +106,27 @@ describe("plugins claim the areas an importer leaves", () => {
     expect(result.claims).toEqual([]);
   });
 
+  it("does not replace an explicitly unsupported area with another source video", () => {
+    const result = discoverPlugins({
+      importer: "contentful",
+      only: ["embeds"],
+      pages: [
+        {
+          path: "a/index.html",
+          html: page(
+            `<div ${attrs("video:1", "video", { provider: "wistia", id: "abc123456" })}></div>`
+          ),
+          source: {
+            kind: "contentful.entry",
+            data: { fields: { hero: { provider: "youtube", id: "dQw4w9WgXcQ" } } }
+          }
+        }
+      ]
+    });
+    expect(result.claims).toEqual([]);
+    expect(result.replaced.size).toBe(0);
+  });
+
   it("Forms claims a form area without replacing it", () => {
     const result = found(`<div ${attrs("form:1", "form", {})}></div>`, ["forms"]);
     expect(result.claims.map((claim) => claim.label)).toEqual(["form-area"]);
