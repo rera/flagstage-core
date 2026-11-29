@@ -36,6 +36,38 @@ CloudFront limits one key value store to 5 MB (5,242,880 bytes). A key can be 51
 
 The web task role can describe the store, list its keys, and update them. The import task role has no key value store access. A scheduled publish that runs in the chat Lambda checks the per-site limits before it moves the live pointer. The Lambda has no route to the CloudFront API, so the web task writes the keys and applies the shared-store check.
 
+## Plugin edge rules and origin routes
+
+A build writes the rules its plugins emit to `/_flagstage/edge.json`. After a site goes live, publish reads that file from the live prefix and writes it into the same key value store, under keys that carry the site's hostname. The viewer-request function reads them, so a rule applies on the deployed host, not only in preview and `pnpm dev:sites`. A redirect, a rewrite, and a query-string rewrite such as Pagination's `?offset=24` all work this way. A request is rewritten to the numbered file before CloudFront looks in its cache, so each page is cached under its own file.
+
+| Key               | Value                                           |
+| ----------------- | ----------------------------------------------- |
+| `@e:{host}`       | The kinds of rule the host has, from `r w q o`  |
+| `@r:{host}{path}` | `{status} {target}`                             |
+| `@w:{host}{path}` | The target path                                 |
+| `@q:{host}{path}` | JSON list of query-string rewrites for the path |
+| `@o:{host}`       | JSON list of origin routes, in order            |
+
+Every key names one hostname, so a site's rules cannot reach another site on the distribution. A site with no rules has no keys, and publish deletes keys that no rule produces any more. The key and value limits above apply, and publish checks them before the site goes live, so a site whose rules do not fit stays on its old live tree. A site that has a redirect and a rewrite for the same path gets the redirect.
+
+### Origin routes
+
+An origin route keeps a path on an app you already run, such as a Next.js app, while Flagstage serves the rest of the host. A site turns on the Origin routes plugin in its Plugins page and lists routes: a path (`/app` for one path, `/app/*` for everything under it) and an origin (`https://app.example.com`, with an optional port and no path). Routes are per site, saved in the site's draft, and go live with Go live. A route wins over a Flagstage page at the same path, and over redirects and rewrites. The first route that matches is used. At most 16 routes fit one site's key.
+
+Two deployment shapes work.
+
+**Flagstage compiles the routes into its own CloudFront distribution.** The stack has four parameters, `OriginRoutePath1` to `OriginRoutePath4`. Each is a CloudFront path pattern, such as `/app/*`, that becomes a cache behavior with caching off, every method allowed, and the viewer's headers, cookies, and query string passed on. The viewer-request function sends a request that matches a site's route to that site's origin, and the origin's status, headers, and body come back as they are. The behavior has no response function, so nothing rewrites them. Set the patterns when you deploy:
+
+```bash
+ORIGIN_ROUTE_PATHS="/app/*,/api/*" ./deploy.sh
+```
+
+Give the same value on every deploy, because a parameter that is left out goes back to empty. The patterns belong to the distribution, so every site shares them. A site reaches an origin only when its own routes say so, and a request for a path that no route of that site covers is served from the site. Every origin route path a site sets must sit inside one of the stack's patterns. A route outside them does not route: the site serves that path as if the route were not there. Only the pattern behaviors run the routing copy of the function (`OriginRouteFunction`, the same source with `ROUTE_ORIGINS` set to `true`). The default behavior caches by path alone, and a routed request keeps its path, so routing there could put one site's origin response in another site's cache entry. Its copy never switches origin. Keep the patterns wider than the routes, and add both `/app` and `/app/*` to cover a path and everything under it. Nothing checks a site's routes against the patterns, so a route that does not take effect gives no warning.
+
+**Flagstage's bucket is an origin on a distribution you already run.** The existing distribution keeps the app as its default origin and its own behaviors. Add the sites bucket as a second origin with an origin access control, and add a behavior for the paths Flagstage serves. Attach the function in `infra/cloudfront/viewer-request.js` to that behavior as a viewer-request function, with the key value store the web task writes to (`CLOUDFRONT_KVS_ARN`, with `HOSTMAP_DRIVER=cloudfront-kvs`). The file as it is never switches origin. The bucket policy needs a statement that lets that distribution read `s3:GetObject`. In this shape the distribution's own behaviors decide which paths go to the app, so the Origin routes plugin is not needed. Redirects, rewrites, and query-string rewrites still come from the store.
+
+The function's origin switch (`updateRequestOrigin`) is part of CloudFront Functions JavaScript 2.0. Nothing in the test suite calls CloudFront, so the first deploy of an origin route is worth one request through the real distribution.
+
 ## Alarms
 
 Deploying the stack is enough. Failed chat turns, imports, and publishes are written on the existing error log as [CloudWatch embedded metric format](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch_Embedded_Metric_Format_Specification.html) in the `Flagstage` namespace. CloudWatch Logs turns those lines into metrics. There is no `PutMetricData` call. `LOG_LEVEL` must stay at `error` or more verbose (`info` is the default). `fatal` and `silent` drop the lines, and the failure alarms then see no data.

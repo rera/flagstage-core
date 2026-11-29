@@ -637,6 +637,8 @@ export async function approveChange(input: {
   appOrigin?: string;
   /** The CDN invalidation for what the live sync changed. See `syncLive`. */
   invalidate?: (sync: LiveSync) => Promise<void>;
+  /** Runs once the snapshot's output is built and before the site goes live. A throw keeps the old live tree. */
+  beforeLive?: (storagePrefix: string) => Promise<void>;
 }): Promise<
   | {
       ok: true;
@@ -740,6 +742,7 @@ export async function approveChange(input: {
     mode: "later"
   });
   if (!swappedBefore) {
+    await input.beforeLive?.(storagePrefix);
     await notePublishChecks(input.db, request.siteId, checks);
     const swapped = await swapLive(input.db, request.siteId, live, nextId);
     if (!swapped)

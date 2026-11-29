@@ -19,6 +19,8 @@ import {
   type Database
 } from "@flagstage/db";
 import * as schema from "@flagstage/db";
+import { serializeEdgeRules } from "@flagstage/plugins";
+import { MemoryBlobStore } from "@flagstage/storage";
 
 import { publishScheduled } from "./schedule";
 import {
@@ -29,6 +31,8 @@ import {
   publishRedirects,
   redirectKey
 } from "./redirects";
+
+const encoder = new TextEncoder();
 
 async function database() {
   const client = new PGlite();
@@ -192,6 +196,45 @@ describe("publish redirects", () => {
     expect(store.entries.size).toBe(1);
     const notes = await db.select().from(message);
     expect(notes.some((row) => row.body.includes("512 bytes"))).toBe(true);
+  });
+
+  it("does not go live when the snapshot's edge rules do not fit, and leaves the live tree alone", async () => {
+    const db = await database();
+    const { siteId, liveId, draftId } = await fixture(db);
+    const blob = new MemoryBlobStore();
+    await blob.put(`live/${siteId}/index.html`, encoder.encode("<p>old</p>"), "text/html");
+    await blob.put(
+      `snapshots/${siteId}/${draftId}/_flagstage/edge.json`,
+      encoder.encode(
+        serializeEdgeRules([{ kind: "rewrite", from: "/x", to: `/${"y".repeat(1100)}` }])
+      ),
+      "application/json"
+    );
+    const store = memoryRedirectStore({ "docs.localhost/old": "/" });
+    const id = randomUUID();
+    await db.insert(siteSchedule).values({
+      id,
+      siteId,
+      snapshotId: draftId,
+      publishAt: new Date("2026-06-01T14:00:00.000Z"),
+      status: "scheduled"
+    });
+    expect(
+      await publishScheduled(db, id, new Date("2026-06-01T15:00:00.000Z"), blob, {
+        store,
+        hostFor: (slug) => `${slug}.localhost`
+      })
+    ).toBe("skipped");
+    const live = await db.select().from(site).where(eq(site.id, siteId)).limit(1);
+    expect(live[0]?.currentSnapshotId).toBe(liveId);
+    expect((await blob.list(`live/${siteId}/`)).map((entry) => entry.key)).toEqual([
+      `live/${siteId}/index.html`
+    ]);
+    const page = await blob.get(`live/${siteId}/index.html`);
+    expect(new TextDecoder().decode(page?.body)).toBe("<p>old</p>");
+    expect(Object.fromEntries(store.entries)).toEqual({ "docs.localhost/old": "/" });
+    const notes = await db.select().from(message);
+    expect(notes.some((row) => row.body.includes("1 KB"))).toBe(true);
   });
 
   it("leaves the store unchanged when the projected size exceeds the limit", async () => {

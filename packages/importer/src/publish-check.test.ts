@@ -346,6 +346,54 @@ describe("publish checks on go-live", () => {
     await client.close();
   });
 
+  it("runs beforeLive on the built output and stays off the live tree when it throws", async () => {
+    const client = new PGlite();
+    await applyMigrations(client);
+    const db = drizzle(client, { schema: fullSchema }) as unknown as Database;
+    await db.insert(account).values({ id: "acct-gate", name: "Gate", slug: "gate" });
+    await db.insert(site).values({
+      id: "site-gate",
+      accountId: "acct-gate",
+      name: "Gate",
+      slug: "gate",
+      sourceUrl: "https://example.test",
+      status: "importing"
+    });
+    await db.insert(importRun).values({
+      id: "run-gate",
+      siteId: "site-gate",
+      sourceUrl: "https://example.test",
+      status: "queued"
+    });
+    const store = memoryStore();
+    const stored = await storeImport({
+      db,
+      store,
+      siteId: "site-gate",
+      importRunId: "run-gate",
+      result: imported([page("index.html", "/", `<main><h1>Gate</h1><p>${PARAGRAPH}</p></main>`)])
+    });
+    const seen: Array<string | null> = [];
+    await expect(
+      approveImport({
+        db,
+        store,
+        siteId: "site-gate",
+        snapshotId: stored.snapshotId,
+        beforeLive: async (storagePrefix) => {
+          const built = await readPublicFile(store, storagePrefix, "/");
+          seen.push(built ? decoder.decode(built.body) : null);
+          throw new Error("edge rules do not fit");
+        }
+      })
+    ).rejects.toThrow("edge rules do not fit");
+    expect(seen[0]).toContain("<h1>Gate</h1>");
+    const after = await db.select().from(site).where(eq(site.id, "site-gate"));
+    expect(after[0]?.currentSnapshotId).toBeNull();
+    expect([...store.files.keys()].filter((key) => key.startsWith("live/"))).toEqual([]);
+    await client.close();
+  });
+
   it("goes live when a form still posts to the imported site, and keeps that list", async () => {
     const client = new PGlite();
     await applyMigrations(client);

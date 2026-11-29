@@ -8,7 +8,8 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { edgeAction } from "./dev-sites-edge.mjs";
+import { edgeAction, originRoute } from "./dev-sites-edge.mjs";
+import { proxyToOrigin } from "./dev-sites-proxy.mjs";
 
 const root = resolve(process.env.FS_STORAGE_DIR ?? ".data/storage");
 const port = Number(process.env.DEV_SITES_PORT ?? 8088);
@@ -84,7 +85,13 @@ const server = createServer((request, response) => {
   }
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   let pathname = url.pathname;
-  const action = edgeAction(edgeRules(prefix), pathname, url.searchParams);
+  const rules = edgeRules(prefix);
+  const route = originRoute(rules, pathname);
+  if (route) {
+    proxyToOrigin(request, response, route.origin);
+    return;
+  }
+  const action = edgeAction(rules, pathname, url.searchParams);
   if (action?.redirect) {
     response.writeHead(action.status, { location: action.redirect });
     response.end();
