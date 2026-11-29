@@ -98,7 +98,10 @@ const PLAY_MODULE = `export default function (config) {
       box.textContent = "";
       box.appendChild(frame);
     });
-    if (link) link.parentNode.insertBefore(button, link);
+    if (link) {
+      link.parentNode.insertBefore(button, link);
+      link.hidden = true;
+    }
   });
 }
 `;

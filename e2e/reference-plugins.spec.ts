@@ -70,14 +70,14 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
   await still(page, testInfo, "reference-plugins-list");
 
   await page.goto(`${siteBase}/plugins/pagination`);
-  await expect(page.getByLabel("Url scheme")).toHaveValue("offset");
+  await expect(page.getByLabel("URL scheme")).toHaveValue("offset");
   await expect(page.getByLabel("Page size")).toHaveValue("12");
   await expect(page.getByLabel("Mode")).toHaveValue("numbered");
   await expect(page.getByLabel("Groups")).toHaveValue(/"base": "\/stories\/all"/);
   await still(page, testInfo, "pagination-settings");
 
   await page.goto(`${siteBase}/plugins/tags`);
-  await expect(page.getByLabel("Gtm container id")).toHaveValue("GTM-E2E1234");
+  await expect(page.getByLabel("GTM container ID")).toHaveValue("GTM-E2E1234");
   await still(page, testInfo, "tags-settings");
 
   const first = await page.request.get(`${live}/stories/all`);
@@ -138,6 +138,7 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
   );
   const play = page.getByRole("button", { name: "Play: Course tour" });
   await expect(play).toBeVisible();
+  await expect(page.getByRole("link", { name: "Watch: Course tour" })).toBeHidden();
   await still(page, testInfo, "embed-play-button");
   await play.click();
   await expect(page.locator("iframe.fs-embed-frame")).toHaveAttribute(
