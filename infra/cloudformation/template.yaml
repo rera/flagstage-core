@@ -1787,9 +1787,10 @@ Resources:
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              # Built from the name: ChatFunction reads this role's ARN, so a GetAtt here is a cycle.
               - Effect: Allow
                 Action: lambda:InvokeFunction
-                Resource: !GetAtt ChatFunction.Arn
+                Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
 
   ChatFunction:
     Type: AWS::Lambda::Function

@@ -145,6 +145,29 @@ function evaluate(overrides: Record<string, string> = {}) {
   return { params, resources, outputs, missing };
 }
 
+/** Each cycle in the resource graph CloudFormation builds from Ref, GetAtt, Sub, and DependsOn. */
+function dependencyCycles(resources: Record<string, Node>): string[] {
+  const edges = (name: string) =>
+    [
+      ...referencedResources(resources[name]),
+      ...[template.Resources[name].DependsOn ?? []].flat()
+    ].filter((target) => target in resources);
+  const cycles: string[] = [];
+  const state = new Map<string, "open" | "done">();
+  const visit = (name: string, path: string[]) => {
+    if (state.get(name) === "done") return;
+    if (state.get(name) === "open") {
+      cycles.push([...path.slice(path.indexOf(name)), name].join(" -> "));
+      return;
+    }
+    state.set(name, "open");
+    for (const target of edges(name)) visit(target, [...path, name]);
+    state.set(name, "done");
+  };
+  for (const name of Object.keys(resources)) visit(name, []);
+  return cycles;
+}
+
 const ZONE = "Z0123456789ABCDEFGHIJ";
 const CERT = "arn:aws:acm:eu-west-1:123456789012:certificate/11111111-2222-3333-4444-555555555555";
 const ZONE_RECORDS = ["AppAlias", "SitesAlias", "DkimRecord1", "DkimRecord2", "DkimRecord3"];
@@ -245,5 +268,16 @@ describe("CloudFormation template conditions", () => {
     expect(certificateUses(resources)).toEqual([CERT, CERT]);
     for (const name of ZONE_RECORDS) expect(zoneOf(resources[name])).toBe(ZONE);
     expect(outputs).not.toHaveProperty("NameServers");
+  });
+
+  it("has no circular dependency, which CloudFormation rejects before creating anything", () => {
+    for (const overrides of [
+      {},
+      { HostedZoneId: ZONE },
+      { CertificateArn: CERT },
+      { HostedZoneId: ZONE, CertificateArn: CERT }
+    ]) {
+      expect(dependencyCycles(evaluate(overrides).resources)).toEqual([]);
+    }
   });
 });
