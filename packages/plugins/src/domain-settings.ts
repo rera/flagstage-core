@@ -304,16 +304,17 @@ export function summarizeDomains(draft: PluginsFile, live: PluginsFile | null): 
   const liveRoutes = live?.plugins[ORIGIN_ROUTES_PLUGIN_ID];
   const liveRedirects = live?.plugins[REDIRECTS_PLUGIN_ID];
 
+  // Both plugins are off by default, so an entry without `enabled` builds nothing.
   const routeRows = readRoutes(draftRoutes?.settings);
-  const liveRouteRows = liveRoutes?.enabled === false ? [] : readRoutes(liveRoutes?.settings);
+  const liveRouteRows = liveRoutes?.enabled === true ? readRoutes(liveRoutes.settings) : [];
   const routes = routeChanges(routeRows, live ? liveRouteRows : null);
-  const routesOff = draftRoutes?.enabled === false && routeRows.length > 0;
+  const routesOff = draftRoutes?.enabled !== true && routeRows.length > 0;
 
   const draftLines = readRedirectLines(draftRedirects?.settings);
   const liveLines =
-    liveRedirects?.enabled === false ? [] : readRedirectLines(liveRedirects?.settings);
+    liveRedirects?.enabled === true ? readRedirectLines(liveRedirects.settings) : [];
   const redirects = redirectChanges(draftLines, live ? liveLines : null);
-  const redirectsOff = draftRedirects?.enabled === false && redirects.rows.length > 0;
+  const redirectsOff = draftRedirects?.enabled !== true && redirects.rows.length > 0;
   const options = readRedirectOptions(draftRedirects?.settings);
   const liveOptions = readRedirectOptions(liveRedirects?.settings);
   const optionsPending = OPTION_NAMES.some((name) => options[name] !== liveOptions[name]);

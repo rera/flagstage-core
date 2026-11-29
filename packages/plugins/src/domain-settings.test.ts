@@ -260,4 +260,24 @@ describe("summarizeDomains", () => {
     expect(summarizeDomains(entry(false), entry(true)).routes.pending).toBe(true);
     expect(summarizeDomains(entry(true), entry(true)).routes.switchedOff).toBe(false);
   });
+
+  it("treats an entry without enabled as off, since neither plugin is on by default", () => {
+    const unset = file({
+      "origin-routes": {
+        settings: { routes: [{ path: "/app/*", origin: "https://app.example.com" }] }
+      },
+      redirects: { settings: { rules: ["/a /b"] } }
+    });
+    const summary = summarizeDomains(unset, unset);
+    expect(summary.routes.switchedOff).toBe(true);
+    expect(summary.redirects.switchedOff).toBe(true);
+    expect(summary.routes.pending).toBe(false);
+    const on = file({
+      "origin-routes": routesEntry([{ path: "/app/*", origin: "https://app.example.com" }]),
+      redirects: redirectsEntry(["/a /b"])
+    });
+    const turnedOn = summarizeDomains(on, unset);
+    expect(turnedOn.routes.rows[0]?.state).toBe("pending");
+    expect(turnedOn.redirects.rows[0]?.state).toBe("pending");
+  });
 });
