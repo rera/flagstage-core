@@ -118,3 +118,4 @@ export {
   type NavItem,
   type TypesFeed
 } from "./builtin/feeds-schema";
+export { LIVE_PLUGIN_ID, feedFiles, livePlugin } from "./builtin/live";
