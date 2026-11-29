@@ -456,6 +456,7 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 | `pagination`    | Pagination    | Dated pages as paged lists, in four modes, at path or query-string addresses                             |
 | `embeds`        | Embeds        | YouTube and Vimeo videos that become a player when a visitor presses play                                |
 | `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category                                       |
+| `feeds`         | Feeds         | `chrome.json` and per-type JSON feeds for an outside front end                                           |
 | `seo`           | SEO           | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
 | `redirects`     | Redirects     | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
 | `live`          | Live feed     | Newest-first feed and poller for posts that publish often, like a live blog                              |
@@ -512,6 +513,10 @@ Tags is for the people who add tracking and marketing tags from SaaS and social 
 - The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
 
 Flagstage's own analytics beacon is not routed through Tags yet.
+
+### Feeds
+
+Feeds publishes the site's navigation, footer, and alerts as `_content/chrome.json`, and a feed for each page and a paged list for each content type under `_content/`, for a front end that is not Flagstage. It is off until a site turns it on. It has a `generate` hook and no `discover`, because nothing in a crawled page says that a site wants a headless feed. See [Headless JSON feeds](feeds.md) for the formats, the settings, and a Next.js example.
 
 ### SEO
 

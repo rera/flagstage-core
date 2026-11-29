@@ -105,6 +105,28 @@ export * from "./types";
 export { z } from "zod";
 export { EMBEDS_PLUGIN_ID, embedDirective, embedsPlugin, renderEmbed } from "./builtin/embeds";
 export { TAGS_PLUGIN_ID, tagModules, tagsPlugin } from "./builtin/tags";
+export {
+  FEEDS_PLUGIN_ID,
+  FEEDS_ROOT,
+  buildChrome,
+  buildContentFeeds,
+  entryAddress,
+  feedsPlugin
+} from "./builtin/feeds";
+export { navigationFrom, footerFrom } from "./builtin/feeds-chrome";
+export {
+  FEEDS_FORMAT_VERSION,
+  FEED_SCHEMA_NAMES,
+  activeAlerts,
+  feedJsonSchema,
+  type ChromeFeed,
+  type EntryFeed,
+  type FeedAlert,
+  type FeedSchemaName,
+  type ListFeed,
+  type NavItem,
+  type TypesFeed
+} from "./builtin/feeds-schema";
 export { LIVE_PLUGIN_ID, feedFiles, livePlugin } from "./builtin/live";
 export { ORIGIN_ROUTES_PLUGIN_ID, originRoutesPlugin } from "./builtin/origin-routes";
 export {
