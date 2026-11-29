@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -208,6 +210,17 @@ describe("PluginBuild with the content index", () => {
 
   it("is null for a site with no plugin hooks and no collections file", () => {
     expect(PluginBuild.create({ configText: null, readFile: () => null })).toBeNull();
+  });
+
+  it("does not reuse an index written before the expanded PageFacts schema", () => {
+    const build = PluginBuild.create({
+      configText: null,
+      readFile: read({ [COLLECTIONS_PATH]: config({}) })
+    });
+    const legacyFingerprint = createHash("sha256")
+      .update(JSON.stringify([null, {}, []]))
+      .digest("hex");
+    expect(build?.fingerprint).not.toBe(legacyFingerprint);
   });
 
   it("returns a page with blocks as a file that replaces it, and records every page", () => {

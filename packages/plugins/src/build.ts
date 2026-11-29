@@ -43,6 +43,7 @@ export class PluginBuildError extends Error {
 const PRIVATE = new Set(["_inc", "_templates", ".flagstage"]);
 
 const BUILD_HOOKS = ["index", "generate", "transform", "edge", "client", "collections"] as const;
+const CONTENT_INDEX_VERSION = 2;
 
 export type PluginBuildOptions = {
   /** Text of `.flagstage/plugins.json`, or null when the site has none. */
@@ -94,6 +95,7 @@ export class PluginBuild {
     this.fingerprint = createHash("sha256")
       .update(
         JSON.stringify([
+          CONTENT_INDEX_VERSION,
           options.configText,
           site,
           active.map((item) => [item.plugin.id, item.plugin.version, item.plugin.priority])
