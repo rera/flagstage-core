@@ -25,6 +25,24 @@ function show(value: unknown, type: string): string {
   return String(value);
 }
 
+/** One line per kind of find, with how many places it was found in. */
+function foundDuringImport(
+  claims: Array<{ label?: string; evidence?: string; page: string }>
+): string[] {
+  const groups = new Map<string, { count: number; evidence?: string }>();
+  for (const claim of claims) {
+    const key = (claim.label ?? "Match").replace(/[-_]+/g, " ");
+    const group = groups.get(key) ?? { count: 0, evidence: claim.evidence };
+    group.count += 1;
+    groups.set(key, group);
+  }
+  return [...groups.entries()].map(([label, group]) => {
+    const name = label.charAt(0).toUpperCase() + label.slice(1);
+    if (group.count === 1) return group.evidence ?? `${name} found once.`;
+    return `${name}: found in ${group.count} places.`;
+  });
+}
+
 export default async function PluginPage({
   params,
   searchParams
@@ -217,10 +235,8 @@ export default async function PluginPage({
         <section className="max-w-xl">
           <h3 className="text-base font-semibold">Found during import</h3>
           <ul className="mt-2 grid gap-2 text-sm text-muted-foreground">
-            {row.claims.slice(0, 20).map((claim, index) => (
-              <li key={`${claim.page}-${index}`}>
-                {claim.evidence ?? `${claim.label ?? "Match"} on ${claim.page}`}
-              </li>
+            {foundDuringImport(row.claims).map((line) => (
+              <li key={line}>{line}</li>
             ))}
           </ul>
         </section>

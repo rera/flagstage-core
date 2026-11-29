@@ -25,7 +25,7 @@ describe("describeSettings", () => {
   it("describes each key as a form field with a label, help, and default", () => {
     expect(byName.appId).toMatchObject({
       type: "string",
-      label: "App id",
+      label: "App ID",
       help: "Your application id.",
       defaultValue: ""
     });
@@ -36,6 +36,23 @@ describe("describeSettings", () => {
     expect(byName.mapping).toMatchObject({ type: "json", defaultValue: { title: "headline" } });
     expect(byName.note).toMatchObject({ required: false });
     expect(byName.required?.type).toBe("string");
+  });
+
+  it("keeps well-known words in their usual case in a label", () => {
+    const labels = describeSettings(
+      z.object({
+        gtmContainerId: z.string().default(""),
+        ga4MeasurementId: z.string().default(""),
+        tiktokPixelId: z.string().default(""),
+        feedUrl: z.string().default("")
+      })
+    ).map((field) => field.label);
+    expect(labels).toEqual([
+      "GTM container ID",
+      "GA4 measurement ID",
+      "TikTok pixel ID",
+      "Feed URL"
+    ]);
   });
 
   it("returns no fields for a schema that is not an object", () => {

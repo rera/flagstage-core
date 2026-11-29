@@ -11,12 +11,35 @@ export type SettingField = {
   required: boolean;
 };
 
+const WORDS: Record<string, string> = {
+  id: "ID",
+  ids: "IDs",
+  url: "URL",
+  urls: "URLs",
+  api: "API",
+  gtm: "GTM",
+  ga4: "GA4",
+  ssl: "SSL",
+  seo: "SEO",
+  css: "CSS",
+  html: "HTML",
+  json: "JSON",
+  utm: "UTM",
+  tiktok: "TikTok",
+  linkedin: "LinkedIn"
+};
+
+/** A field name as a label: `appId` is "App ID", `gtmContainerId` is "GTM container ID". */
 function humanize(name: string): string {
-  const spaced = name
+  const words = name
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/[-_]+/g, " ")
-    .toLowerCase();
-  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+    .toLowerCase()
+    .split(" ")
+    .filter(Boolean)
+    .map((word) => WORDS[word] ?? word);
+  const text = words.join(" ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
 type Unwrapped = {
