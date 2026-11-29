@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
+import sharp from "sharp";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 
@@ -12,12 +13,19 @@ import * as fullSchema from "@flagstage/db";
 import {
   ASSET_MAP_PATH,
   PLUGINS_PATH,
-  PluginBuild,
   parseAssetMap,
   parsePluginsFile,
-  serializeAssetMap
+  parseVariantKey,
+  serializeAssetMap,
+  variantsIn
 } from "@flagstage/plugins";
-import { readSourceFiles, type BlobStore, type StoredObject } from "@flagstage/storage";
+import {
+  outputObjectKey,
+  readOutputManifest,
+  readSourceFiles,
+  type BlobStore,
+  type StoredObject
+} from "@flagstage/storage";
 
 import { hostedPath, rehostAssets } from "./assets";
 import { discoverForImport, runImport } from "./index";
@@ -193,15 +201,16 @@ describe("the same asset pipeline for every importer", () => {
           source: "import"
         });
 
-        const built = PluginBuild.create({
-          configText: text(PLUGINS_PATH),
-          readFile: (path) => (files.has(path) ? text(path) : null)
-        });
-        const html = built?.page("hello/index.html", text("hello/index.html")) ?? "";
-        expect(html).toContain(`src="/${hosted}" alt="A photo" width="1200" height="800"`);
-        expect(html).toMatch(
-          /<img src="\/wp-content\/uploads\/local.png" alt="Local" width="40" height="30" loading="lazy"/
+        const hello = text("hello/index.html");
+        expect(hello).toContain(`src="/${hosted}" alt="A photo" width="1200" height="800"`);
+        expect(hello).toMatch(
+          /<picture><source type="image\/avif" srcset="\/assets\/img\/[0-9a-f]{16}-480-q75\.avif 480w/
         );
+        expect(hello).toContain('sizes="(min-width: 960px) 960px, 100vw"');
+        expect(hello).toMatch(
+          /<img src="\/wp-content\/uploads\/local.png" alt="Local" width="40" height="30" loading="lazy" decoding="async">/
+        );
+        expect(text("index.html")).toMatch(/<picture>[\s\S]*alt="Home photo"/);
 
         await queue("run2");
         const second = sourceSite(origin);
@@ -223,6 +232,115 @@ describe("the same asset pipeline for every importer", () => {
     },
     60_000
   );
+
+  it("publishes an imported site with no responsive images as srcset, sizes, dimensions, and modern formats", async () => {
+    const origin = "https://example.test";
+    const photo = (width: number, height: number, shade: number) =>
+      sharp({
+        create: { width, height, channels: 3, background: { r: shade, g: 90, b: 140 } }
+      })
+        .jpeg()
+        .toBuffer();
+    const alpha = new Uint8Array(await photo(1000, 600, 40));
+    const beta = new Uint8Array(await photo(800, 500, 80));
+    const small = new Uint8Array(await photo(480, 300, 120));
+    const medium = new Uint8Array(await photo(960, 600, 121));
+    const answers: Record<string, { body: string | Uint8Array; type: string }> = {
+      [`${origin}/robots.txt`]: { body: "User-agent: *\nAllow: /", type: "text/plain" },
+      [`${origin}/sitemap.xml`]: {
+        body: `<urlset><url><loc>${origin}/</loc></url><url><loc>${origin}/about/</loc></url></urlset>`,
+        type: "application/xml"
+      },
+      [`${origin}/`]: {
+        body: page(
+          `<a href="/about/">about</a><h1>Home</h1><img src="/photos/alpha.jpg" alt="Alpha"><img src="/photos/beta.jpg" alt="Beta"><img src="/photos/alpha.jpg" alt="Alpha again">`
+        ),
+        type: "text/html"
+      },
+      [`${origin}/about/`]: {
+        body: page(
+          `<p>About</p><img src="/photos/medium.jpg" srcset="/photos/small.jpg 480w, /photos/medium.jpg 960w" sizes="100vw" alt="Already responsive">`
+        ),
+        type: "text/html"
+      },
+      [`${origin}/photos/alpha.jpg`]: { body: alpha, type: "image/jpeg" },
+      [`${origin}/photos/beta.jpg`]: { body: beta, type: "image/jpeg" },
+      [`${origin}/photos/small.jpg`]: { body: small, type: "image/jpeg" },
+      [`${origin}/photos/medium.jpg`]: { body: medium, type: "image/jpeg" }
+    };
+    const fetchPage = async (url: string): Promise<Fetched> => {
+      const full = new URL(url).toString();
+      const hit = answers[full] ?? answers[`${full}/`];
+      if (!hit) return { status: 404, body: new Uint8Array(), contentType: "text/plain" };
+      return {
+        status: 200,
+        body: typeof hit.body === "string" ? ENC.encode(hit.body) : hit.body,
+        contentType: hit.type
+      };
+    };
+    const { db, client } = await database("plain", {});
+    try {
+      const store = memoryStore();
+      const run = await runImport({
+        db,
+        store,
+        siteId: "plain",
+        importRunId: "run",
+        sourceUrl: origin,
+        appOrigin: "https://app.example.com",
+        caps: { maxDepth: 2 },
+        source: "public",
+        fetchPage
+      });
+      expect(run.snapshotId).toBeTruthy();
+      const row = (await db.select().from(snapshot).where(eq(snapshot.siteId, "plain")))[0];
+      const prefix = row?.storagePrefix ?? "";
+      const files = await readSourceFiles(store, prefix);
+      const source = TEXT.decode(files.get("index.html") ?? new Uint8Array());
+      expect(source).toContain(
+        '<img src="/photos/alpha.jpg" alt="Alpha" width="1000" height="600"'
+      );
+
+      const output = await readOutputManifest(store, prefix);
+      expect(output).not.toBeNull();
+      const read = async (key: string) => {
+        const object = await store.get(outputObjectKey(prefix, output as never, key));
+        return TEXT.decode(object?.body ?? new Uint8Array());
+      };
+      const home = await read("index.html");
+      expect(home).toMatch(/<picture><source type="image\/avif" srcset="[^"]*480w[^"]*1000w"/);
+      expect(home).toContain('<source type="image/webp" srcset="');
+      expect(home).toMatch(
+        /<img src="\/photos\/alpha.jpg" alt="Alpha" width="1000" height="600" srcset="/
+      );
+      expect(home).toContain('sizes="(min-width: 960px) 960px, 100vw"');
+      const tags = home.match(/<img\b[^>]*>/g) ?? [];
+      expect(tags).toHaveLength(3);
+      expect(tags[0]).not.toContain("loading=");
+      expect(tags[1]).toContain('loading="lazy"');
+      expect(tags[2]).toContain('loading="lazy"');
+
+      const about = await read("about/index.html");
+      expect(about).toContain(
+        '<img src="/photos/medium.jpg" srcset="/photos/small.jpg 480w, /photos/medium.jpg 960w" sizes="100vw" alt="Already responsive"'
+      );
+      expect(about).toMatch(
+        /<source type="image\/avif" srcset="[^"]*480w, [^"]*960w" sizes="100vw">/
+      );
+
+      for (const html of [home, about]) {
+        for (const key of variantsIn(html).keys()) {
+          const body = await store.get(outputObjectKey(prefix, output as never, key));
+          expect(body, key).not.toBeNull();
+          expect((await sharp(Buffer.from(body?.body ?? new Uint8Array())).metadata()).width).toBe(
+            parseVariantKey(key)?.width
+          );
+        }
+      }
+    } finally {
+      await client.close();
+    }
+  }, 60_000);
 
   it("takes the host from the Images plugin settings the site already has", async () => {
     const origin = "https://example.test";
