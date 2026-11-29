@@ -141,6 +141,35 @@ export {
 } from "./publish-hooks";
 export { IMAGES_PLUGIN_ID, imagesPlugin } from "./builtin/images";
 export {
+  IMAGE_OPT_OUT_ATTRIBUTE,
+  ImageSettingsError,
+  dropVariants,
+  MAX_VARIANT_WIDTH,
+  MIN_VARIANT_WIDTH,
+  VARIANT_DIR,
+  imageSettingsFrom,
+  imageSettingsSchema,
+  localImagePaths,
+  optimizeImages,
+  parseVariantKey,
+  plannedWidths,
+  qualityFor,
+  resizableFormat,
+  sitePathOf,
+  sourceFormatOf,
+  variantKey,
+  variantMime,
+  variantName,
+  variantUrl,
+  variantsIn,
+  type ImageInfo,
+  type ImageSettings,
+  type OptimizeContext,
+  type SourceFormat,
+  type VariantFormat,
+  type VariantRef
+} from "./images";
+export {
   ASSET_MAP_PATH,
   emptyAssetMap,
   parseAssetMap,

@@ -47,6 +47,12 @@ COPY flagstage.config.json /srv/flagstage.config.json
 COPY brand /app/brand
 COPY brand /srv/brand
 RUN chmod +x /entrypoint.sh
+# Publish makes the sized copies of images with Sharp. It is native, so the
+# bundled worker and CLI load it from /app/node_modules. Keep the version in
+# step with packages/publish/package.json.
+ARG SHARP_VERSION=0.35.6
+RUN cd /app && npm install --no-save --no-package-lock --omit=dev --no-audit --no-fund "sharp@${SHARP_VERSION}" \
+  && chown -R flagstage:flagstage /app/node_modules
 WORKDIR /app
 USER flagstage
 ENV HOME=/home/flagstage

@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { createHash } from "node:crypto";
 
-import { PLUGINS_PATH } from "@flagstage/plugins";
+import { ASSET_MAP_PATH, PLUGINS_PATH, isHtmlPath } from "@flagstage/plugins";
 import {
   BASELINE_PATH,
   COVERED_PATH,
@@ -17,6 +17,7 @@ import {
   type BuildManifest,
   type PublishChecks
 } from "@flagstage/sitebuild";
+import { openImageStage, variantsOf, type ImageStage } from "./images";
 import { ensurePlugins } from "./plugins";
 import {
   blobKey,
@@ -32,6 +33,7 @@ import {
   readSourceManifest,
   sourceFromManifest,
   type BlobStore,
+  type OpenSource,
   type OutputManifest,
   type SourceManifest
 } from "@flagstage/storage";
@@ -87,13 +89,25 @@ export async function materializeOutput(input: {
   const sourceManifest = await readSourceManifest(input.store, storagePrefix);
 
   const stored = new Set<string>();
+  const variants = new Map<string, string>();
   if (sourceManifest?.blobs === pool) {
     for (const entry of Object.values(sourceManifest.files)) stored.add(entry.hash);
   }
   for (const known of [previous, await readOutputManifest(input.store, storagePrefix)]) {
     if (known?.blobs !== pool) continue;
     for (const hash of Object.values(known.files)) stored.add(hash);
+    for (const [key, hash] of variantsOf(known.files)) variants.set(key, hash);
   }
+  const writeVariant = async (_key: string, body: Uint8Array): Promise<string> => {
+    const hash = sha256(body);
+    if (!stored.has(hash)) {
+      stored.add(hash);
+      await input.store.put(blobKey(pool, hash), body, "application/octet-stream");
+    }
+    return hash;
+  };
+  const imageStage = async (open: OpenSource) =>
+    openImageStage({ open, known: variants, write: writeVariant });
 
   const next = await incrementalBuild({
     store: input.store,
@@ -103,6 +117,28 @@ export async function materializeOutput(input: {
     previousPrefix,
     source: sourceManifest
   });
+  if (next && previous && sourceManifest) {
+    const stage = await imageStage(sourceFromManifest(input.store, sourceManifest));
+    if (stage) {
+      const files = { ...next.manifest.files };
+      await mapLimit(
+        [...next.outputs.keys()].filter(isHtmlPath),
+        IMAGE_CONCURRENCY,
+        async (key) => {
+          const body = next.outputs.get(key);
+          if (!body) return;
+          const html = body.toString("utf8");
+          const optimized = await stage.page(key, html);
+          if (optimized === html) return;
+          const rewritten = Buffer.from(optimized, "utf8");
+          next.outputs.set(key, rewritten);
+          files[key] = sha256(rewritten);
+        }
+      );
+      next.manifest = withVariants(files, stage);
+      next.diff = diffManifests({ files: previous.files }, next.manifest);
+    }
+  }
   if (next) {
     await mapLimit(
       [...next.outputs].filter(([, body]) => !stored.has(sha256(body))),
@@ -127,8 +163,31 @@ export async function materializeOutput(input: {
       previous: previous ? { files: previous.files } : undefined,
       plugins: { site: { siteId: input.siteId, appOrigin: process.env.APP_URL } }
     });
+    let manifest = result.manifest;
+    let diff = result.diff;
+    const stage = await imageStage(
+      sourceManifest
+        ? sourceFromManifest(input.store, sourceManifest)
+        : await openSource(input.store, storagePrefix)
+    );
+    if (stage) {
+      const files = { ...manifest.files };
+      await mapLimit(Object.keys(files).filter(isHtmlPath), IMAGE_CONCURRENCY, async (key) => {
+        const file = join(outputDir, key);
+        const html = readFileSync(file, "utf8");
+        const optimized = await stage.page(key, html);
+        if (optimized === html) return;
+        const rewritten = Buffer.from(optimized, "utf8");
+        writeFileSync(file, rewritten);
+        files[key] = sha256(rewritten);
+      });
+      manifest = withVariants(files, stage);
+      diff = previous
+        ? diffManifests({ files: previous.files }, manifest)
+        : { changed: Object.keys(manifest.files).sort(), removed: [], unchanged: [] };
+    }
     const uploads = new Map<string, string>();
-    for (const [key, hash] of Object.entries(result.manifest.files)) {
+    for (const [key, hash] of Object.entries(manifest.files)) {
       if (!stored.has(hash) && !uploads.has(hash)) uploads.set(hash, key);
     }
     await mapLimit([...uploads], SNAPSHOT_DOWNLOAD_CONCURRENCY, async ([hash, key]) => {
@@ -138,15 +197,8 @@ export async function materializeOutput(input: {
         "application/octet-stream"
       );
     });
-    await storeBuild(
-      input.store,
-      storagePrefix,
-      pool,
-      result.manifest,
-      result.index,
-      sourceManifest
-    );
-    return { manifest: result.manifest, diff: result.diff, incremental: false };
+    await storeBuild(input.store, storagePrefix, pool, manifest, result.index, sourceManifest);
+    return { manifest, diff, incremental: false };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -159,6 +211,21 @@ export async function materializeOutput(input: {
  * trusted.
  */
 type StoredIndex = { built: string; source: string | null; index: BuildIndex };
+
+/** How many pages the image step works on at once. Sharp runs its own threads under each. */
+const IMAGE_CONCURRENCY = 4;
+
+/** The page hashes with the sized copies the pages name, in key order. */
+function withVariants(files: Record<string, string>, stage: ImageStage): BuildManifest {
+  const all = { ...files, ...stage.variants() };
+  return {
+    files: Object.fromEntries(
+      Object.keys(all)
+        .sort()
+        .map((key) => [key, all[key] as string])
+    )
+  };
+}
 
 function sha256(body: Uint8Array): string {
   return createHash("sha256").update(body).digest("hex");
@@ -241,6 +308,13 @@ async function incrementalBuild(input: {
   }
   for (const path of Object.keys(previousSource.files)) {
     if (!source.files[path]) removed.push(path);
+  }
+  if (
+    [...changed, ...removed].some((path) => path === PLUGINS_PATH || path === ASSET_MAP_PATH) ||
+    removed.some(isRasterPath) ||
+    changed.some((path) => isRasterPath(path) && previousSource.files[path])
+  ) {
+    return null;
   }
   const open = sourceFromManifest(input.store, source);
   return buildIncremental({
@@ -409,6 +483,11 @@ function isReviewSupport(path: string, covered: boolean): boolean {
     path === PLUGINS_PATH ||
     path === ".flagstage/listings.json"
   );
+}
+
+/** A replaced or removed image can change the markup of any page that names it, so the pages are read again. */
+function isRasterPath(path: string): boolean {
+  return /\.(?:jpe?g|png|webp)$/i.test(path);
 }
 
 function isHtmlKey(key: string): boolean {

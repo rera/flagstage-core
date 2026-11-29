@@ -13,6 +13,15 @@ export type { AlertIntent } from "./alert-phrase";
 export { buildTimeline, describeAlertWindow } from "./timeline";
 export type { Timeline, TimelineGroup, TimelineRow } from "./timeline";
 export { armSchedule, disarmSchedule } from "./arm";
+export {
+  ImageStage,
+  imageSourceOf,
+  openImageStage,
+  sharpEncoder,
+  type ImageEncoder,
+  type ImageSource,
+  type ImageStageStats
+} from "./images";
 export { invalidateDistribution, invalidateLive, invalidationPaths } from "./invalidate";
 export type { InvalidationSend } from "./invalidate";
 export type { PublishChecks } from "@flagstage/sitebuild";
