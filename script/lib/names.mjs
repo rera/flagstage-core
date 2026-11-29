@@ -2,8 +2,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-// The names are written in pieces so this file does not match its own check.
-// "pgahq" is covered by the first piece.
+// The names are written in pieces so this file does not match its own check. The first
+// piece also covers longer names that start with it.
 export const FORBIDDEN = new RegExp(["p" + "ga", "56u5qdsj" + "ym8c"].join("|"), "i");
 
 // Text to ignore in a file before it is checked. Keep this list short: every entry is a

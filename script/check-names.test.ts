@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { findNames } from "./lib/names.mjs";
+import { root } from "./lib/workspace.mjs";
 
 const word = ["p", "ga"].join("");
 const space = ["56u5qdsj", "ym8c"].join("");
@@ -51,5 +52,11 @@ describe("findNames", () => {
     expect(findNames(dir)).toEqual([
       { file: "pnpm-lock.yaml", line: 1, text: `# built for ${word}` }
     ]);
+  });
+});
+
+describe("this repository", () => {
+  it("has no forbidden names in its tracked files, including the check itself", () => {
+    expect(findNames(root)).toEqual([]);
   });
 });
