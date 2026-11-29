@@ -1,5 +1,6 @@
 export { readImportCaps } from "./caps";
 export { defaultFetch } from "./fetch-page";
+export { isPrivateAddress, publicFetch } from "./public-fetch";
 export {
   crawlSite,
   CRAWLER_USER_AGENT,

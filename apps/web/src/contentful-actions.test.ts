@@ -62,4 +62,14 @@ describe("Contentful form actions", () => {
     });
     expect(await inspectContentfulAction("acct", form)).toMatchObject({ ok: true });
   });
+
+  it("gives the dry run a page fetch that refuses private addresses", async () => {
+    mocks.principal = member("account_admin");
+    mocks.dryRun.mockResolvedValue({ types: [] });
+    await dryRunContentfulAction("acct", form, "http://127.0.0.1/");
+    const options = mocks.dryRun.mock.calls[0]?.[2] as {
+      fetchPage: (url: string) => Promise<unknown>;
+    };
+    await expect(options.fetchPage("http://127.0.0.1/health")).rejects.toThrow(/not a public/);
+  });
 });

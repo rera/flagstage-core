@@ -4,9 +4,9 @@ import { can } from "@flagstage/core";
 import {
   ContentfulApiError,
   ContentfulConfigError,
-  defaultFetch,
   dryRun,
   inspectSpace,
+  publicFetch,
   redact,
   type DryRunReport,
   type TypeSummary
@@ -67,7 +67,7 @@ export async function dryRunContentfulAction(
   const settings = contentfulSettings(form);
   if (typeof settings === "string") return { ok: false, error: settings };
   try {
-    const report = await dryRun(settings, form.token, { sourceUrl, fetchPage: defaultFetch });
+    const report = await dryRun(settings, form.token, { sourceUrl, fetchPage: publicFetch() });
     return { ok: true, report };
   } catch (error) {
     return { ok: false, error: explain(error, form.token) };
