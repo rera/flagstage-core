@@ -65,7 +65,7 @@ function validateProxy(
   if (upstream.username || upstream.password) {
     throw new PluginRouteError(`${where}: upstream must not carry credentials.`);
   }
-  if (/\{[^}]*\}/.test(upstream.host)) {
+  if (/^[a-z]+:\/\/[^/?#]*[{}]/i.test(route.upstream)) {
     throw new PluginRouteError(`${where}: the upstream host cannot depend on the request.`);
   }
   const names = new Set(segments.filter((part) => part.startsWith(":")).map((part) => part.slice(1)));

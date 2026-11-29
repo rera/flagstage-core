@@ -14,7 +14,8 @@ function skillMarkdown(skill: PluginSkill): string {
 }
 
 /**
- * Skill files for the plugins that are on. Each lands under
+ * Skill files for the plugins that are on and have an entry in the site's
+ * plugin config, so a plugin that is only on by default adds nothing. Each lands under
  * `.flagstage/skills/plugin-<slug>/`, so the site's Skills page lists it and
  * the editor reads it with the other skills. A caller writes a file only when
  * the site does not have it yet, so edits a person made are kept.
@@ -22,7 +23,7 @@ function skillMarkdown(skill: PluginSkill): string {
 export function pluginSkillFiles(configText: string | null, site: SiteInfo = {}): Map<string, string> {
   const files = new Map<string, string>();
   for (const item of resolvePlugins(parsePluginsFile(configText))) {
-    if (!item.enabled) continue;
+    if (!item.enabled || !item.entry) continue;
     const skills = item.plugin.hooks.skills?.({ settings: item.settings, site }) ?? [];
     for (const skill of skills) {
       if (!SLUG.test(skill.slug)) {

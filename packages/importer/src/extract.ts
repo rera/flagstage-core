@@ -210,13 +210,7 @@ function finish(
   pages: CapturedFile[],
   uncertain: FidelityItem[]
 ): ImportResult {
-  const report: FidelityReport = {
-    forms: result.report.forms,
-    plugins: result.report.plugins,
-    missingAssets: result.report.missingAssets,
-    cssBackgrounds: result.report.cssBackgrounds,
-    uncertain
-  };
+  const report: FidelityReport = { ...result.report, uncertain };
   return { ...result, pages, report };
 }
 

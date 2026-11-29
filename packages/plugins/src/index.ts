@@ -70,3 +70,4 @@ export {
 } from "./external";
 export { FORMS_PLUGIN_ID, formsPlugin } from "./builtin/forms";
 export * from "./types";
+export { z } from "zod";
