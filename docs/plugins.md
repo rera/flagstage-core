@@ -358,7 +358,7 @@ type DiscoverClaim = {
 
 A region is `{ kind: "range", start, end }`, a character range in `page.html`, or `{ kind: "entry", id, type?, field? }`, a reference to a structured entry when there is no HTML to cut. `findRanges(html, regex)` returns ranges for every match. A `replacement` needs a `range`. The plugin emits config, not logic: the replacement is a directive, and the plugin's `transform` expands it at build time.
 
-A video plugin that takes over YouTube iframes. The built-in Embeds plugin does this and more:
+A video plugin that takes over YouTube iframes. `discover` and `transform` must use the same directive name (this example's is `#clip`, and the built-in Embeds plugin's is `#embed`), or the line is never expanded and stays in the page as an empty comment. The built-in Embeds plugin does this and more:
 
 ```ts
 registerPlugin({
@@ -380,7 +380,7 @@ registerPlugin({
       }));
     },
     transform: (html) =>
-      html.replace(/<!--#embed provider="youtube" id="([\w-]+)" -->/g, youtubeFacade)
+      html.replace(/<!--#clip provider="youtube" id="([\w-]+)" -->/g, youtubeFacade)
   }
 });
 ```
@@ -469,18 +469,18 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 
 ## Plugins that ship with Core
 
-| Id              | Label         | What it does                                                                                             |
-| --------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
-| `forms`         | Forms         | Submissions and notification emails for the site's forms                                                 |
-| `pagination`    | Pagination    | Dated pages as paged lists, in four modes, at path or query-string addresses                             |
-| `embeds`        | Embeds        | YouTube and Vimeo videos that become a player when a visitor presses play                                |
-| `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category                                       |
-| `search`        | Search        | A search box over an index built at publish, native or in Algolia                                        |
-| `images`        | Images        | Responsive `srcset`, width and height, lazy loading, and image rehosting                                 |
-| `feeds`         | Feeds         | `chrome.json` and per-type JSON feeds for an outside front end                                           |
-| `seo`           | SEO           | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
-| `redirects`     | Redirects     | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
-| `origin-routes` | Origin routes | Selected paths, such as `/app/*`, that stay on an existing app origin                                    |
+| Id              | Label         | What it does                                                                                                 |
+| --------------- | ------------- | ------------------------------------------------------------------------------------------------------------ |
+| `forms`         | Forms         | Submissions and notification emails for the site's forms                                                     |
+| `pagination`    | Pagination    | Dated pages as paged lists, in four modes, at path or query-string addresses                                 |
+| `embeds`        | Embeds        | Videos and audio from oEmbed services, resolved at publish, that become a player when a visitor presses play |
+| `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category                                           |
+| `search`        | Search        | A search box over an index built at publish, native or in Algolia                                            |
+| `images`        | Images        | Responsive `srcset`, width and height, lazy loading, and image rehosting                                     |
+| `feeds`         | Feeds         | `chrome.json` and per-type JSON feeds for an outside front end                                               |
+| `seo`           | SEO           | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts     |
+| `redirects`     | Redirects     | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves         |
+| `origin-routes` | Origin routes | Selected paths, such as `/app/*`, that stay on an existing app origin                                        |
 
 They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
 
@@ -519,7 +519,20 @@ When the importer measures a site's own list pages (see [Listings](importers.md#
 
 ### Embeds
 
-Embeds takes YouTube and Vimeo iframes. Discovery replaces each, and each `video` area an importer left, with `<!--#embed provider="youtube" id="..." title="..." -->`, and `transform` turns that into a link to the video. The link stays in the page and in the publish check. After the visitor has granted the plugin's consent category (`functional` by default, or `marketing`), a play button appears, and pressing it swaps in the player. Nothing loads from the video service before that. Turning `facade` off puts the player on the page after consent without waiting for a click. `privacy` uses `youtube-nocookie.com`.
+Embeds puts videos, audio, and other media from outside services on a page, and loads nothing from them until a visitor presses play. The lookups, the player rules, and the facade are core code. The Embeds plugin is the site's switch and settings for them, and an import turns it on when it finds an embed.
+
+Write `<!--#embed url="https://www.youtube.com/watch?v=VIDEO_ID" title="Venue tour" -->` where the media goes, using the address of the media's own page. `title` is optional. The older `provider="youtube" id="..."` form (YouTube and Vimeo) is still read.
+
+- **Any service that supports oEmbed.** Core has entries for YouTube, Vimeo, Spotify, SoundCloud, Dailymotion, and Loom. For any other address, publish reads the page's `<link rel="alternate" type="application/json+oembed">` and asks that endpoint. No provider-specific code is needed.
+- **Resolved at publish, never by a visitor.** Publish asks the service about each address once and keeps the answer for the site for 30 days, so a later publish, and a page that is not rebuilt, ask nothing. A published page makes no oEmbed request. At most 200 addresses are asked about per publish, four at a time, each with an 8 second limit. An address not asked about yet keeps a link and is asked about by the next publish. A service that is down never fails a publish: a refreshed answer that cannot be fetched keeps the old one.
+- **Requests are guarded.** Every request, including each redirect, uses the importer's public-address check, so a page cannot make the server reach loopback, private, or link-local addresses. The response is limited to 1 MB, and a thumbnail to 2 MB.
+- **The service's markup is never used.** From the answer, publish takes the title, the thumbnail, and the player address of the first iframe, and only when that address is `https`, has no login or port, and is on a host the service is known to serve players from (for a service found by discovery, the page's host or its oEmbed endpoint's host). Scripts and other markup are dropped. A service whose answer has no usable player gets a link card instead.
+- **Privacy by default.** `privacy` (on) uses `youtube-nocookie.com` for YouTube and adds `dnt=1` for Vimeo. The thumbnail is copied into the site at `assets/embed/`, so the page does not contact the service to show it.
+- **Click to load.** With `facade` on (the default) the page holds a link with the thumbnail, title, and service name, and no frame. After the visitor has granted the plugin's consent category (`functional` by default, or `marketing`), a play button replaces the link, and pressing it swaps in the player with `autoplay`. Without script the link still works. Turning `facade` off puts the player on the page after consent without waiting for a click.
+- **A link card when it cannot be resolved.** The page keeps a link with the title. The build also writes that link first, so a preview shows it before publish has looked anything up. To try again, edit the page or change an Embeds setting, which builds the site again.
+- **Which services.** `providers` is empty by default, which allows any service. List service ids (`youtube`, `vimeo`, `spotify`, `soundcloud`, `dailymotion`, `loom`) or hosts to limit the site to them. An address the site did not allow stays a plain link.
+- **Imports.** The importer's embed step turns iframes from the services in the registry into `#embed` lines on every page, for a site whose Embeds plugin is on. Other iframes, such as maps, are left alone. Discovery claims the same iframes, so a re-run on a stored snapshot finds them too.
+- **Tests.** `FLAGSTAGE_OEMBED_API_BASE` makes publish ask `{base}/oembed/{service id}` instead of each known service's own endpoint, so tests can stand in for the services. It is read from the process environment only, never from a site. Add `FLAGSTAGE_ALLOW_PRIVATE_FETCH=1` for a mock on a local address.
 
 ### Tags
 

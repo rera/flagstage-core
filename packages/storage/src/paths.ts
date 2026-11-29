@@ -70,6 +70,14 @@ export function pluginStateKey(siteId: string, pluginId: string): string {
   return `plugin-state/${siteId}/${pluginId}.json`;
 }
 
+/**
+ * What publish learned from oEmbed services for one site, so a later publish
+ * does not ask again. Outside the served prefix.
+ */
+export function embedCacheKey(siteId: string): string {
+  return `embed-cache/${siteId}.json`;
+}
+
 /** What a build kept for the next one: include and listing facts. Not part of the public tree. */
 export function buildIndexKey(storagePrefix: string): string {
   return `${prefixDir(storagePrefix)}.flagstage/build-index.json`;

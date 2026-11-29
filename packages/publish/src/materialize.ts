@@ -17,6 +17,7 @@ import {
   type BuildManifest,
   type PublishChecks
 } from "@flagstage/sitebuild";
+import { openEmbedStage, type EmbedStage } from "./embeds";
 import { openImageStage, variantsOf, type ImageStage } from "./images";
 import { ensurePlugins } from "./plugins";
 import {
@@ -106,8 +107,18 @@ export async function materializeOutput(input: {
     }
     return hash;
   };
-  const imageStage = async (open: OpenSource) =>
-    openImageStage({ open, known: variants, write: writeVariant });
+  const pageStage = async (open: OpenSource): Promise<PageStage | null> => {
+    const images = await openImageStage({ open, known: variants, write: writeVariant });
+    const embeds = await openEmbedStage({
+      open,
+      store: input.store,
+      siteId: input.siteId,
+      stored,
+      write: writeVariant,
+      log: (line) => console.warn(`[embeds] site ${input.siteId} ${line}`)
+    });
+    return images || embeds ? new PageStage(images, embeds) : null;
+  };
 
   const next = await incrementalBuild({
     store: input.store,
@@ -118,7 +129,7 @@ export async function materializeOutput(input: {
     source: sourceManifest
   });
   if (next && previous && sourceManifest) {
-    const stage = await imageStage(sourceFromManifest(input.store, sourceManifest));
+    const stage = await pageStage(sourceFromManifest(input.store, sourceManifest));
     if (stage) {
       const files = { ...next.manifest.files };
       await mapLimit(
@@ -137,6 +148,7 @@ export async function materializeOutput(input: {
       );
       next.manifest = withVariants(files, stage);
       next.diff = diffManifests({ files: previous.files }, next.manifest);
+      await stage.finish();
     }
   }
   if (next) {
@@ -165,7 +177,7 @@ export async function materializeOutput(input: {
     });
     let manifest = result.manifest;
     let diff = result.diff;
-    const stage = await imageStage(
+    const stage = await pageStage(
       sourceManifest
         ? sourceFromManifest(input.store, sourceManifest)
         : await openSource(input.store, storagePrefix)
@@ -185,6 +197,7 @@ export async function materializeOutput(input: {
       diff = previous
         ? diffManifests({ files: previous.files }, manifest)
         : { changed: Object.keys(manifest.files).sort(), removed: [], unchanged: [] };
+      await stage.finish();
     }
     const uploads = new Map<string, string>();
     for (const [key, hash] of Object.entries(manifest.files)) {
@@ -215,8 +228,32 @@ type StoredIndex = { built: string; source: string | null; index: BuildIndex };
 /** How many pages the image step works on at once. Sharp runs its own threads under each. */
 const IMAGE_CONCURRENCY = 4;
 
-/** The page hashes with the sized copies the pages name, in key order. */
-function withVariants(files: Record<string, string>, stage: ImageStage): BuildManifest {
+/**
+ * What each built page goes through after the build: sized images, then
+ * embeds. Both rewrite the page and name files the build did not make.
+ */
+class PageStage {
+  constructor(
+    private readonly images: ImageStage | null,
+    private readonly embeds: EmbedStage | null
+  ) {}
+
+  async page(path: string, html: string): Promise<string> {
+    const sized = this.images ? await this.images.page(path, html) : html;
+    return this.embeds ? this.embeds.page(path, sized) : sized;
+  }
+
+  variants(): Record<string, string> {
+    return { ...this.images?.variants(), ...this.embeds?.variants() };
+  }
+
+  async finish(): Promise<void> {
+    await this.embeds?.finish();
+  }
+}
+
+/** The page hashes with the files the pages name, in key order. */
+function withVariants(files: Record<string, string>, stage: PageStage): BuildManifest {
   const all = { ...files, ...stage.variants() };
   return {
     files: Object.fromEntries(
