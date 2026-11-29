@@ -131,7 +131,7 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
         })
       );
       for (const file of generated) {
-        if (hashes.has(file.path)) {
+        if (hashes.has(file.path) && !file.replaces) {
           throw new SiteBuildError(
             "bad-plugins",
             `A plugin generated ${file.path}, which the site already has.`

@@ -62,6 +62,7 @@ export {
   type DiscoverySampling,
   type RejectedClaim
 } from "./discover";
+export { pluginClaimedPaths } from "./claimed";
 export { pluginSkillFiles, pluginSkillPath } from "./skills";
 export {
   pluginToolSpecs,
@@ -83,5 +84,14 @@ export {
 export { staticSecrets, type SecretResolver } from "./secrets";
 export { loadConfiguredPlugins, resetLoadedPlugins, type PluginSource } from "./external";
 export { FORMS_PLUGIN_ID, formsPlugin } from "./builtin/forms";
+export {
+  PAGINATION_PLUGIN_ID,
+  inferPager,
+  paginate,
+  pageHref,
+  paginationPlugin
+} from "./builtin/pagination";
 export * from "./types";
 export { z } from "zod";
+export { EMBEDS_PLUGIN_ID, embedDirective, embedsPlugin, renderEmbed } from "./builtin/embeds";
+export { TAGS_PLUGIN_ID, tagModules, tagsPlugin } from "./builtin/tags";

@@ -259,8 +259,12 @@ export function coverBaseline(
  * True for a public file a listing group will write. The build replaces the
  * crawled page at that path, so the crawled text is not a loss.
  */
-export function listingMatcher(listingsJson: string | null | undefined): (rel: string) => boolean {
-  if (!listingsJson) return () => false;
+export function listingMatcher(
+  listingsJson: string | null | undefined,
+  pluginPatterns: readonly string[] = []
+): (rel: string) => boolean {
+  const extra = pluginPatterns.map(outputPattern);
+  if (!listingsJson) return (rel: string) => extra.some((pattern) => pattern.test(rel));
   let groups: Array<{ output?: unknown; landing?: unknown }> = [];
   try {
     const parsed = JSON.parse(listingsJson) as {
@@ -268,7 +272,7 @@ export function listingMatcher(listingsJson: string | null | undefined): (rel: s
     };
     groups = parsed.groups ?? [];
   } catch {
-    return () => false;
+    return (rel: string) => extra.some((pattern) => pattern.test(rel));
   }
   const landings = new Set<string>();
   const patterns: RegExp[] = [];
@@ -276,7 +280,10 @@ export function listingMatcher(listingsJson: string | null | undefined): (rel: s
     if (typeof group.landing === "string") landings.add(landingFile(group.landing));
     if (typeof group.output === "string") patterns.push(outputPattern(group.output));
   }
-  return (rel: string) => landings.has(rel) || patterns.some((pattern) => pattern.test(rel));
+  return (rel: string) =>
+    landings.has(rel) ||
+    patterns.some((pattern) => pattern.test(rel)) ||
+    extra.some((pattern) => pattern.test(rel));
 }
 
 function landingFile(landing: string): string {

@@ -146,7 +146,11 @@ export class PluginBuild {
           add(item.plugin.id, this.finishFile(item.plugin.id, file, finish));
       }
       const edge = item.plugin.hooks.edge;
-      if (edge) rules.push(...this.guard(item, () => edge({ ...this.context(item), index })));
+      if (edge) rules.push(
+          ...this.guard(item, () =>
+            edge({ ...this.context(item), index, readFile: this.options.readFile })
+          )
+        );
     }
     if (this.clientEntries.length > 0) {
       add("flagstage", loaderFile(this.clientEntries, this.consent));

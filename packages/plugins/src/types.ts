@@ -63,6 +63,11 @@ export type PageRef = {
 export type GeneratedFile = {
   /** Output path, such as `news/page/2/index.html`. No leading slash. */
   path: string;
+  /**
+   * Take the place of a page the site already has at this path, such as a
+   * crawled list page. Without it, a path the site has is a build error.
+   */
+  replaces?: boolean;
   body: string | Uint8Array;
   contentType?: string;
 };
@@ -326,8 +331,16 @@ export type PluginHooks<S> = {
   generate?(ctx: GenerateContext<S>): GeneratedFile[];
   /** Rewrite one page's HTML in the build output. Does not see other pages. */
   transform?(html: string, page: PageRef, ctx: HookContext<S>): string;
+  /**
+   * Output path patterns `generate` may write over a page the site has, with
+   * `{n}`, `{section}`, and `{tag}` as wildcards. The publish check treats a
+   * crawled page at one of them as replaced, not lost.
+   */
+  claimedPaths?(ctx: HookContext<S> & { readFile(path: string): string | null }): string[];
   /** Redirects and rewrites the host should apply. */
-  edge?(ctx: HookContext<S> & { index: SiteIndex }): EdgeRule[];
+  edge?(
+    ctx: HookContext<S> & { index: SiteIndex; readFile(path: string): string | null }
+  ): EdgeRule[];
   /**
    * Categories granted before the visitor chooses. Leave a category out to
    * keep it off until consent. A category is on by default only if every

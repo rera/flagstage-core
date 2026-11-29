@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { account, importRun, site, snapshot, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
@@ -53,6 +53,10 @@ function registerTestPlugins() {
     }
   });
 }
+
+beforeEach(() => {
+  for (const id of ["embeds", "tags", "pagination"]) unregisterPlugin(id);
+});
 
 afterEach(() => {
   unregisterPlugin("video");

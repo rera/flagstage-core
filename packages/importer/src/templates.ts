@@ -176,7 +176,7 @@ export async function scaffoldSite(
     )
     .sort((a, b) => a.path.localeCompare(b.path));
   const hasArticles = decoded.some((page) => page.kind === "article");
-  const skill = renderSkill(includes, chosen, parsedCount, hasArticles);
+  const skill = renderSkill(includes, chosen, parsedCount, hasArticles, Boolean(plan.configJson));
   const manifest = renderManifest(
     decoded.filter((page) => !remove.has(page.path)),
     includes
@@ -188,8 +188,6 @@ export async function scaffoldSite(
   ];
   if (plan.configJson) {
     added.push(captured(LISTINGS_PATH, plan.configJson, "application/json"));
-  } else if (hasArticles) {
-    added.push(captured(LISTINGS_PATH, listingsConfig(), "application/json"));
   }
   added.sort((a, b) => a.path.localeCompare(b.path));
   const managed = new Set(added.map((file) => file.path));
@@ -333,62 +331,22 @@ function templateFrom(html: string, kind: PageInfo["kind"]): string {
   const neutralized = neutralizeActive(html);
   const collapsed = kind === "listing" ? collapseRuns(neutralized) : neutralized;
   const tokens = placeholder(collapsed);
-  return kind === "listing" ? addPager(tokens) : tokens;
+  return kind === "listing" ? addPagerMarker(tokens) : tokens;
 }
 
-const LISTING_PAGER = [
-  '<nav class="pager">',
-  "<!--#listing prev -->",
-  '<a rel="prev" href="{{prev}}">Previous</a>',
-  "<!--#listing /prev -->",
-  "<!--#listing next -->",
-  '<a rel="next" href="{{next}}">Next</a>',
-  "<!--#listing /next -->",
-  "</nav>"
-].join("\n");
+/**
+ * The starter listing template says where the pager goes and nothing about
+ * what it looks like. The Pagination plugin draws it in the mode the site chose.
+ */
+const PAGER_MARKER = "<!--#listing pager -->";
 
-function addPager(html: string): string {
+function addPagerMarker(html: string): string {
   const lower = html.toLowerCase();
   const main = lower.lastIndexOf("</main>");
-  if (main >= 0) return `${html.slice(0, main)}${LISTING_PAGER}\n${html.slice(main)}`;
+  if (main >= 0) return `${html.slice(0, main)}${PAGER_MARKER}\n${html.slice(main)}`;
   const body = lower.lastIndexOf("</body>");
-  if (body >= 0) return `${html.slice(0, body)}${LISTING_PAGER}\n${html.slice(body)}`;
-  return `${html}\n${LISTING_PAGER}\n`;
-}
-
-function listingsConfig(): string {
-  return `${JSON.stringify(
-    {
-      pageSize: 24,
-      template: "_templates/listing.html",
-      groups: [
-        {
-          id: "all",
-          match: "all",
-          title: "News",
-          output: "/news/page/{n}.html",
-          landing: "/news/index.html",
-          active: "/news"
-        },
-        {
-          id: "section",
-          match: "section",
-          title: "{section}",
-          output: "/sections/{section}/page/{n}.html",
-          landing: "/sections/{section}/index.html"
-        },
-        {
-          id: "tag",
-          match: "tag",
-          title: "{tag}",
-          output: "/tags/{tag}/page/{n}.html",
-          landing: "/tags/{tag}/index.html"
-        }
-      ]
-    },
-    null,
-    2
-  )}\n`;
+  if (body >= 0) return `${html.slice(0, body)}${PAGER_MARKER}\n${html.slice(body)}`;
+  return `${html}\n${PAGER_MARKER}\n`;
 }
 
 function neutralizeActive(html: string): string {
@@ -514,7 +472,8 @@ function renderSkill(
   includes: CapturedFile[],
   chosen: Map<PageInfo["kind"], PageInfo[]>,
   parsedCount: number,
-  hasArticles: boolean
+  hasArticles: boolean,
+  measuredListings: boolean
 ): string {
   const includeLines =
     includes.length === 0
@@ -541,7 +500,14 @@ function renderSkill(
     typeLines.length > 0 && left > 0
       ? `\n${left} pages did not match these templates. Leave them as they are.\n`
       : "";
-  const listings = hasArticles
+  const pluginListings = hasArticles && !measuredListings
+    ? `
+## Listings
+
+Dated articles can be listed by the Pagination plugin. Dates, titles, sections, and tags come from JSON-LD (\`Article\`, \`NewsArticle\`, \`BlogPosting\`) or from \`og:title\`, \`article:published_time\`, \`article:section\`, and \`article:tag\`. A page with no date is left out. The plugin is set up in Plugins, and its own skill says how to change the page size, the pager, and the addresses. Do not hand-write the generated pages.
+`
+    : "";
+  const listings = measuredListings
     ? `
 ## Listings
 
@@ -555,7 +521,7 @@ Keep one \`<!--#listing item -->\` … \`<!--#listing /item -->\` block in the l
 
 Edit the article to change a list. Do not hand-write the generated pages.
 `
-    : "";
+    : pluginListings;
   return `---
 name: site
 description: "Use for every edit on this site. It lists includes, page types, and listings."

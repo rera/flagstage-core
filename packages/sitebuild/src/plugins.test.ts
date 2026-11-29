@@ -4,9 +4,9 @@ import { dirname, join } from "node:path";
 
 import { afterEach, describe, expect, it } from "vitest";
 
-import { registerPlugin, unregisterPlugin, z } from "@flagstage/plugins";
+import { pluginClaimedPaths, registerPlugin, unregisterPlugin, z } from "@flagstage/plugins";
 
-import { buildSite, SiteBuildError } from "./index";
+import { buildSite, listingMatcher, SiteBuildError } from "./index";
 
 const roots: string[] = [];
 const IDS = ["tagline", "archive", "pixel", "clash"];
@@ -35,6 +35,33 @@ const page = (title: string, extra = "") =>
   `<!doctype html><html><head><title>${title}</title></head><body>${extra}<h1>${title}</h1></body></html>`;
 
 const config = (plugins: Record<string, unknown>) => JSON.stringify({ version: 1, plugins });
+
+describe("generated files that replace a page", () => {
+  it("replaces a page the site has only when the plugin says so, and the publish check counts it as replaced", () => {
+    registerPlugin({
+      id: "clash",
+      label: "Clash",
+      settings: z.object({ replace: z.boolean().default(false) }),
+      hooks: {
+        generate: ({ settings }) => [
+          { path: "news/index.html", body: "<html><body>generated</body></html>", replaces: settings.replace }
+        ],
+        claimedPaths: () => ["news/index.html", "news/page/{n}/index.html"]
+      }
+    });
+    const { src, out } = workspace();
+    write(src, "news/index.html", page("Crawled list"));
+    write(src, ".flagstage/plugins.json", config({ clash: { enabled: true } }));
+    expect(() => buildSite({ sourceDir: src, outputDir: out })).toThrow(/already has/);
+    write(src, ".flagstage/plugins.json", config({ clash: { enabled: true, settings: { replace: true } } }));
+    buildSite({ sourceDir: src, outputDir: out });
+    expect(readFileSync(join(out, "news/index.html"), "utf8")).toContain("generated");
+    const covered = listingMatcher(null, pluginClaimedPaths(readFileSync(join(src, ".flagstage/plugins.json"), "utf8"), () => null));
+    expect(covered("news/index.html")).toBe(true);
+    expect(covered("news/page/7/index.html")).toBe(true);
+    expect(covered("about/index.html")).toBe(false);
+  });
+});
 
 describe("buildSite with plugins", () => {
   it("builds a site without plugin config exactly as before", () => {
