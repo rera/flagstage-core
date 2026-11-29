@@ -71,6 +71,32 @@ describe("plugins claim the areas an importer leaves", () => {
     expect(result.config.plugins.embeds?.settings).toEqual({ providers: ["youtube"] });
   });
 
+  it("Embeds resolves a template video area from the page's structured source", () => {
+    const result = discoverPlugins({
+      importer: "contentful",
+      only: ["embeds"],
+      pages: [
+        {
+          path: "a/index.html",
+          html: page(
+            '<div data-flagstage-area="template:video" data-flagstage-kind="video"></div>'
+          ),
+          source: {
+            kind: "contentful.entry",
+            data: {
+              fields: {
+                hero: { provider: "YouTube", id: "dQw4w9WgXcQ", title: "Course tour" }
+              }
+            }
+          }
+        }
+      ]
+    });
+    expect(result.replaced.get("a/index.html")).toContain(
+      '<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Course tour" -->'
+    );
+  });
+
   it("Embeds leaves a provider it does not know, or a bad id, alone", () => {
     const result = found(
       `<div ${attrs("video:1", "video", { provider: "wistia", id: "abc123456" })}></div>` +
