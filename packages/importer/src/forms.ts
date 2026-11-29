@@ -1,3 +1,5 @@
+import { getPlugin } from "@flagstage/plugins";
+
 import type { AnnotatedForm } from "./rewrite";
 import type { FidelityItem } from "./types";
 
@@ -8,20 +10,31 @@ import type { FidelityItem } from "./types";
  *
  * Same-site forms of these kinds are removed until a plugin wires them.
  * Set a kind to "wire" to point it at the lead-form endpoint with the others.
- * Search is issue 46. File upload is issue 45.
+ * "plugin" leaves the form in the page for the plugin in `FORM_PLUGIN` to
+ * claim during discovery, and removes it when that plugin is not registered.
+ * File upload is issue 45.
  */
 const MARKER_ATTR = "data-flagstage-form";
 
 type SameSiteKind = "search" | "login" | "comments" | "checkout" | "file-upload";
-type FormDisposition = "remove" | "wire";
+type FormDisposition = "remove" | "wire" | "plugin";
 
 export const SAME_SITE_FORM_DISPOSITION: Record<SameSiteKind, FormDisposition> = {
-  search: "remove",
+  search: "plugin",
   login: "remove",
   comments: "remove",
   checkout: "remove",
   "file-upload": "remove"
 };
+
+const FORM_PLUGIN: Partial<Record<SameSiteKind, string>> = { search: "search" };
+
+function disposition(kind: SameSiteKind): "remove" | "wire" | "leave" {
+  const chosen = SAME_SITE_FORM_DISPOSITION[kind];
+  if (chosen !== "plugin") return chosen;
+  const id = FORM_PLUGIN[kind];
+  return id && getPlugin(id) ? "leave" : "remove";
+}
 
 /**
  * Country-code second levels where the registrable name is three labels
@@ -273,11 +286,13 @@ export function detectPageForms(input: {
     }
     if (isClaimed(form, claimed)) return;
     const kind = deferredKind(form, fields);
-    if (kind && SAME_SITE_FORM_DISPOSITION[kind] === "remove") {
+    const chosen = kind ? disposition(kind) : null;
+    if (kind && chosen === "remove") {
       takeOut(form);
       notes.push({ page: input.page, kind, detail: removedDetail(kind) });
       return;
     }
+    if (chosen === "leave") return;
     if (fields.length === 0) {
       takeOut(form);
       notes.push({

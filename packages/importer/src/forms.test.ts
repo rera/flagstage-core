@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 
+import { getPlugin, registerPlugin, unregisterPlugin } from "@flagstage/plugins";
 import { account, importRun, leadForm, site, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 
@@ -165,23 +166,48 @@ describe("generic form detection", () => {
     ]);
   });
 
-  it("removes search forms instead of rewiring them", () => {
+  it("leaves a search form in the page for the Search plugin to claim, with no note", () => {
     for (const body of SEARCHES) {
       const found = detect(`<html><body>${body}</body></html>`);
       expect(found.mapped).toEqual([]);
-      expect(found.notes.map((item) => item.kind)).toEqual(["search"]);
-      expect(found.html).not.toContain("<form");
+      expect(found.notes).toEqual([]);
+      expect(found.html).toContain("<form");
     }
-    const typed = detect(`<form action="/find"><input type="search" name="query"></form>`);
-    expect(typed.mapped).toEqual([]);
-    expect(typed.notes[0]?.kind).toBe("search");
-    expect(typed.html).not.toContain("<form");
     const subdomain = detect(
       `<form role="search" action="https://search.club.example/"><input type="search" name="q"></form>`
     );
     expect(subdomain.mapped).toEqual([]);
-    expect(subdomain.notes[0]?.kind).toBe("search");
-    expect(subdomain.html).not.toContain("<form");
+    expect(subdomain.notes).toEqual([]);
+    expect(subdomain.html).toContain("<form");
+  });
+
+  it("removes search forms when the Search plugin is not installed", () => {
+    const search = getPlugin("search");
+    expect(search).toBeDefined();
+    unregisterPlugin("search");
+    try {
+      for (const body of SEARCHES) {
+        const found = detect(`<html><body>${body}</body></html>`);
+        expect(found.mapped).toEqual([]);
+        expect(found.notes.map((item) => item.kind)).toEqual(["search"]);
+        expect(found.html).not.toContain("<form");
+      }
+      const typed = detect(`<form action="/find"><input type="search" name="query"></form>`);
+      expect(typed.notes[0]?.kind).toBe("search");
+      expect(typed.html).not.toContain("<form");
+    } finally {
+      if (search) {
+        registerPlugin({
+          id: search.id,
+          label: search.label,
+          description: search.description,
+          version: search.version,
+          settings: search.settings,
+          secrets: search.secrets,
+          hooks: search.hooks
+        });
+      }
+    }
   });
 
   it("leaves a newsletter embed that posts to another site and rewires one that posts here", () => {

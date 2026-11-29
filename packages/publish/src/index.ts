@@ -39,6 +39,8 @@ export {
   syncEdgeRules
 } from "./edge";
 export { ensurePlugins } from "./plugins";
+export { readPluginPublishStatus, runLivePluginPublish } from "./plugin-publish";
+export type { PluginPublishStatus } from "./plugin-publish";
 export { syncScheduleHost } from "./sync-host";
 export {
   describeSchedule,

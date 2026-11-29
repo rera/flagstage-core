@@ -105,6 +105,15 @@ export * from "./types";
 export { z } from "zod";
 export { EMBEDS_PLUGIN_ID, embedDirective, embedsPlugin, renderEmbed } from "./builtin/embeds";
 export { TAGS_PLUGIN_ID, tagModules, tagsPlugin } from "./builtin/tags";
+export { NATIVE_INDEX_PATH, SEARCH_PLUGIN_ID, pageText, searchPlugin } from "./builtin/search";
+export { RECORDS_PATH, planChanges, recordHash } from "./builtin/search-algolia";
+export type { PushedState, SearchRecord } from "./builtin/search-algolia";
+export {
+  hasPublishHooks,
+  runPublishHooks,
+  type PublishOutcome,
+  type PublishRunOptions
+} from "./publish-hooks";
 export { IMAGES_PLUGIN_ID, imagesPlugin } from "./builtin/images";
 export {
   ASSET_MAP_PATH,

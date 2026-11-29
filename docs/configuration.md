@@ -53,6 +53,7 @@ edited in Admin under Settings, Importer. The defaults are 5,000 pages and
 | `ANALYTICS_ENABLED` | no | `1` | Default for new sites. A site can turn analytics off. When off, the beacon is not injected. |
 | `LOG_LEVEL` | no | `info` | pino level: fatal, error, warn, info, debug, trace, or silent. |
 | `METRICS_TOKEN` | no | `` | Bearer token required by /api/metrics. When unset, the endpoint responds 404. |
+| `FLAGSTAGE_ALGOLIA_ENDPOINTS` | no | `` | Comma-separated origins that Search may use instead of Algolia's own hosts. The server may send a site's Algolia admin key to these origins. Empty by default. |
 | `PLUGIN_SECRETS_KEY` | no | `` | Key that encrypts plugin secrets, such as a search provider's admin key, before they are stored. 32 bytes, base64. When unset, a key is derived from BETTER_AUTH_SECRET, so rotating that secret makes stored plugin secrets unreadable until they are entered again. |
 | `NODE_ENV` | no | `development` | development, test, or production. Production refuses placeholder secrets. |
 

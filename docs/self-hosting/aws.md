@@ -24,6 +24,10 @@ The stack creates:
 
 The app is `https://{domain}`. A published site is `https://{slug}.{domain}`.
 
+## Algolia-compatible endpoints
+
+Search sends an Algolia admin key only to the site's exact Algolia hosts by default. To use a trusted proxy, set `FLAGSTAGE_ALGOLIA_ENDPOINTS` to its comma-separated origins in the web task, import task, and chat Lambda environments. A site cannot save or publish another origin. Leave the variable empty when every site uses Algolia directly.
+
 ## Redirects at the edge
 
 Stored redirects stay in Postgres. Publish copies them into the key value store. A redirect key is the hostname plus the path. A query string is part of the key, so `/?p=ID` is its own redirect, and the same path on another hostname is another key. The value is the target path. The function answers 301 when a key matches. Otherwise it rewrites the request onto the published files. Keys for that site that are no longer in Postgres are deleted. The hostname prefix key has no slash and is left in place.

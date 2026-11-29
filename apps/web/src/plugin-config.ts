@@ -21,7 +21,11 @@ import {
   type PluginsFile,
   type SettingField
 } from "@flagstage/plugins";
-import { ensurePlugins } from "@flagstage/publish";
+import {
+  ensurePlugins,
+  readPluginPublishStatus,
+  type PluginPublishStatus
+} from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
 
 import { database } from "./guard";
@@ -46,6 +50,8 @@ export type PluginRow = {
   secrets: Array<{ name: string; description: string; set: boolean }>;
   claims: ClaimSummary[];
   source: "import" | "manual" | null;
+  /** Set for a plugin that does something when the site goes live. Null until it has run. */
+  publish: { last: PluginPublishStatus | null } | null;
 };
 
 function permission(value: string | undefined, fallback: Action): Action {
@@ -90,6 +96,7 @@ export async function loadSitePlugins(input: {
     }
   }
   const rows: PluginRow[] = [];
+  const store = createBlobStore(loadConfig());
   for (const plugin of listPlugins()) {
     const entry = file.plugins[plugin.id];
     const enabled = entry?.enabled ?? plugin.defaultEnabled;
@@ -114,7 +121,10 @@ export async function loadSitePlugins(input: {
         set: set.has(name)
       })),
       claims: (discovery?.accepted ?? []).filter((claim) => claim.plugin === plugin.id),
-      source: entry?.source ?? null
+      source: entry?.source ?? null,
+      publish: plugin.hooks.publish
+        ? { last: await readPluginPublishStatus(store, input.siteId, plugin.id) }
+        : null
     });
   }
   return { file, rows, discovery };

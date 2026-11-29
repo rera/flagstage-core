@@ -5,6 +5,7 @@ import { getPlugin } from "@flagstage/plugins";
 import { Alert, Badge, Button, Field, PageHeader, Textarea } from "@flagstage/ui";
 
 import { requireSite } from "../../../../../../../../src/guard";
+import { LocalTime } from "../../../../../../../../src/local-time";
 import { Page } from "../../../../../../../../src/page";
 import {
   clearPluginSecretAction,
@@ -80,6 +81,82 @@ export default async function PluginPage({
       {query.saved === "secret" ? <Alert>Saved.</Alert> : null}
       {query.saved === "1" ? (
         <Alert>Saved to your draft. Go live to publish the change.</Alert>
+      ) : null}
+      {row.secrets.length > 0 ? (
+        <section className="grid max-w-xl gap-4 rounded-xl border border-border bg-card px-5 py-5">
+          <div>
+            <h3 className="text-base font-semibold">Server-side keys</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              These are stored encrypted for this site and are never shown again or sent to a
+              browser.
+            </p>
+          </div>
+          {row.secrets.map((secret) => (
+            <div key={secret.name} className="grid gap-2 border-t border-border pt-4">
+              <div className="flex items-center gap-2 text-sm font-medium">
+                {secret.name}
+                <Badge variant={secret.set ? "success" : "warning"}>
+                  {secret.set ? "Set" : "Not set"}
+                </Badge>
+              </div>
+              <p className="text-xs text-muted-foreground">{secret.description}</p>
+              {canManage ? (
+                <div className="flex flex-wrap items-end gap-3">
+                  <form action={setPluginSecretAction} className="flex flex-wrap items-end gap-3">
+                    <input type="hidden" name="siteId" value={found.id} />
+                    <input type="hidden" name="pluginId" value={row.id} />
+                    <input type="hidden" name="name" value={secret.name} />
+                    <Field
+                      id={`secret-${secret.name}`}
+                      name="value"
+                      label={secret.set ? "Replace the key" : "Enter the key"}
+                      type="password"
+                      autoComplete="off"
+                    />
+                    <Button type="submit" variant="outline">
+                      Save key
+                    </Button>
+                  </form>
+                  {secret.set ? (
+                    <form action={clearPluginSecretAction}>
+                      <input type="hidden" name="siteId" value={found.id} />
+                      <input type="hidden" name="pluginId" value={row.id} />
+                      <input type="hidden" name="name" value={secret.name} />
+                      <Button type="submit" variant="ghost">
+                        Clear
+                      </Button>
+                    </form>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+          ))}
+        </section>
+      ) : null}
+      {row.publish ? (
+        <section
+          aria-labelledby="publish-status"
+          className="grid max-w-xl gap-2 rounded-xl border border-border bg-card px-5 py-5"
+        >
+          <h3 id="publish-status" className="text-base font-semibold">
+            Last publish
+          </h3>
+          {row.publish.last ? (
+            <>
+              <div className="flex items-center gap-2 text-sm">
+                <Badge variant={row.publish.last.ok ? "success" : "warning"}>
+                  {row.publish.last.ok ? "Sent" : "Needs attention"}
+                </Badge>
+                <LocalTime value={row.publish.last.at} />
+              </div>
+              <p className="text-sm text-muted-foreground">{row.publish.last.summary}</p>
+            </>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Nothing has been sent yet. It runs each time the site goes live.
+            </p>
+          )}
+        </section>
       ) : null}
       <form
         action={savePluginSettingsAction}
@@ -180,57 +257,6 @@ export default async function PluginPage({
           </div>
         ) : null}
       </form>
-      {row.secrets.length > 0 ? (
-        <section className="grid max-w-xl gap-4 rounded-xl border border-border bg-card px-5 py-5">
-          <div>
-            <h3 className="text-base font-semibold">Server-side keys</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              These are stored encrypted for this site and are never shown again or sent to a
-              browser.
-            </p>
-          </div>
-          {row.secrets.map((secret) => (
-            <div key={secret.name} className="grid gap-2 border-t border-border pt-4">
-              <div className="flex items-center gap-2 text-sm font-medium">
-                {secret.name}
-                <Badge variant={secret.set ? "success" : "warning"}>
-                  {secret.set ? "Set" : "Not set"}
-                </Badge>
-              </div>
-              <p className="text-xs text-muted-foreground">{secret.description}</p>
-              {canManage ? (
-                <div className="flex flex-wrap items-end gap-3">
-                  <form action={setPluginSecretAction} className="flex flex-wrap items-end gap-3">
-                    <input type="hidden" name="siteId" value={found.id} />
-                    <input type="hidden" name="pluginId" value={row.id} />
-                    <input type="hidden" name="name" value={secret.name} />
-                    <Field
-                      id={`secret-${secret.name}`}
-                      name="value"
-                      label={secret.set ? "Replace the key" : "Enter the key"}
-                      type="password"
-                      autoComplete="off"
-                    />
-                    <Button type="submit" variant="outline">
-                      Save key
-                    </Button>
-                  </form>
-                  {secret.set ? (
-                    <form action={clearPluginSecretAction}>
-                      <input type="hidden" name="siteId" value={found.id} />
-                      <input type="hidden" name="pluginId" value={row.id} />
-                      <input type="hidden" name="name" value={secret.name} />
-                      <Button type="submit" variant="ghost">
-                        Clear
-                      </Button>
-                    </form>
-                  ) : null}
-                </div>
-              ) : null}
-            </div>
-          ))}
-        </section>
-      ) : null}
       {row.claims.length > 0 ? (
         <section className="max-w-xl">
           <h3 className="text-base font-semibold">Found during import</h3>

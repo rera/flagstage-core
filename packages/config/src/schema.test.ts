@@ -64,6 +64,21 @@ describe("loadConfig", () => {
     );
   });
 
+  it("accepts only HTTP origins in the Algolia endpoint allowlist", () => {
+    expect(
+      loadConfig({
+        ...valid,
+        FLAGSTAGE_ALGOLIA_ENDPOINTS: "https://proxy.example, http://127.0.0.1:4010/"
+      }).FLAGSTAGE_ALGOLIA_ENDPOINTS
+    ).toBe("https://proxy.example, http://127.0.0.1:4010/");
+    expect(() =>
+      loadConfig({
+        ...valid,
+        FLAGSTAGE_ALGOLIA_ENDPOINTS: "https://proxy.example/api"
+      })
+    ).toThrow(/HTTP\(S\) origins/);
+  });
+
   it("does not require a model API key in production", () => {
     const config = loadConfig({ ...valid, NODE_ENV: "production" });
     expect(config.AGENT_MODEL).toBe("amazon.nova-micro-v1:0");

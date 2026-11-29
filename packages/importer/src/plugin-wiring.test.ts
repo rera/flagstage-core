@@ -283,6 +283,45 @@ describe("importer to plugin wiring", () => {
     }
   });
 
+  it("hands a crawled search form to the Search plugin instead of removing it", async () => {
+    const { db, client } = await database("srch");
+    try {
+      const store = memoryStore();
+      const form = `<form role="search" action="/search" method="get"><input type="search" name="q" placeholder="Find a course"></form>`;
+      const result = await runImport({
+        db,
+        store,
+        siteId: "srch",
+        importRunId: "run",
+        sourceUrl: "https://example.test",
+        appOrigin: "https://app.example.com",
+        caps: { maxDepth: 1 },
+        source: "public",
+        fetchPage: async (url) => {
+          const path = new URL(url).pathname;
+          return path === "/"
+            ? {
+                status: 200,
+                body: ENC.encode(page(`<h1>Home</h1>${form}`)),
+                contentType: "text/html"
+              }
+            : { status: 404, body: new Uint8Array(), contentType: "text/plain" };
+        }
+      });
+      const id = result.snapshotId ?? "";
+      const home = (await source(store, id, "srch", "index.html")) ?? "";
+      expect(home).toContain("<!--#search -->");
+      expect(home).not.toContain("<form");
+      expect((await stored(store, id, "srch")).plugins?.plugins.search).toEqual({
+        enabled: true,
+        settings: { placeholder: "Find a course" },
+        source: "import"
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   it("does the same for the Contentful importer: a player, a form, and a list of links are claimed, and what no plugin takes is reported", async () => {
     registerTestPlugins();
     for (const plugin of [embedsPlugin, formsPlugin, paginationPlugin, tagsPlugin]) {
