@@ -41,7 +41,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build and pack every published package
         run: node script/verify-packages.mjs
-      - name: Install the tarballs into the example site and run it
+      - name: Install the tarballs into the example sites and run them
         run: node script/check-consumer.mjs
       - name: Publish dry run
         run: pnpm -r publish --dry-run --no-git-checks --access public
