@@ -194,7 +194,7 @@ describe("runPluginRoute: proxy", () => {
   });
 
   it("omits an optional secret header when the secret is not set", async () => {
-    const upstream = vi.fn(async () => new Response("{}"));
+    const upstream = vi.fn(async (_url: URL | string, _init?: RequestInit) => new Response("{}"));
     const response = await run({
       routes: [
         {
