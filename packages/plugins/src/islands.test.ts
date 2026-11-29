@@ -81,7 +81,8 @@ function runLoader(
   modules: unknown[],
   defaults: Record<string, boolean>,
   stored: Record<string, boolean> = {},
-  idleCallbacks?: Array<() => void>
+  idleCallbacks?: Array<() => void>,
+  importModule?: (src: string) => Promise<{ default?: () => void }>
 ) {
   const imported: string[] = [];
   const store: Record<string, string> = Object.keys(stored).length
@@ -136,7 +137,7 @@ function runLoader(
   const source = LOADER_SOURCE.replace(/\bimport\(entry\.src\)/, "__import(entry.src)");
   (context as Record<string, unknown>).__import = (src: string) => {
     imported.push(src);
-    return Promise.resolve({ default: () => undefined });
+    return importModule?.(src) ?? Promise.resolve({ default: () => undefined });
   };
   vm.runInContext(source, context);
   return { window, imported, store, events };
@@ -196,6 +197,26 @@ describe("the loader", () => {
     window.flagstage?.consent.revoke("analytics");
     idleCallbacks[0]?.();
     expect(imported).toEqual([]);
+  });
+
+  it("does not execute a module whose import finishes after consent is revoked", async () => {
+    let finishImport: ((module: { default: () => void }) => void) | undefined;
+    const ran: string[] = [];
+    const pending = new Promise<{ default: () => void }>((resolve) => {
+      finishImport = resolve;
+    });
+    const { window } = runLoader(
+      [mod("b", "analytics")],
+      { analytics: true },
+      {},
+      undefined,
+      () => pending
+    );
+    window.flagstage?.consent.revoke("analytics");
+    finishImport?.({ default: () => void ran.push("b") });
+    await pending;
+    await Promise.resolve();
+    expect(ran).toEqual([]);
   });
 
   it("never lets a visitor switch off necessary", () => {

@@ -70,6 +70,7 @@ export const LOADER_SOURCE = `(function () {
     if (started[entry.id] || !granted(entry.consent)) return;
     started[entry.id] = true;
     import(entry.src).then(function (mod) {
+      if (!granted(entry.consent)) { started[entry.id] = false; return; }
       if (mod && typeof mod.default === "function") return mod.default(entry.config || {}, { consent: api });
     }).catch(function (error) { if (window.console) console.error("flagstage: module " + entry.id + " failed", error); });
   }

@@ -80,6 +80,18 @@ export function resolveEdge(
       else {
         const size = rule.size ?? 0;
         if (!Number.isInteger(size) || size < 1) continue;
+        if (value % size !== 0) {
+          const aligned = Math.floor(value / size) * size;
+          const normalized = new URLSearchParams(query);
+          if (aligned === 0) normalized.delete(rule.param);
+          else normalized.set(rule.param, String(aligned));
+          const search = normalized.toString();
+          return {
+            type: "redirect",
+            to: search ? `${pathname}?${search}` : pathname,
+            status: 301
+          };
+        }
         page = Math.floor(value / size) + 1;
       }
       if (page <= 1) continue;

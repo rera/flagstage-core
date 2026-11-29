@@ -511,6 +511,23 @@ describe("re-imports", () => {
     expect(result.replaced.get("a/index.html")).toContain("<!--#embed");
   });
 
+  it("does not replace content for a plugin a person turned off", () => {
+    registerVideo();
+    const existing = parsePluginsFile(
+      JSON.stringify({
+        version: 1,
+        plugins: {
+          video: { enabled: false, settings: { providers: ["youtube"] }, source: "manual" }
+        }
+      })
+    );
+    const original = page("a/index.html", frame("x"));
+    const result = discoverPlugins({ importer: "public", pages: [original], existing });
+    expect(result.config.plugins.video?.enabled).toBe(false);
+    expect(result.report.keptManual).toEqual(["video"]);
+    expect(result.replaced.has("a/index.html")).toBe(false);
+  });
+
   it("names the plugins that are new, or have a new version, since the last run", () => {
     registerVideo();
     const first = discoverPlugins({ importer: "public", pages: [page("a/index.html", "x")] });

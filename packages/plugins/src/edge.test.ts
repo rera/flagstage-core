@@ -36,7 +36,16 @@ describe("resolveEdge", () => {
       path: "/stories/all/page/3/"
     });
     expect(resolveEdge(rules, "/stories/all", q("offset=12"))?.type).toBe("rewrite");
-    expect(resolveEdge(rules, "/stories/all", q("offset=11"))).toBeNull();
+    expect(resolveEdge(rules, "/stories/all", q("offset=11"))).toEqual({
+      type: "redirect",
+      to: "/stories/all",
+      status: 301
+    });
+    expect(resolveEdge(rules, "/stories/all", q("offset=13&campaign=x"))).toEqual({
+      type: "redirect",
+      to: "/stories/all?offset=12&campaign=x",
+      status: 301
+    });
     expect(resolveEdge(rules, "/stories/all", q("offset=0"))).toBeNull();
     expect(resolveEdge(rules, "/stories/all", q(""))).toBeNull();
   });

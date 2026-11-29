@@ -167,6 +167,7 @@ export function discoverPlugins(options: DiscoveryOptions): DiscoveryResult {
   const configured: string[] = [];
   const keptManual: string[] = [];
   const dropped = new Set<string>();
+  const disabled = new Set<string>();
   const declined: string[] = [];
   const groups = new Map<string, Claim[]>();
   for (const claim of accepted) {
@@ -207,6 +208,7 @@ export function discoverPlugins(options: DiscoveryOptions): DiscoveryResult {
     const current = existing.plugins[id];
     if (current?.source === "manual") {
       keptManual.push(id);
+      if (current.enabled === false) disabled.add(id);
       continue;
     }
     const entry: PluginEntry = { enabled: hint.enabled ?? true, settings, source: "import" };
@@ -214,14 +216,18 @@ export function discoverPlugins(options: DiscoveryOptions): DiscoveryResult {
     configured.push(id);
   }
 
-  const kept = accepted.filter((claim) => !dropped.has(claim.plugin));
+  const kept = accepted.filter(
+    (claim) => !dropped.has(claim.plugin) && !disabled.has(claim.plugin)
+  );
   for (const claim of accepted) {
-    if (!dropped.has(claim.plugin)) continue;
+    if (!dropped.has(claim.plugin) && !disabled.has(claim.plugin)) continue;
     rejected.push({
       ...summarize(claim),
-      reason: declined.includes(claim.plugin)
-        ? "The plugin declined these findings."
-        : "The plugin's settings were not valid."
+      reason: disabled.has(claim.plugin)
+        ? "The plugin is turned off for this site."
+        : declined.includes(claim.plugin)
+          ? "The plugin declined these findings."
+          : "The plugin's settings were not valid."
     });
   }
 
