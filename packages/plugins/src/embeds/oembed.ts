@@ -33,12 +33,11 @@ const MAX_TEXT = 300;
 
 function text(value: unknown, max = MAX_TEXT): string {
   if (typeof value !== "string") return "";
-  // eslint-disable-next-line no-control-regex
-  return value
-    .replace(/[\u0000-\u001f\u007f]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, max);
+  const printable = Array.from(value, (char) => {
+    const code = char.charCodeAt(0);
+    return code < 32 || code === 127 ? " " : char;
+  }).join("");
+  return printable.replace(/\s+/g, " ").trim().slice(0, max);
 }
 
 function size(value: unknown): number | undefined {
