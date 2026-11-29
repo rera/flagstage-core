@@ -65,7 +65,8 @@ export function createPublicSite(space: FixtureSpace, options: PublicSiteOptions
   const imageUrl = (id: string | undefined, width = 1200) => {
     const asset = id ? assets.get(id) : undefined;
     const file = asset ? field<{ url: string }>(asset as unknown as Entry, "file") : undefined;
-    return file ? `https:${file.url}?w=${width}&fm=jpg` : "";
+    if (!file) return "";
+    return `${file.url.startsWith("//") ? "https:" : ""}${file.url}?w=${width}&fm=jpg`;
   };
   const assetText = (id: string | undefined) => {
     const asset = id ? (assets.get(id) as Asset | undefined) : undefined;

@@ -28,6 +28,23 @@ export function absoluteFileUrl(file: { url?: string } | undefined): string | un
   return undefined;
 }
 
+/**
+ * Files are only downloaded from Contentful's asset hosts, so a response from
+ * the API cannot point the importer at another server. An operator who aims
+ * the importer at a mock with `FLAGSTAGE_CONTENTFUL_API_BASE` lifts that.
+ */
+export function isContentfulHost(
+  url: string,
+  env: Record<string, string | undefined> = process.env
+): boolean {
+  if (env.FLAGSTAGE_CONTENTFUL_API_BASE?.trim()) return true;
+  try {
+    return /(^|\.)ctfassets\.net$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+}
+
 /** Embargoed assets are served from a secure host and need a signed URL. They are secured content and are not imported. */
 export function isSecured(url: string): boolean {
   try {
@@ -79,6 +96,15 @@ export class AssetPlan {
     if (!asset?.file) return undefined;
     const remote = absoluteFileUrl(asset.file);
     if (!remote) return undefined;
+    if (!isContentfulHost(remote)) {
+      if (!this.notes.some((note) => note.id === id)) {
+        this.notes.push({
+          id,
+          reason: "The file is not hosted by Contentful, so it was not imported."
+        });
+      }
+      return undefined;
+    }
     if (isSecured(remote)) {
       if (!this.notes.some((note) => note.id === id)) {
         this.notes.push({ id, reason: "The asset is embargoed, so it was not imported." });

@@ -277,6 +277,8 @@ const doc = (...content: RichTextNode[]): RichTextDocument => ({
 });
 
 export type SpaceOptions = {
+  /** Serve asset files from this base URL instead of images.ctfassets.net. For the end-to-end mock. */
+  assetBase?: string;
   /** Stories to generate. Default 30. */
   stories?: number;
 };
@@ -331,17 +333,24 @@ const TAGS = [
   "Courses"
 ];
 
-const imageUrl = (assetId: string, name: string) =>
-  `//images.ctfassets.net/${FIXTURE_SPACE}/${assetId}/9c0b${assetId.slice(-4)}e1/${name}`;
+const imageUrl = (assetId: string, name: string, base?: string) =>
+  `${base ?? "//images.ctfassets.net"}/${FIXTURE_SPACE}/${assetId}/9c0b${assetId.slice(-4)}e1/${name}`;
 
-function asset(id: string, title: string, description: string, name: string, at: string): Asset {
+function asset(
+  id: string,
+  title: string,
+  description: string,
+  name: string,
+  at: string,
+  base?: string
+): Asset {
   return {
     sys: sys(id, "Asset", null, at, at),
     fields: {
       title: en(title),
       description: en(description),
       file: en({
-        url: imageUrl(id, name),
+        url: imageUrl(id, name, base),
         fileName: name,
         contentType: "image/jpeg",
         details: { size: 48213, image: { width: 1600, height: 900 } }
@@ -371,7 +380,8 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
         `Hero ${index}`,
         `Golfers on the course, view ${index}`,
         `hero-${index}.jpg`,
-        iso(T0 - (400 - index) * DAY)
+        iso(T0 - (400 - index) * DAY),
+        options.assetBase
       )
     );
   }
@@ -393,7 +403,7 @@ export function buildSpace(options: SpaceOptions = {}): FixtureSpace {
     fields: {
       title: en("Partner guide"),
       file: en({
-        url: `//assets.ctfassets.net/${FIXTURE_SPACE}/assetPdf/bb22/partner-guide.pdf`,
+        url: `${options.assetBase ?? "//assets.ctfassets.net"}/${FIXTURE_SPACE}/assetPdf/bb22/partner-guide.pdf`,
         fileName: "partner-guide.pdf",
         contentType: "application/pdf",
         details: { size: 20000 }
