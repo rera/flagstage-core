@@ -134,14 +134,22 @@ describe("sitemaps", () => {
   it("splits a collection past 50,000 URLs and lists every part in the index", () => {
     const plugin = getPlugin("seo")!;
     const pages = Array.from({ length: 50_001 }, (_, i) => ({
+      id: `p/${i}.html`,
+      type: "page",
       path: `p/${i}.html`,
       url: `/p/${i}.html`,
       title: "",
       description: "",
       date: "",
+      author: "",
       section: "",
       tags: [],
+      taxonomy: {},
+      refs: [],
       image: "",
+      imageAlt: "",
+      imageWidth: 0,
+      imageHeight: 0,
       fields: {}
     }));
     const files = new Map(
