@@ -1,4 +1,4 @@
-import { crawlSite, type AnnotatedForm, type PageAnnotation } from "../crawl";
+import { crawlSite, storagePath, type AnnotatedForm, type PageAnnotation } from "../crawl";
 import { maybeGunzip } from "../discover";
 import type { Importer, ImporterMatch } from "../interface";
 import { fetchText, originOf, sameOriginPath, sitemapLocs } from "../site-url";
@@ -86,6 +86,7 @@ function wordpressNotes(html: string, page: string): PageAnnotation {
 
 async function wordpressDiscovery(origin: URL, fetchPage: PageFetch) {
   const seeds = new Set<string>(["/"]);
+  const entries = new Map<string, { id?: number; type: string; link: string }>();
   const redirects: RedirectRule[] = [
     { fromPath: "/feed", toPath: "/", source: "wordpress" },
     { fromPath: "/feed/", toPath: "/", source: "wordpress" },
@@ -124,12 +125,13 @@ async function wordpressDiscovery(origin: URL, fetchPage: PageFetch) {
       if (!path) continue;
       const pathname = path.split("?")[0] || "/";
       seeds.add(pathname);
+      entries.set(storagePath(pathname), { id: row.id, type: collection, link: row.link });
       if (typeof row.id === "number") {
         redirects.push({ fromPath: `/?p=${row.id}`, toPath: pathname, source: "wordpress" });
       }
     }
   }
-  return { seeds: [...seeds], redirects };
+  return { seeds: [...seeds], redirects, entries };
 }
 
 export const wordpressImporter: Importer = {
@@ -143,12 +145,19 @@ export const wordpressImporter: Importer = {
     const home = await fetchPage(origin.origin);
     if (!home || home.status >= 400) throw new Error("The site did not answer.");
     const discovered = await wordpressDiscovery(origin, fetchPage);
-    return crawlSite({
+    const result = await crawlSite({
       ...input,
       fetchPage,
       seeds: discovered.seeds,
       redirects: discovered.redirects,
       annotatePage: wordpressNotes
     });
+    return {
+      ...result,
+      pages: result.pages.map((page) => {
+        const entry = discovered.entries.get(page.path);
+        return entry ? { ...page, source: { kind: "wordpress.post", data: entry } } : page;
+      })
+    };
   }
 };

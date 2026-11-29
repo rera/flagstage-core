@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { eq } from "drizzle-orm";
 
 import { loadConfig } from "@flagstage/config";
-import { leadForm, orgSettings, site, siteDomain, formSubmission } from "@flagstage/db";
+import { leadForm, formSubmission } from "@flagstage/db";
 import {
   corsHeaders,
   isHoneypot,
@@ -14,6 +14,7 @@ import {
 } from "@flagstage/forms";
 
 import { database } from "../../../../src/guard";
+import { hostsFor } from "../../../../src/site-hosts";
 
 async function fieldsFrom(request: Request): Promise<Record<string, string>> {
   const type = request.headers.get("content-type") ?? "";
@@ -82,15 +83,4 @@ export async function POST(
     }).catch(() => undefined);
   }
   return new Response(null, { status: 204, headers });
-}
-
-async function hostsFor(siteId: string): Promise<string[]> {
-  const db = database();
-  const sites = await db.select().from(site).where(eq(site.id, siteId)).limit(1);
-  const found = sites[0];
-  if (!found) return [];
-  const domains = await db.select().from(siteDomain).where(eq(siteDomain.siteId, siteId));
-  const settings = await db.select().from(orgSettings).limit(1);
-  const base = settings[0]?.baseDomain || new URL(loadConfig().APP_URL).hostname;
-  return [...domains.map((domain) => domain.hostname), `${found.slug}.${base}`];
 }

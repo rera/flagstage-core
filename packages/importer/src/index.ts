@@ -20,6 +20,12 @@ export {
   parseRobots,
   type RobotsRules
 } from "./discover";
+export {
+  discoverForImport,
+  discoverPagesFrom,
+  rediscoverFiles,
+  type ImportDiscoveryOptions
+} from "./discovery";
 export { extractSharedBlocks } from "./extract";
 export { PUBLIC_IMPORTER_ID, publicImporter } from "./importers/public";
 export * from "./contentful";
@@ -56,5 +62,6 @@ export type {
   MappedForm,
   PageFetch,
   RedirectRule,
-  SkippedPage
+  SkippedPage,
+  SourceData
 } from "./types";

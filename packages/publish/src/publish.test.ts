@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { registerPlugin, unregisterPlugin, z } from "@flagstage/plugins";
 import {
   CountingBlobStore,
   MemoryBlobStore,
@@ -274,6 +275,46 @@ describe("incremental build", () => {
     const wholeBuild = await materializeOutput({ store, siteId: SITE, storagePrefix: whole });
     expect(wholeBuild.incremental).toBe(false);
     expect(incremental.manifest.files).toEqual(wholeBuild.manifest.files);
+  });
+
+  it("does not bypass plugin build hooks on an incremental snapshot", async () => {
+    const pluginId = "publish-incremental-test";
+    registerPlugin({
+      id: pluginId,
+      label: "Publish incremental test",
+      settings: z.object({}),
+      hooks: { transform: (html) => html.replace("</p>", " transformed</p>") }
+    });
+    try {
+      const store = new MemoryBlobStore();
+      const configured = {
+        ".flagstage/plugins.json": JSON.stringify({
+          version: 1,
+          plugins: { [pluginId]: { enabled: true } }
+        })
+      };
+      const before = await snapshotOf(store, "plugin-a", {
+        "index.html": "<p>Before</p>",
+        ...configured
+      });
+      await materializeOutput({ store, siteId: SITE, storagePrefix: before });
+      const after = await snapshotOf(store, "plugin-b", {
+        "index.html": "<p>After</p>",
+        ...configured
+      });
+
+      const result = await materializeOutput({
+        store,
+        siteId: SITE,
+        storagePrefix: after,
+        previousStoragePrefix: before
+      });
+
+      expect(result.incremental).toBe(false);
+      expect(await built(store, after, "index.html")).toBe("<p>After transformed</p>");
+    } finally {
+      unregisterPlugin(pluginId);
+    }
   });
 
   it("builds the whole site when the previous build left no index", async () => {

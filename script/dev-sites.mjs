@@ -8,6 +8,8 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
+import { edgeAction } from "./dev-sites-edge.mjs";
+
 const root = resolve(process.env.FS_STORAGE_DIR ?? ".data/storage");
 const port = Number(process.env.DEV_SITES_PORT ?? 8088);
 const mapPath = join(root, "hostmap.json");
@@ -52,6 +54,18 @@ function contentType(key) {
   return types[ext] ?? "application/octet-stream";
 }
 
+function edgeRules(prefix) {
+  const normalized = prefix.endsWith("/") ? prefix : `${prefix}/`;
+  try {
+    const parsed = JSON.parse(
+      readFileSync(resolve(root, `${normalized}_flagstage/edge.json`), "utf8")
+    );
+    return parsed.version === 1 && Array.isArray(parsed.rules) ? parsed.rules : [];
+  } catch {
+    return [];
+  }
+}
+
 const server = createServer((request, response) => {
   let map = {};
   try {
@@ -68,7 +82,15 @@ const server = createServer((request, response) => {
     response.end("No published site for this host.");
     return;
   }
-  const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  let pathname = url.pathname;
+  const action = edgeAction(edgeRules(prefix), pathname, url.searchParams);
+  if (action?.redirect) {
+    response.writeHead(action.status, { location: action.redirect });
+    response.end();
+    return;
+  }
+  if (action?.rewrite) pathname = action.rewrite;
   const key = keyFor(prefix, pathname);
   if (!key) {
     response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });

@@ -50,6 +50,12 @@ export interface BuildSiteOptions {
    * When omitted, every output key is reported as changed.
    */
   previous?: BuildManifest;
+  /**
+   * Plugin hooks run when the source has `.flagstage/plugins.json` or a
+   * plugin is on by default and has a build hook. `site` is what plugins
+   * see as `ctx.site`.
+   */
+  plugins?: { site?: { siteId?: string; appOrigin?: string } };
 }
 
 export interface BuildResult {

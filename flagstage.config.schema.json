@@ -38,6 +38,12 @@
       "minLength": 1,
       "description": "From address for invite, password reset, and form mail."
     },
+    "plugins": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 },
+      "description": "Plugin modules a consuming site registers: package names, or paths relative to this file. Each module exports a plugin made with definePlugin from @flagstage/plugins, a list of them, or a function that returns either.",
+      "examples": [["./plugins/events.mjs"]]
+    },
     "brand": {
       "type": "object",
       "additionalProperties": false,

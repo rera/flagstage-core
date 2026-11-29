@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import { join, relative, sep } from "node:path";
+import { pluginClaimedPaths } from "@flagstage/plugins";
 
 import {
   clip,
@@ -232,7 +233,11 @@ function coveredPaths(sourceDir: string): Set<string> {
 
 /** Generated listing files. Their text moves when an article is added, which is not a loss. */
 function listingPaths(sourceDir: string): (rel: string) => boolean {
-  return listingMatcher(readText(join(sourceDir, ".flagstage", "listings.json")));
+  const readSource = (rel: string) => readText(join(sourceDir, ...rel.split("/")));
+  return listingMatcher(
+    readText(join(sourceDir, ".flagstage", "listings.json")),
+    pluginClaimedPaths(readText(join(sourceDir, ".flagstage", "plugins.json")), readSource)
+  );
 }
 
 function readBaseline(sourceDir: string): Baseline | null {

@@ -11,6 +11,8 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
+import { PLUGINS_PATH, PluginBuild, PluginBuildError, PluginConfigError } from "@flagstage/plugins";
+
 import { SiteBuildError } from "./errors";
 import { articleFrom, fsListingsSource, renderListingsFrom, type ListingArticle } from "./listings";
 import { diffManifests, manifestFrom, sha256 } from "./manifest";
@@ -72,6 +74,7 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
     const hashes = new Map<string, string>();
     const stitchedKeys = new Set<string>();
     const includes: Record<string, string[]> = {};
+    const plugins = pluginsFor(source, options.plugins?.site);
     const wantsListings = existsSync(join(source, ".flagstage", "listings.json"));
     const articles: Record<string, ListingArticle> = {};
     for (const rel of listFiles(source)) {
@@ -89,6 +92,12 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
         const article = articleFrom(rel, text ?? body.toString("utf8"));
         if (article) articles[rel] = article;
       }
+      if (plugins && isHtml(rel)) {
+        outputBody = Buffer.from(
+          withPlugins(() => plugins.page(rel, outputBody.toString("utf8"))),
+          "utf8"
+        );
+      }
       writeOutput(temp, rel, outputBody, made);
       hashes.set(rel, sha256(outputBody));
     }
@@ -103,9 +112,34 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
         } else {
           stitchedKeys.delete(file.rel);
         }
-        const outputBody = Buffer.from(text, "utf8");
+        const outputBody = Buffer.from(
+          plugins ? withPlugins(() => plugins.transform(file.rel, text)) : text,
+          "utf8"
+        );
         writeOutput(temp, file.rel, outputBody, made);
         hashes.set(file.rel, sha256(outputBody));
+      }
+    }
+    if (plugins) {
+      const generated = withPlugins(() =>
+        plugins.finish({
+          prepare: (path, html) => {
+            if (!html.includes("<!--#include")) return html;
+            stitchedKeys.add(path);
+            return stitcher.stitch(html, path);
+          }
+        })
+      );
+      for (const file of generated) {
+        if (hashes.has(file.path) && !file.replaces) {
+          throw new SiteBuildError(
+            "bad-plugins",
+            `A plugin generated ${file.path}, which the site already has.`
+          );
+        }
+        const outputBody = Buffer.from(file.body);
+        writeOutput(temp, file.path, outputBody, made);
+        hashes.set(file.path, sha256(outputBody));
       }
     }
     const manifest = manifestFrom(hashes);
@@ -156,6 +190,41 @@ function nestedIncludes(source: string): Record<string, string[]> {
     }
   }
   return nested;
+}
+
+function pluginsFor(source: string, site: { siteId?: string; appOrigin?: string } | undefined) {
+  const file = join(source, ".flagstage", "plugins.json");
+  let configText: string | null = null;
+  try {
+    configText = existsSync(file) ? readFileSync(file, "utf8") : null;
+  } catch {
+    configText = null;
+  }
+  return withPlugins(() =>
+    PluginBuild.create({
+      configText,
+      site,
+      readFile: (rel) => {
+        if (rel.startsWith("/") || rel.split("/").some((part) => part === "..")) return null;
+        try {
+          return readFileSync(join(source, rel), "utf8");
+        } catch {
+          return null;
+        }
+      }
+    })
+  );
+}
+
+function withPlugins<T>(run: () => T): T {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof PluginConfigError || error instanceof PluginBuildError) {
+      throw new SiteBuildError("bad-plugins", `${error.message} (${PLUGINS_PATH})`);
+    }
+    throw error;
+  }
 }
 
 function existingSource(sourceDir: string): string {

@@ -28,6 +28,8 @@ Each snapshot keeps editor source as a manifest, `.flagstage/source.json`, that 
 
 CloudFront reads one prefix per site, `live/<site id>/`, whatever the snapshot is. Publish and rollback write only the files whose hash differs from what that tree holds, delete the files that left, and invalidate those paths. A page that did not change keeps its cache key. `live-state/<site id>.json` records what the tree holds so the next publish can compute the difference. The app is not on that path. Publish also copies the site's redirects into the key value store the hostname map uses. The viewer-request function returns a 301 for a stored path, including a query string such as `/?p=ID`. Previews of the current draft are auth-gated at `/sites/<id>/live` and read the snapshot's blobs through its manifest. A snapshot from before this layout keeps its `out/` tree, or its files at the prefix root, and publishing or rolling back to it copies from there.
 
+Plugins extend that build. `buildSite` reads `.flagstage/plugins.json` from the source and runs the build hooks of the plugins that are on: it indexes each page, transforms it, and writes the files a plugin generates, an edge rules file, and the browser loader. A site with no such plugin builds as before. Plugin routes are the one place a plugin runs on request. They are served by the web container under `/p/{siteId}/{pluginId}/`, because published sites are static files. See [Write a plugin](plugins.md).
+
 ## Agent isolation
 
 The Lambda role can call Bedrock and the snapshot bucket. The editor subprocess receives the task-role credential URI and the region. It does not receive `DATABASE_URL` or static access keys.

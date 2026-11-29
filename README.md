@@ -61,11 +61,19 @@ OpenCode calls Amazon Bedrock with the task role. The subprocess does not receiv
 
 Product settings are `flagstage.config.json`. Secrets stay in the environment locally and in Secrets Manager on AWS.
 
+## Plugins
+
+A plugin adds one capability to a site. Core ships Forms, Pagination (numbered, previous and next, load more, infinite scroll), Embeds (YouTube and Vimeo), and Tags (marketing and tracking tags that wait for consent). A site-private plugin can be anything else, such as a search connector. It has an id, a typed settings schema, and hooks: `index`, `generate`, `transform`, `edge`, `client`, routes, editor tools and skills, an admin page, and discovery. A site turns each plugin on in its Plugins page, and sets it up in a form drawn from the schema. A key that must stay on the server is stored encrypted for that site and never sent to a browser.
+
+Plugins also decide what an import hands them. Each plugin carries a `discover` function, and an import runs every plugin's against the pages it found. A WordPress site, a public crawl, and a Contentful import all go through the same step, and a plugin registered later finds its content on a re-import. A consuming site lists its own plugin modules in `flagstage.config.json` under `plugins`. See [Write a plugin](docs/plugins.md).
+
 ## Docs
 
 - [Documentation index](docs/index.md)
 - [Getting started](docs/getting-started.md)
 - [Deploy on AWS](docs/self-hosting/aws.md)
+- [Write a plugin](docs/plugins.md)
+- [Write your own importer](docs/importers.md)
 - [Configuration](docs/configuration.md)
 - [Architecture](docs/architecture.md)
 - [Upgrading](docs/upgrading.md)
@@ -118,6 +126,8 @@ docker build -f /tmp/flagstage-build/docker/Dockerfile --target lambda \
 }
 ```
 
+Add `"plugins": ["./plugins/events.mjs"]` to that file to register plugins that belong to the site. Paths are relative to the config file, and the modules have to be in the image too. See [Write a plugin](docs/plugins.md#site-private-plugins-in-a-consuming-site-repo).
+
 `brand.logo` is optional. It is a path relative to the config file, and that file has to be in the build directory too. The app reads this file at startup. `FLAGSTAGE_CONFIG` can point at another path.
 
 Pass stack parameters from the downstream repository. The template to deploy is the one in the pin, `core/infra/cloudformation/template.yaml`. `Domain`, `BedrockModelId`, and `SesFrom` should match the config file. `ImageUri` and `LambdaImageUri` are the images built from the same tag. Deploy in us-east-1 so CloudFront can use the certificate.
@@ -141,7 +151,7 @@ aws cloudformation deploy \
 
 ## Consume Core as packages
 
-A site repository can depend on Core instead of forking it. Eleven `@flagstage/*` packages build to ESM with type declarations, all on one version: `importer`, `sitebuild`, `publish`, `domains`, `storage`, `config`, `db`, `core`, `auth`, `ai`, and `analytics`. The `flagstage` umbrella package depends on all eleven and re-exports them under subpaths. They are published to public npm. The chat editor, forms, the UI kit, and the three apps stay private. The full list and the reason for each is in [docs/packages.md](docs/packages.md).
+A site repository can depend on Core instead of forking it. Twelve `@flagstage/*` packages build to ESM with type declarations, all on one version: `importer`, `sitebuild`, `publish`, `domains`, `storage`, `config`, `db`, `core`, `auth`, `ai`, `analytics`, and `plugins`. The `flagstage` umbrella package depends on all twelve and re-exports them under subpaths. They are published to public npm. The chat editor, forms, the UI kit, and the three apps stay private. The full list and the reason for each is in [docs/packages.md](docs/packages.md).
 
 Install only the packages you use, or everything through the umbrella:
 
@@ -185,7 +195,7 @@ registerImporter(acme);
 
 ## Releases
 
-There are no git tags yet. A version is an annotated semver tag on `main`, named `vX.Y.Z`, for example `v0.1.0`. That tag is what a downstream pins. Eleven workspace packages and the `flagstage` umbrella are also built for npm under that version. The rest stay private. How to cut a tag is [RELEASING.md](RELEASING.md). CI does not create tags and nothing is published yet.
+There are no git tags yet. A version is an annotated semver tag on `main`, named `vX.Y.Z`, for example `v0.1.0`. That tag is what a downstream pins. Twelve workspace packages and the `flagstage` umbrella are also built for npm under that version. The rest stay private. How to cut a tag is [RELEASING.md](RELEASING.md). CI does not create tags and nothing is published yet.
 
 ## Contributing
 

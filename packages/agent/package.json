@@ -11,13 +11,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@aws-sdk/client-sns": "3.940.0",
     "@flagstage/ai": "workspace:*",
     "@flagstage/analytics": "workspace:*",
     "@flagstage/core": "workspace:*",
     "@flagstage/db": "workspace:*",
+    "@flagstage/plugins": "workspace:*",
     "@flagstage/publish": "workspace:*",
     "@flagstage/storage": "workspace:*",
-    "@aws-sdk/client-sns": "3.940.0",
     "drizzle-orm": "^0.45.1"
   },
   "devDependencies": {

@@ -80,7 +80,11 @@ test("import extracts a shared header and preview and live highlight the current
   expect(skill).toContain("Prefer an include when the same block is on many pages.");
   expect(skill).toContain("find_pages");
   expect(src.has(".flagstage/drift.json")).toBe(true);
-  expect(src.has(".flagstage/listings.json")).toBe(true);
+  expect(src.has(".flagstage/listings.json")).toBe(false);
+  const plugins = JSON.parse(src.read(".flagstage/plugins.json")) as {
+    plugins: Record<string, { enabled?: boolean; source?: string }>;
+  };
+  expect(plugins.plugins.pagination).toMatchObject({ enabled: true, source: "import" });
 
   const home = await page.request.get(`/sites/${siteId}/live`);
   expect(home.ok()).toBe(true);
@@ -112,29 +116,27 @@ test("import extracts a shared header and preview and live highlight the current
   const newsHtml = await news.text();
   expect(newsHtml).toContain('<a href="/news" class="active" aria-current="page">');
   expectListing(newsHtml, {
-    items: ["/stories/30/", "/stories/29/", "/stories/25/"],
-    absent: "/stories/24/",
-    prev: "/news/page/1.html",
-    next: null
+    items: ["/stories/30/", "/stories/29/", "/stories/07/"],
+    absent: "/stories/06/",
+    prev: null,
+    next: "/news/page/2/"
   });
-  const older = await page.request.get(`/sites/${siteId}/live/news/page/1.html`);
+  const older = await page.request.get(`/sites/${siteId}/live/news/page/2`);
   expect(older.ok()).toBe(true);
   expectListing(await older.text(), {
-    items: ["/stories/24/", "/stories/01/"],
-    absent: "/stories/25/",
-    prev: null,
-    next: "/news/page/2.html"
+    items: ["/stories/06/", "/stories/01/"],
+    absent: "/stories/07/",
+    prev: "/news/",
+    next: null
   });
   const tag = await page.request.get(`/sites/${siteId}/live/tags/grove`);
   expect(tag.ok()).toBe(true);
-  const tagHtml = await tag.text();
-  expectListing(tagHtml, {
-    items: ["/stories/30/", "/stories/25/"],
-    absent: "/stories/01/",
-    prev: "/tags/grove/page/1.html",
-    next: null
+  expectListing(await tag.text(), {
+    items: ["/stories/30/", "/stories/29/", "/stories/07/"],
+    absent: "/stories/06/",
+    prev: null,
+    next: "/tags/grove/page/2/"
   });
-  expect(tagHtml).not.toContain('href="/news" class="active"');
 
   for (const hidden of [
     "_inc/header.html",
@@ -162,18 +164,26 @@ test("import extracts a shared header and preview and live highlight the current
     const liveNews = await fetchLive(`${slug}.localhost`, "/news/");
     expect(liveNews.status).toBe(200);
     expectListing(liveNews.body, {
-      items: ["/stories/30/", "/stories/25/"],
-      absent: "/stories/01/",
-      prev: "/news/page/1.html",
+      items: ["/stories/30/", "/stories/07/"],
+      absent: "/stories/06/",
+      prev: null,
+      next: "/news/page/2/"
+    });
+    const liveOlder = await fetchLive(`${slug}.localhost`, "/news/page/2/");
+    expect(liveOlder.status).toBe(200);
+    expectListing(liveOlder.body, {
+      items: ["/stories/06/", "/stories/01/"],
+      absent: "/stories/07/",
+      prev: "/news/",
       next: null
     });
     const liveTag = await fetchLive(`${slug}.localhost`, "/tags/grove/");
     expect(liveTag.status).toBe(200);
     expectListing(liveTag.body, {
-      items: ["/stories/30/", "/stories/25/"],
-      absent: "/stories/01/",
-      prev: "/tags/grove/page/1.html",
-      next: null
+      items: ["/stories/30/", "/stories/07/"],
+      absent: "/stories/06/",
+      prev: null,
+      next: "/tags/grove/page/2/"
     });
   }).toPass();
 });

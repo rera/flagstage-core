@@ -6,7 +6,12 @@ import { dirname, join } from "node:path";
 import { buildSite } from "@flagstage/sitebuild";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { extractSharedBlocks, type CapturedFile, type ImportResult } from "./index";
+import {
+  discoverForImport,
+  extractSharedBlocks,
+  type CapturedFile,
+  type ImportResult
+} from "./index";
 import {
   DRIFT_MANIFEST_PATH,
   LISTINGS_PATH,
@@ -204,8 +209,9 @@ describe("page types", () => {
     expect(listing).toContain("{{heading}}");
     expect(listing).toContain("<!--#listing item -->");
     expect(listing).toContain("<!--#listing /item -->");
-    expect(listing).toContain('rel="prev" href="{{prev}}"');
-    expect(listing).toContain('rel="next" href="{{next}}"');
+    expect(listing).toContain("<!--#listing pager -->");
+    expect(listing).not.toContain("{{prev}}");
+    expect(listing).not.toContain("{{next}}");
     expect((listing.match(/<!--#listing item -->/g) ?? []).length).toBe(1);
     expect((listing.match(/<article/g) ?? []).length).toBe(1);
     expect(listing).not.toContain("Card ");
@@ -250,20 +256,13 @@ describe("page types", () => {
     );
     expect(skill).not.toContain("writing a script");
     expect(skill).not.toContain("_inc/nav.html");
-    expect(skill).toContain(".flagstage/listings.json");
-    expect(skill).toContain("Page 1 is the oldest page.");
-    expect(skill).toContain('`"pageSize": 10` on the news group shows 10 per page.');
-    const listings = JSON.parse(files.get(LISTINGS_PATH) ?? "") as {
-      pageSize: number;
-      template: string;
-      groups: Array<{ match: string; output: string; landing: string }>;
-    };
-    expect(listings.pageSize).toBe(24);
-    expect(listings.template).toBe("_templates/listing.html");
-    expect(listings.groups.map((group) => group.match)).toEqual(["all", "section", "tag"]);
-    expect(listings.groups[0]?.output).toBe("/news/page/{n}.html");
-    expect(listings.groups[0]?.landing).toBe("/news/index.html");
-    expect(listings.groups[2]?.output).toBe("/tags/{tag}/page/{n}.html");
+    expect(skill).toContain("Pagination plugin");
+    expect(skill).not.toContain("listings.json");
+    expect(files.has(LISTINGS_PATH)).toBe(false);
+    const listingTemplate = files.get("_templates/listing.html") ?? "";
+    expect(listingTemplate).toContain("<!--#listing pager -->");
+    expect(listingTemplate).not.toContain('rel="prev"');
+    expect(listingTemplate).not.toContain("<!--#listing prev -->");
 
     const manifest = JSON.parse(files.get(DRIFT_MANIFEST_PATH) ?? "") as DriftManifest;
     expect(manifest.version).toBe(1);
@@ -300,6 +299,27 @@ describe("page types", () => {
       mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, file.body);
     }
+    const found = discoverForImport(once, { importer: "public" });
+    const plugins = found.result.pages.find((file) => file.path === ".flagstage/plugins.json");
+    expect(JSON.parse(text(plugins))).toMatchObject({ plugins: { pagination: { enabled: true } } });
+    mkdirSync(join(src, ".flagstage"), { recursive: true });
+    writeFileSync(
+      join(src, ".flagstage/plugins.json"),
+      JSON.stringify({
+        version: 1,
+        plugins: {
+          pagination: {
+            enabled: true,
+            settings: {
+              groups: [
+                { id: "all", title: "News", match: "all", base: "/news" },
+                { id: "tags", title: "{tag}", match: "tag", base: "/tags/{tag}" }
+              ]
+            }
+          }
+        }
+      })
+    );
     buildSite({ sourceDir: src, outputDir: out });
     const built = readFileSync(join(out, "stories/01.html"), "utf8");
     expect(built).toContain("Grove header");
@@ -319,7 +339,6 @@ describe("page types", () => {
       "Prefer an include when the same block is on many pages."
     );
     const news = readFileSync(join(out, "news/index.html"), "utf8");
-    expect(news).toBe(readFileSync(join(out, "news/page/1.html"), "utf8"));
     expect(news).toContain("Grove header");
     expect(news).toContain("Grove footer");
     expect(news).toContain('<a href="/news" class="active" aria-current="page">');

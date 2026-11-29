@@ -134,6 +134,13 @@ const fixture = createServer((_req, res) => {
     res.end(header);
     return;
   }
+  if (path.startsWith("/api/scores/")) {
+    const ok =
+      _req.headers.origin === "https://www.example.com" && _req.headers["x-api-key"] === "e2e-admin-key";
+    res.writeHead(ok ? 200 : 403, { "content-type": "application/json" });
+    res.end(JSON.stringify(ok ? { event: path.split("/").pop(), leaders: ["A. Player"] } : { error: "forbidden" }));
+    return;
+  }
   if (path !== "/") {
     res.writeHead(404, { "content-type": "text/plain" });
     res.end("not found");
@@ -296,6 +303,51 @@ const wordpress = createServer(async (req, res) => {
 await new Promise((resolve) => wordpress.listen(Number(wpPort), "127.0.0.1", resolve));
 
 const contentfulPort = process.env.E2E_CONTENTFUL_PORT ?? "4002";
+const storiesPort = process.env.E2E_STORIES_PORT ?? "4004";
+const storyCount = 30;
+const storyDay = (n) => new Date(Date.UTC(2024, 0, n)).toISOString().slice(0, 10);
+const gtmSnippet = `<script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],j=d.createElement(s);j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i;f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','GTM-E2E1234');</script>`;
+
+function storiesPage(title, body, head = "") {
+  return `<!doctype html><html lang="en"><head><title>${title}</title>${gtmSnippet}${head}</head><body><header>Stories header <a href="/">Home</a> <a href="/stories/all">All stories</a> <a href="/watch">Watch</a></header>${body}<footer>Stories footer</footer></body></html>`;
+}
+
+function storyLinks(from, to) {
+  const rows = [];
+  for (let n = to; n >= from; n -= 1) {
+    const id = String(n).padStart(2, "0");
+    rows.push(`<li><a href="/story/${id}">Story ${id}</a> <time datetime="${storyDay(n)}">${storyDay(n)}</time></li>`);
+  }
+  return rows.join("");
+}
+
+const stories = createServer((req, res) => {
+  const url = new URL(req.url ?? "/", "http://127.0.0.1");
+  const send = (status, body, type = "text/html; charset=utf-8") => {
+    res.writeHead(status, { "content-type": type });
+    res.end(body);
+  };
+  if (url.pathname === "/") {
+    return send(200, storiesPage("Stories home", `<main><h1>Stories home</h1><nav aria-label="Archive"><ul>${storyLinks(1, storyCount)}</ul></nav></main>`));
+  }
+  if (url.pathname === "/stories/all") {
+    const offset = Math.max(0, Number(url.searchParams.get("offset") ?? "0") || 0);
+    const high = storyCount - offset;
+    const pager = [1, 2, 3].map((n) => `<a href="/stories/all${n === 1 ? "" : `?offset=${(n - 1) * 12}`}">${n}</a>`).join("");
+    return send(200, storiesPage("All stories", `<main><h1>All stories</h1><ul>${storyLinks(Math.max(1, high - 11), high)}</ul><nav class="pagination">${pager}</nav></main>`));
+  }
+  const story = /^\/story\/(\d\d)$/.exec(url.pathname);
+  if (story) {
+    const n = Number(story[1]);
+    const ld = JSON.stringify({ "@type": "NewsArticle", headline: `Story ${story[1]}`, datePublished: storyDay(n) });
+    return send(200, storiesPage(`Story ${story[1]}`, `<main><article><h1>Story ${story[1]}</h1><p>Story ${story[1]} tells one visit.</p></article></main>`, `<script type="application/ld+json">${ld}</script>`));
+  }
+  if (url.pathname === "/watch") {
+    return send(200, storiesPage("Watch", `<main><h1>Watch</h1><p>The course tour.</p><iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Course tour" allowfullscreen></iframe></main>`));
+  }
+  return send(404, "not found", "text/plain");
+});
+await new Promise((resolve) => stories.listen(Number(storiesPort), "127.0.0.1", resolve));
 
 const env = {
   ...process.env,
@@ -313,6 +365,7 @@ const env = {
   EMAIL_PASSWORD_ENABLED: "1",
   E2E_EMAIL: "e2e@example.com",
   E2E_PASSWORD: "e2e-password-e2e-password",
+  FLAGSTAGE_CONFIG: join(process.cwd(), "flagstage.e2e.config.json"),
   NODE_ENV: "development",
   LOG_LEVEL: "info",
   NEXT_TELEMETRY_DISABLED: "1"
@@ -335,6 +388,7 @@ function shutdown(code) {
   stopping = true;
   fixture.close();
   corpus.close();
+  stories.close();
   wordpress.close();
   for (const child of children) child.kill("SIGTERM");
   setTimeout(() => process.exit(code), 500);

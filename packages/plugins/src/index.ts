@@ -1,0 +1,97 @@
+export { PLUGIN_API_VERSION, definePlugin, type PluginHost, type PluginModule } from "./sdk";
+export {
+  getPlugin,
+  listPlugins,
+  registerPlugin,
+  registryRevision,
+  unregisterPlugin
+} from "./registry";
+export {
+  DISCOVERY_PATH,
+  PLUGINS_PATH,
+  PluginConfigError,
+  emptyPluginsFile,
+  parsePluginsFile,
+  parseSettings,
+  resolvePlugins,
+  serializePluginsFile,
+  type EntrySource,
+  type PluginEntry,
+  type PluginsFile,
+  type ResolvedPlugin
+} from "./config";
+export {
+  extractPageFacts,
+  isHtmlPath,
+  publicUrl,
+  escapeHtml,
+  decodeEntities,
+  readAttributes
+} from "./facts";
+export {
+  PluginBuild,
+  PluginBuildError,
+  type FinishOptions,
+  type PluginBuildOptions
+} from "./build";
+export {
+  EDGE_FILE,
+  parseEdgeRules,
+  resolveEdge,
+  serializeEdgeRules,
+  type EdgeAction
+} from "./edge";
+export {
+  LOADER_PATH,
+  LOADER_SOURCE,
+  LOADER_URL,
+  buildClientModules,
+  injectLoader,
+  loaderFile
+} from "./islands";
+export {
+  DEFAULT_FULL_SCAN_LIMIT,
+  DEFAULT_MIN_CONFIDENCE,
+  DEFAULT_SAMPLE_SIZE,
+  discoverPlugins,
+  findRanges,
+  type ClaimSummary,
+  type DiscoveryOptions,
+  type DiscoveryReport,
+  type DiscoveryResult,
+  type DiscoverySampling,
+  type RejectedClaim
+} from "./discover";
+export { pluginClaimedPaths } from "./claimed";
+export { pluginSkillFiles, pluginSkillPath } from "./skills";
+export {
+  pluginToolSpecs,
+  runPluginTool,
+  type PluginToolOutcome,
+  type PluginToolSpec,
+  type WorkspaceIO
+} from "./agent";
+export { describeSettings, settingsFromForm, type SettingField } from "./settings-form";
+export {
+  ROUTE_PREFIX,
+  PluginRouteError,
+  matchRoute,
+  routeUrl,
+  runPluginRoute,
+  validateRoutes,
+  type RouteRequest
+} from "./routes";
+export { staticSecrets, type SecretResolver } from "./secrets";
+export { loadConfiguredPlugins, resetLoadedPlugins, type PluginSource } from "./external";
+export { FORMS_PLUGIN_ID, formsPlugin } from "./builtin/forms";
+export {
+  PAGINATION_PLUGIN_ID,
+  inferPager,
+  paginate,
+  pageHref,
+  paginationPlugin
+} from "./builtin/pagination";
+export * from "./types";
+export { z } from "zod";
+export { EMBEDS_PLUGIN_ID, embedDirective, embedsPlugin, renderEmbed } from "./builtin/embeds";
+export { TAGS_PLUGIN_ID, tagModules, tagsPlugin } from "./builtin/tags";

@@ -9,6 +9,8 @@ import {
   serializeCovered
 } from "@flagstage/sitebuild";
 
+import { PLUGINS_PATH, pluginClaimedPaths } from "@flagstage/plugins";
+
 import type { CapturedFile, ImportResult, RedirectRule } from "./types";
 
 const encoder = new TextEncoder();
@@ -48,7 +50,25 @@ export function addBaseline<T extends { pages: CapturedFile[]; redirects: Redire
       listingsJson = null;
     }
   }
-  const generated = listingMatcher(listingsJson);
+  const pluginsFile = result.pages.find((file) => file.path === PLUGINS_PATH);
+  let pluginsJson: string | null = null;
+  if (pluginsFile) {
+    try {
+      pluginsJson = decoder.decode(pluginsFile.body);
+    } catch {
+      pluginsJson = null;
+    }
+  }
+  const readSource = (path: string): string | null => {
+    const file = result.pages.find((item) => item.path === path);
+    if (!file) return null;
+    try {
+      return decoder.decode(file.body);
+    } catch {
+      return null;
+    }
+  };
+  const generated = listingMatcher(listingsJson, pluginClaimedPaths(pluginsJson, readSource));
   const removed = originals
     .map((page) => page.path)
     .filter((path) => !kept.has(path) || generated(path));

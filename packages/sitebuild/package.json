@@ -37,5 +37,8 @@
   },
   "devDependencies": {
     "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@flagstage/plugins": "workspace:*"
   }
 }

@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 
 import { frameUntrusted } from "@flagstage/ai";
 import { hashBytes, mapLimit, SOURCE_CONCURRENCY } from "@flagstage/storage";
+import { PLUGINS_PATH } from "@flagstage/plugins";
 
 import { buildPrompt } from "./prompt";
 import { SITE_EDIT_PLUGIN_SOURCE } from "./site-tools/plugin";
@@ -195,7 +196,7 @@ export async function runSubprocessEdit(input: {
       path === ".opencode" ||
       path.startsWith(`.opencode${"/"}`) ||
       path === ".flagstage" ||
-      path.startsWith(`.flagstage${"/"}`);
+      (path !== PLUGINS_PATH && path.startsWith(`.flagstage${"/"}`));
     if (source) {
       const differing = new Map<string, Uint8Array>();
       const present = new Set<string>();

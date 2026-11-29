@@ -3,9 +3,12 @@ import { getDb } from "@flagstage/db";
 import { runImport } from "@flagstage/importer";
 import { createBlobStore } from "@flagstage/storage";
 
+import { importSource } from "./import-input";
+
 const siteId = process.env.IMPORT_SITE_ID ?? "";
 const runId = process.env.IMPORT_RUN_ID ?? "";
 const sourceUrl = process.env.SOURCE_URL ?? "";
+const source = importSource(process.env);
 if (!siteId || !runId || !sourceUrl) {
   throw new Error("IMPORT_SITE_ID, IMPORT_RUN_ID, and SOURCE_URL are required.");
 }
@@ -23,6 +26,7 @@ await runImport({
   siteId,
   importRunId: runId,
   sourceUrl,
+  source,
   appOrigin: config.APP_URL,
   region,
   secretKey: config.BETTER_AUTH_SECRET,

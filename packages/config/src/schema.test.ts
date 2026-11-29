@@ -51,6 +51,19 @@ describe("loadConfig", () => {
     expect(() => loadConfig({ ...valid, STORAGE_DRIVER: "s3" })).toThrow(/S3_BUCKET/);
   });
 
+  it("rejects a plugin secrets key that is not exactly 32 bytes of base64", () => {
+    const explicit = Buffer.alloc(32, 7).toString("base64");
+    expect(loadConfig({ ...valid, PLUGIN_SECRETS_KEY: explicit }).PLUGIN_SECRETS_KEY).toBe(
+      explicit
+    );
+    expect(() => loadConfig({ ...valid, PLUGIN_SECRETS_KEY: "c2hvcnQ=" })).toThrow(
+      /PLUGIN_SECRETS_KEY/
+    );
+    expect(() => loadConfig({ ...valid, PLUGIN_SECRETS_KEY: `${explicit.slice(0, -1)}!` })).toThrow(
+      /PLUGIN_SECRETS_KEY/
+    );
+  });
+
   it("does not require a model API key in production", () => {
     const config = loadConfig({ ...valid, NODE_ENV: "production" });
     expect(config.AGENT_MODEL).toBe("amazon.nova-micro-v1:0");

@@ -212,6 +212,14 @@ export const ENV_FIELDS = [
     example: ""
   },
   {
+    name: "PLUGIN_SECRETS_KEY",
+    description:
+      "Key that encrypts plugin secrets, such as a search provider's admin key, before they are stored. 32 bytes, base64. When unset, a key is derived from BETTER_AUTH_SECRET, so rotating that secret makes stored plugin secrets unreadable until they are entered again.",
+    requirement: "optional",
+    secret: true,
+    example: ""
+  },
+  {
     name: "NODE_ENV",
     description: "development, test, or production. Production refuses placeholder secrets.",
     requirement: "optional",

@@ -154,6 +154,27 @@ The run seeds `/` plus every same-origin URL in `/wp-sitemap.xml` and `/sitemap_
 
 Contact Form 7 and Gravity Forms markup is mapped to lead forms. The generic form pass does not map those again. Other forms on the page are still picked up. Comment forms (`wp-comments-post`), login (`wp-login.php`), `tribe-events`, and `wp-calendar` are fidelity notes. The generic crawl still notes site search.
 
+## Plugin discovery
+
+After `run` returns, `runImport` hands the pages to the plugin registry. Every registered plugin has a `discover` function, and each one is asked about the pages. An importer does not detect widgets, pagers, embeds, or scripts itself, so a new plugin finds its content for every source with no change here.
+
+An importer takes part by returning pages. Set `source` on a page file when the source has more than HTML:
+
+```ts
+const page: CapturedFile = {
+  path: "story/one/index.html",
+  body,
+  contentType: "text/html; charset=utf-8",
+  source: { kind: "contentful.entry", data: entry }
+};
+```
+
+`source.kind` names the shape. The WordPress importer sets `wordpress.post` with the post id, type, and link. The public crawl sets nothing. Plugins see `ctx.importer`, the id of the source.
+
+The result is `.flagstage/plugins.json` (per-site enable and settings), `.flagstage/discovery.json` (what was found, rejected, and left out), the pages with claimed regions replaced, and `report.pluginClaims`. See [Write a plugin](plugins.md#import-discovery) for the claim contract, conflict rules, sampling, and re-imports. A plugin from a consuming site's repo takes part like a built-in one.
+
+`runImport` takes an optional `existingPlugins`, the site's current `plugins.json`. An entry a person set is left alone. `import_run.options.discovery` sets `sample` (a number of pages, or `"all"`) and `minConfidence` for one run. `rediscoverFiles(files, { importer })` runs discovery on a stored snapshot's source, so a plugin added later finds its content without a new crawl.
+
 ## Shared blocks
 
 After `run` returns, `runImport` looks for blocks that repeat across the HTML pages: header, nav, footer, alert bar, newsletter, cookie banner, sidebar, and head tags that are the same on every page. Finding those blocks does not call a model.
@@ -182,13 +203,13 @@ On the first Go live, a page that inlines or drops an include is reported as dri
 
 ## Listings
 
-When the import finds article pages, it writes `.flagstage/listings.json` and `_templates/listing.html`.
+When the import finds article pages, it writes `_templates/listing.html`. When it also measures the site's own list pages, it writes `.flagstage/listings.json`. Otherwise the [Pagination plugin](plugins.md#pagination) builds the lists.
 
 If the crawl has listing pages (a page that mostly links to dated articles, plus its paginated siblings), the file uses the measured page size for each group and that list's output paths. The template keeps the crawled item card and pager. Header and footer stay includes. A newest-first numbered URL whose articles would move is stored as a 301 to the landing page, and the crawled list is removed from the source. A list that is not covered stays as a normal page and is named in the fidelity report (`uncertain`, kind `listing`).
 
 A list whose measurements disagree is sent to `decide` in `@flagstage/ai`. Which model runs, whether it runs, and the confidence threshold are the platform importer settings in the database. The default model is Claude Haiku 4.5 on Bedrock (`global.anthropic.claude-haiku-4-5-20251001-v1:0`). The default threshold is 0.6. A platform admin changes the settings. There is no environment variable. When the decision model is off, the measured guess is used. The reply is kept only when the page size and the item selector match the crawl. If the model is unavailable or the reply does not match, the measured guess is used and the report says the decision was low confidence.
 
-If no list can be measured, the starter file uses page size 24 and paths `/news/page/{n}.html`, `/sections/{section}/page/{n}.html`, and `/tags/{tag}/page/{n}.html`.
+If no list can be measured, the importer writes no listings file. The Pagination plugin finds the dated pages itself, turns on with the starter defaults (page size 24, News at `/news`, sections at `/sections/{section}`, and tags at `/tags/{tag}`), and takes over the pager. Its discovery reads the crawled pagers, so a site that paged with `?offset=12` keeps that address style and page size. The starter listing template holds `<!--#listing pager -->` where the plugin draws the pager. A site that has `.flagstage/listings.json` keeps using the older engine, and the plugin stands down.
 
 Edit `pageSize` on a group to change that list. For example, `"pageSize": 10` on the news group shows 10 per page.
 

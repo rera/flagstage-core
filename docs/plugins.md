@@ -1,0 +1,540 @@
+# Write a plugin
+
+A plugin adds one capability to a site: a pager, an embed, a tag manager, a search connector, a proxy to a partner API. Core ships some. A consuming site repo can add its own, and an importer can hand the plugin a part of the site it is importing.
+
+`registerPlugin` works like `registerImporter`. A plugin has an id, a label, a settings schema, and hooks. Every hook is optional.
+
+- [Anatomy](#anatomy)
+- [The hooks](#the-hooks)
+- [Settings and the admin page](#settings-and-the-admin-page)
+- [Per-site config](#per-site-config)
+- [Secrets](#secrets)
+- [Routes](#routes)
+- [Browser modules and consent](#browser-modules-and-consent)
+- [Edge rules](#edge-rules)
+- [Editor tools and skills](#editor-tools-and-skills)
+- [Import discovery](#import-discovery)
+- [Plugins that ship with Core](#plugins-that-ship-with-core)
+- [Site-private plugins in a consuming site repo](#site-private-plugins-in-a-consuming-site-repo)
+- [Plugin API version](#plugin-api-version)
+- [Test a plugin](#test-a-plugin)
+- [What is not wired yet](#what-is-not-wired-yet)
+
+## Anatomy
+
+```ts
+import { registerPlugin, z } from "@flagstage/plugins";
+
+export const banner = registerPlugin({
+  id: "banner",
+  label: "Banner",
+  description: "A notice at the top of every page.",
+  settings: z.object({
+    text: z.string().default("").describe("What the banner says."),
+    dismissible: z.boolean().default(true)
+  }),
+  hooks: {
+    transform(html, _page, { settings }) {
+      if (!settings.text) return html;
+      return html.replace("<body>", `<body><div class="banner">${settings.text}</div>`);
+    }
+  }
+});
+```
+
+- `id` is lowercase letters, digits, and dashes, and starts with a letter.
+- `settings` is a zod schema. Give every field a default, so `settings.parse({})` works. Registration fails otherwise.
+- `defaultEnabled` is false unless you set it. A site turns a plugin on in its Plugins page.
+- `priority` orders plugins that touch the same page, and wins an import conflict. The default is 0.
+- `version` is a string. Bump it when `discover` learns something new, so a re-import can say what is new.
+
+Import `z` from `@flagstage/plugins`. It is the host's zod. A plugin with its own copy of zod works too.
+
+Registering an id that is already present replaces the plugin. Call `registerPlugin` in every process that builds a site, runs an import, or serves the admin pages. The built-in plugins register when `@flagstage/plugins` loads.
+
+## The hooks
+
+| Hook              | When it runs                     | What it returns                                   |
+| ----------------- | -------------------------------- | ------------------------------------------------- |
+| `index`           | Each public page, during a build | Extra facts for that page's index record          |
+| `generate`        | After every page has passed      | Files built from the whole index                  |
+| `transform`       | Each public page, during a build | The page's HTML as the output should have it      |
+| `edge`            | After `generate`                 | Redirects and rewrites for the host               |
+| `client`          | Once per build                   | Browser modules, run after consent                |
+| `consentDefaults` | Once per build                   | Consent categories that are on before a choice    |
+| `routes`          | At request time                  | Server routes, such as a proxy                    |
+| `agentTools`      | When the editor starts           | Tools the editor can call                         |
+| `skills`          | When a plugin is turned on       | Skill files for the site                          |
+| `adminPage`       | When the Plugins page draws      | Tabs, permissions, a description                  |
+| `discover`        | During an import                 | Whether a page, or a part of it, is this plugin's |
+| `importHints`     | After discovery, once per plugin | The plugin's config for the site                  |
+
+Build hooks are synchronous. A build is `buildSite` in `@flagstage/sitebuild`, and it runs from publish, import, and the editor. A site with no plugin that has a build hook builds exactly as before.
+
+`ctx.settings` is the plugin's settings after the schema filled in defaults. `ctx.site` is `{ siteId, appOrigin }`.
+
+### `index` and `generate`
+
+Core reads every public page once and builds an index record: path, URL, title, description, date, section, tags, and image. It uses JSON-LD (`Article`, `NewsArticle`, `BlogPosting`) first and Open Graph and `article:*` meta tags second. `index` adds facts of your own, which land in `fields[pluginId]`.
+
+`generate` gets the whole index and writes files. It also gets `changed`: `{ all, paths }`. A full build sets `all` to true and lists every page. A build that only touched some pages will pass the narrower set. Write `generate` so that it is correct when `all` is true, and use `changed` only to skip work.
+
+```ts
+generate({ index, changed }) {
+  return index.pages
+    .filter((page) => page.section === "news")
+    .map((page) => ({ path: `news-index/${page.path}`, body: `<a href="${page.url}">${page.title}</a>` }));
+}
+```
+
+Two plugins that generate the same path fail the build. A generated path cannot be under `_inc/`, `_templates/`, or `.flagstage/`, and cannot be a path the site already has. Generated HTML goes through include stitching and then through every plugin's `transform`.
+
+### `transform`
+
+`transform(html, page, ctx)` returns the page's HTML for the output. The source in the editor keeps the original. `transform` does not see other pages. Use `generate` for anything that needs the index.
+
+## Settings and the admin page
+
+The Plugins page is built from the registry. Each plugin has a card with an On or Off badge and a Turn on button. A plugin that has settings gets a page at `/plugins/{id}` with a form drawn from its zod schema:
+
+| Schema                       | Field              |
+| ---------------------------- | ------------------ |
+| `z.string()`                 | Text               |
+| `z.number()`                 | Number             |
+| `z.boolean()`                | Checkbox           |
+| `z.enum([...])`              | Select             |
+| `z.array(z.string())`        | One entry per line |
+| An object, or any other type | JSON               |
+
+`.describe("...")` becomes the help text under the field. Defaults, `.optional()`, and refinements are understood. Saving checks the values with the schema and shows its message when they are wrong.
+
+A change is a new draft of the site, like any other edit. It goes live with Go live, and it can be undone like an edit.
+
+A plugin with its own admin pages sets `adminPage`:
+
+```ts
+adminPage: {
+  description: "Submissions from forms on this site.",
+  tabs: [{ id: "submissions", label: "Submissions", view: "forms-submissions" }],
+  read: "form.read",
+  manage: "form.manage"
+}
+```
+
+`read` and `manage` are permission names from `can()`. They default to `site.read` and `site.edit`. A plugin with a page of its own adds a route under `apps/web/app/.../plugins/{id}`. A static route wins over the generated page. Forms does this today.
+
+## Per-site config
+
+Per-site enable and settings live in the site's source, in `.flagstage/plugins.json`:
+
+```json
+{
+  "version": 1,
+  "plugins": {
+    "forms": { "enabled": true, "settings": {}, "source": "import" },
+    "banner": { "enabled": true, "settings": { "text": "Open late" }, "source": "manual" }
+  }
+}
+```
+
+- A plugin with no entry takes its `defaultEnabled`.
+- An entry for a plugin that is not registered in this process is ignored and kept.
+- Settings of a plugin that is off are not checked. Settings of one that is on must pass its schema, or the build fails with `bad-plugins` and the file name.
+- `source` says who set the entry. `import` is a discovery run. `manual` is the admin page or the editor. A re-import leaves `manual` entries alone.
+
+The file is in a snapshot, so it is versioned, previewed, published, and rolled back with the site. It is not published to visitors, and it must not hold a secret.
+
+## Secrets
+
+A key that must stay on the server, such as an admin API key, is a secret. Declare it:
+
+```ts
+secrets: {
+  admin_key: {
+    description: "Server-side admin key for the search provider.";
+  }
+}
+```
+
+- The site owner enters each secret on the plugin's page. It is stored encrypted for that site, with AES-256-GCM, bound to the site, plugin, and name. Each site has its own.
+- The page shows only Set or Not set. A value is never shown again and never sent to a browser.
+- Build hooks, client modules, and the page get no secret. Only a plugin's [routes](#routes) can read one.
+- A key meant to be public, such as a search-only key, is an ordinary setting.
+- The key is `PLUGIN_SECRETS_KEY` (32 bytes, base64). Without it, a key is derived from `BETTER_AUTH_SECRET`, so rotating that secret makes stored plugin secrets unreadable until they are entered again.
+
+A search provider is a good fit for this shape: app id, index names, record mapping, and a search-only key are settings, the admin key is a secret, and the provider is a setting that picks how records are pushed. Core would carry an Algolia provider as a generic plugin. Nothing about it belongs in a site repo.
+
+## Routes
+
+A plugin can serve routes from the app. They sit at `{appOrigin}/p/{siteId}/{pluginId}/{path}`, because a published site is static files and cannot run code. The `routeUrl(site, pluginId, path)` helper builds the URL for a client module.
+
+A route is a proxy or a handler.
+
+```ts
+routes: () => [
+  {
+    kind: "proxy",
+    id: "scores",
+    path: "scores/:event",
+    upstream: "https://api.partner.example/v1/scores/{event}",
+    query: ["round"],
+    headers: {
+      Origin: "https://www.example.com",
+      "x-api-key": { secret: "admin_key" }
+    },
+    cacheSeconds: 60
+  },
+  {
+    kind: "handler",
+    id: "vote",
+    path: "vote",
+    methods: ["POST"],
+    async handle(request, _params, ctx) {
+      const key = await ctx.secret("admin_key");
+      return new Response(JSON.stringify({ ok: Boolean(key) }));
+    }
+  }
+];
+```
+
+A proxy is for an API that only answers one origin, or that needs a key. The server sends the headers, so the browser never sees the key and the API sees the origin it expects.
+
+- The upstream host is fixed in the plugin. A path parameter fills `{name}` in the upstream path, URL-encoded, and cannot change the host. `https` is required, except for `localhost`.
+- Only the query parameters in `query` are forwarded. The visitor's cookies and headers are not.
+- A redirect from the upstream is an error. A response over 1 MB, a timeout, or an upstream failure is a 502. A required secret that is not set is a 503, and the upstream is not called.
+- `cacheSeconds` sets a public cache header for a successful answer. An error is `no-store`.
+- A route answers only for a site where the plugin is on in the live snapshot, so turning it on takes a Go live.
+- The browser may call a route from the site's own hostnames. Each address gets a token bucket.
+
+`runPluginRoute` runs a route without a web framework, which is how the unit tests use it.
+
+## Browser modules and consent
+
+`client` returns modules for the browser. Every site that has one gets a single loader at `/_flagstage/islands.js`, injected into every page. A module waits until the visitor has granted its consent category.
+
+```ts
+client: ({ settings }) => [
+  {
+    id: "chat",
+    source: "export default function (config) { /* start the widget */ }",
+    consent: "functional",
+    when: "idle",
+    config: { appId: settings.appId }
+  }
+],
+consentDefaults: () => ({ functional: true })
+```
+
+- `consent` is `necessary`, `functional`, `analytics`, or `marketing`. `necessary` always runs. The others run after a grant.
+- `when` is `load` (default), `idle`, or `visible` with a `selector`.
+- Give `source`, or give `entry`, the absolute path of a module file. An entry is bundled with its imports into one file when `esbuild` is installed in the host, and copied as it is when it has no imports. A module with imports and no `esbuild` fails the build with a clear message, so bundle it before you ship the plugin.
+- Files are written under `/_flagstage/m/{pluginId}/` with a content hash in the name, so a changed module has a new URL.
+- The default export is called with `config` and `{ consent }`.
+- A consent banner, or a third-party consent tool, calls `flagstage.consent.set({ analytics: true })`. The choice is kept in `localStorage` under `flagstage:consent`. `flagstage.consent.get()` returns the current state. A refusal beats a default.
+- `consentDefaults` names categories that are on before a choice. A category is on by default only if every plugin that names it says so.
+
+## Edge rules
+
+`edge` returns rules for the host:
+
+```ts
+edge: () => [
+  { kind: "redirect", from: "/old-news", to: "/news", status: 301 },
+  { kind: "rewrite", from: "/shop", to: "/store/index.html" },
+  {
+    kind: "query-rewrite",
+    path: "/stories",
+    param: "offset",
+    mode: "offset",
+    size: 12,
+    to: "/stories/page/{n}/"
+  }
+];
+```
+
+A `query-rewrite` serves a numbered file for a query-string URL and leaves the visitor's URL alone. `?offset=24` with a size of 12 is page 3. Page one is the path itself.
+
+The build writes the rules to `/_flagstage/edge.json`. `resolveEdge(rules, pathname, query)` applies them. The app's preview and live-preview routes do, and so does `pnpm dev:sites`. See [What is not wired yet](#what-is-not-wired-yet) for CloudFront.
+
+## Editor tools and skills
+
+`agentTools` adds tools to the editor for a site that has the plugin on. Names are prefixed with the plugin id.
+
+```ts
+agentTools: () => [
+  {
+    name: "set_text",
+    description: "Change the banner text.",
+    input: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+    run({ input, setSettings, settings }) {
+      setSettings({ ...settings, text: (input as { text: string }).text });
+      return { body: { ok: true } };
+    }
+  }
+];
+```
+
+A tool reads and writes site files with `read`, `write`, and `list`. It cannot write under `.flagstage/`. `setSettings` is the way to change the plugin's own settings: it checks them with the schema and records them as `manual`.
+
+`skills` returns markdown the editor reads. When a plugin is turned on, each skill is written to `.flagstage/skills/plugin-{slug}/SKILL.md`, so it shows on the site's Skills page and a person can edit it. A skill file that already exists is not overwritten.
+
+## Import discovery
+
+Importers do not hard-code what a plugin looks like. Each plugin carries a `discover` function. An import hands its pages to the registry, and the registry asks every plugin.
+
+```
+importer.run()            pages, in one shape, with optional source data
+      │
+      ▼
+discoverPlugins()         every plugin's discover(page, ctx), on every page or a sample
+      │
+      ▼
+resolve claims            drop low confidence, settle overlaps by priority, then confidence
+      │
+      ▼
+importHints()             per plugin: the accepted claims become settings
+      │
+      ▼
+.flagstage/plugins.json   per-site config
+.flagstage/discovery.json what was found, what ran, what was left out
+pages                     claimed regions replaced with what the plugin asked for
+```
+
+This runs in `runImport` for every source. An importer has nothing to do except return pages. Anything a plugin registers, including a plugin from a consuming site, takes part.
+
+### The page shape
+
+```ts
+type DiscoverPage = {
+  path: string; // "news/story/index.html"
+  url?: string; // where it came from
+  html: string; // rendered HTML
+  source?: { kind: string; data: unknown }; // optional structured data
+};
+```
+
+An importer that has more than HTML sets `source` on the `CapturedFile`. The WordPress importer sets `{ kind: "wordpress.post", data: { id, type, link } }`. A Contentful importer sets `{ kind: "contentful.entry", data: entry }`. The public crawl has only HTML and sets nothing. `ctx.importer` is the importer id, so a plugin can tell sources apart.
+
+### Write `discover`
+
+`discover(page, ctx)` returns nothing, one claim, or a list.
+
+```ts
+type DiscoverClaim = {
+  confidence: number; // 0 to 1
+  region?: Region | null; // what to replace; omit for the page or site
+  replacement?: string; // what goes where the region was
+  config?: Record<string, unknown>; // settings this finding implies
+  evidence?: string; // one line for the import report
+  label?: string;
+};
+```
+
+A region is `{ kind: "range", start, end }`, a character range in `page.html`, or `{ kind: "entry", id, type?, field? }`, a reference to a structured entry when there is no HTML to cut. `findRanges(html, regex)` returns ranges for every match. A `replacement` needs a `range`. The plugin emits config, not logic: the replacement is a directive, and the plugin's `transform` expands it at build time.
+
+A video plugin that takes over YouTube iframes. The built-in Embeds plugin does this and more:
+
+```ts
+registerPlugin({
+  id: "clips",
+  label: "Clips",
+  settings: z.object({ providers: z.array(z.string()).default([]) }),
+  hooks: {
+    discover(page) {
+      return findRanges(
+        page.html,
+        /<iframe[^>]*src="https:\/\/www\.youtube\.com\/embed\/([\w-]+)"[^>]*><\/iframe>/g
+      ).map(({ region, match }) => ({
+        confidence: 0.9,
+        region,
+        label: "youtube",
+        replacement: `<!--#clip provider="youtube" id="${match[1]}" -->`,
+        config: { providers: ["youtube"] },
+        evidence: `YouTube video ${match[1]} on ${page.path}.`
+      }));
+    },
+    transform: (html) =>
+      html.replace(/<!--#embed provider="youtube" id="([\w-]+)" -->/g, youtubeFacade)
+  }
+});
+```
+
+### The same plugin on every source
+
+A public crawl gives HTML. The plugin above finds the iframes and rewrites them.
+
+A WordPress import gives HTML and the post. A plugin that also wants the post type reads it:
+
+```ts
+discover(page, ctx) {
+  if (ctx.importer !== "wordpress" || page.source?.kind !== "wordpress.post") return null;
+  const post = page.source.data as { type?: string };
+  return post.type === "events"
+    ? { confidence: 0.8, config: { postType: "events" }, evidence: "An events post." }
+    : null;
+}
+```
+
+A Contentful importer builds pages from entries. It sets `source` on each page, and a plugin claims an entry field with no HTML to cut:
+
+```ts
+discover(page) {
+  if (page.source?.kind !== "contentful.entry") return null;
+  const entry = page.source.data as { sys: { id: string; contentType: string }; fields: Record<string, unknown> };
+  if (!Array.isArray(entry.fields.gallery)) return null;
+  return {
+    confidence: 0.9,
+    region: { kind: "entry", id: entry.sys.id, type: entry.sys.contentType, field: "gallery" },
+    config: { fields: ["gallery"] }
+  };
+}
+```
+
+An importer that renders a field itself can write the plugin's directive into the HTML it produces and let the plugin claim the range, exactly as in the crawl case.
+
+To hand a content area to a plugin, an importer does three things: return pages in the shared shape, set `source` when it has structured data, and call nothing else. `packages/importer/src/plugin-wiring.test.ts` runs a WordPress import, a public crawl, and a Contentful-style importer through the same plugin.
+
+### Conflicts
+
+Claims are settled per page. A claim below the minimum confidence (0.5 by default), or with a bad shape, is dropped. Where two regions overlap, one claim wins:
+
+1. The plugin with the higher `priority`.
+2. The higher `confidence`.
+3. The plugin id, alphabetically, so the result does not depend on registration order.
+
+Claims for different regions, a claim with no region, and entry claims on different fields all stand. Entry claims conflict when they name the same entry and the same field, or one names no field. A claim that loses is in `discovery.json` under `rejected`, with the reason.
+
+### Sampling
+
+Discovery runs on every page of a small site. Past 2,000 pages it scans a spread sample of 500 first, and always includes the home page. A plugin that found something with a `replacement` is then run on every remaining page, so a page outside the sample does not keep the old markup. A plugin that only emits config is not run on the rest.
+
+Set it per import in `import_run.options`: `{ "discovery": { "sample": 200 } }` for a fixed sample, `"all"` for every page, and `minConfidence` for the floor. Programmatic callers pass `sampling` and `minConfidence` to `discoverPlugins`.
+
+### `importHints`
+
+By default the accepted claims' `config` are merged, highest confidence first, and the plugin is turned on. A plugin that needs more defines `importHints(claims, ctx)`, which can read every page with `ctx.readPage(path)` and see `ctx.paths`. It returns `{ enabled?, settings?, note? }`, or null to decline. A declined plugin's claims, and their replacements, are dropped. Settings that fail the plugin's schema drop the plugin the same way, and `discovery.json` says so.
+
+### Re-imports
+
+Discovery reads the registry as it is when it runs. A plugin added after the first import finds its content on the next run, and `rediscoverFiles(files, { importer })` runs discovery on a stored snapshot's source with no new crawl. `discovery.json` records which plugins ran and their versions, so the report names the plugins that are new or have a new `version`, in `learned`.
+
+A `runImport` call takes `existingPlugins`, the site's current config. An entry whose `source` is `manual` is not changed, though its claims still replace regions. An entry from an earlier import is refreshed. An entry for a plugin that found nothing is left as it was.
+
+## Plugins that ship with Core
+
+| Id           | Label      | What it does                                                                 |
+| ------------ | ---------- | ---------------------------------------------------------------------------- |
+| `forms`      | Forms      | Submissions and notification emails for the site's forms                     |
+| `pagination` | Pagination | Dated pages as paged lists, in four modes, at path or query-string addresses |
+| `embeds`     | Embeds     | YouTube and Vimeo videos that become a player when a visitor presses play    |
+| `tags`       | Tags       | Marketing and tracking tags, gated and ordered by consent category           |
+
+They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
+
+### Forms
+
+Forms was the hard-coded card on the Plugins page. It is the first plugin on the framework: on by default, with its own admin tabs (`forms-submissions` and `forms-settings`), `form.read` and `form.manage` permissions, a skill, and a `discover` that notes which pages have forms posting to the site endpoint. Submissions and notification emails are Postgres rows, so they keep their own pages. A forms connector, such as a webhook or a CRM, follows the same pattern: register a plugin, discover the markup it handles, and add a tab.
+
+### Pagination
+
+Pagination builds lists of dated pages: a News list, a list per section, a list per tag. It replaces the pager and the starter listing defaults that the importer used to write.
+
+| Setting     | Values                                   | Meaning                                                                       |
+| ----------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
+| `mode`      | numbered, prev-next, load-more, infinite | How visitors move                                                             |
+| `pageSize`  | 1 to 200, default 24                     | Items per page, and per list with `groups[].pageSize`                         |
+| `order`     | newest-first, oldest-first               | Order of the items                                                            |
+| `numbering` | fresh, stable                            | fresh: page 1 is the newest. stable: page 1 is the oldest and keeps its items |
+| `urlScheme` | path, offset, page                       | `/news/page/2/`, `/news?offset=24`, or `/news?page=2`                         |
+| `canonical` | self, base                               | Which address a page names as canonical                                       |
+| `origin`    | `https://www.example.com`                | Makes canonical and prev/next links absolute                                  |
+| `template`  | `_templates/listing.html`                | The list page template                                                        |
+| `groups`    | list of `{ id, title, match, base }`     | `match` is all, section, or tag. A section or tag base holds its token        |
+
+- Page files are always `{base}/index.html` and `{base}/page/{n}/index.html`. With `offset` or `page`, a `query-rewrite` edge rule maps the query string to those files, and the pager links use the query-string address.
+- With stable numbering, the list's own address shows the newest full page, and the landing is not a numbered page. Stable numbering needs the `path` scheme.
+- Every page gets a canonical link and `rel=prev` and `rel=next`.
+- Load more and infinite scroll write `{base}/page/{n}/fragment.html` files and one small client module. The link to the next page works with no script, and the script appends the next fragment.
+- The template uses the listing syntax: `<!--#listing item -->` repeats an item, and `<!--#listing pager -->` is where the pager goes. A template with `prev` and `next` blocks and no pager marker keeps those blocks.
+- Pages with no date are left out. A site that has `.flagstage/listings.json` is served by the older engine, and Pagination stands down.
+
+Discovery turns Pagination on when a site has two or more dated pages. It reads crawled pagers for the mode and address style. With at least two distinct `?offset=` boundaries, it infers page size from their common interval; one offset alone does not provide enough evidence to guess. The importer measures nothing else about pagers.
+
+### Embeds
+
+Embeds takes YouTube and Vimeo iframes. Discovery replaces each with `<!--#embed provider="youtube" id="..." title="..." -->`, and `transform` turns that into a link to the video. The link stays in the page and in the publish check. After the visitor has granted the plugin's consent category (`functional` by default, or `marketing`), a play button appears, and pressing it swaps in the player. Nothing loads from the video service before that. Turning `facade` off puts the player on the page after consent without waiting for a click. `privacy` uses `youtube-nocookie.com`.
+
+### Tags
+
+Tags is for the people who add tracking and marketing tags from SaaS and social platforms. Each platform is one field: a Google Tag Manager container id, a Google Analytics 4 id, a Meta pixel id, a TikTok pixel id, a LinkedIn partner id, an Amplitude API key. Other tags, such as chat widgets and popups, go in `customTags` with a script address or inline code and a consent category.
+
+- Every tag is a browser module behind the one consent loader. Analytics tags (GA4, Amplitude) wait for analytics consent. Marketing tags wait for marketing consent. A custom tag names its category.
+- Tags load in order: functional, then analytics, then marketing, then by each tag's `order`.
+- `consentMode` is `opt-in`, where analytics and marketing tags wait for the visitor, or `opt-out`, where they run until the visitor declines. A consent banner calls `flagstage.consent.set({ analytics: true, marketing: false })`.
+- An id is checked against the platform's shape before it can reach a page.
+- Discovery finds each platform's snippet, including the Tag Manager and Meta `noscript` images, removes it from the page, and records its id. The vendor script then loads through the plugin, after consent.
+- The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
+
+Flagstage's own analytics beacon is not routed through Tags yet.
+
+## Site-private plugins in a consuming site repo
+
+A consuming site pins Core as a git submodule and keeps its own configuration beside it (see the README). A plugin that belongs to that site lives in the site repo, not in Core.
+
+List its modules in the site's `flagstage.config.json`:
+
+```json
+{
+  "domain": "sites.example.com",
+  "plugins": ["./plugins/events.mjs", "@example/flagstage-tags"]
+}
+```
+
+An entry is a path relative to that file, or a package installed in the site repo. Every process loads them once, before it reads the registry: the web boot, an import, a build, and the admin pages. A module that does not load fails with its name.
+
+A module exports a plugin, a list of plugins, or a function that gets the host:
+
+```js
+// plugins/events.mjs
+export default ({ z, definePlugin }) =>
+  definePlugin({
+    id: "events",
+    label: "Events",
+    settings: z.object({ feedUrl: z.string().default("") }),
+    hooks: {/* ... */}
+  });
+```
+
+Core is TypeScript and the host loads plugin modules with plain Node, so a module that imports `@flagstage/plugins` at run time would not load. The function form gets `z`, `definePlugin`, and `apiVersion` from the host and needs no import. A module written in TypeScript is compiled before it is loaded. It can `import type` from `@flagstage/plugins` for checking.
+
+The plugin gets everything a built-in one gets: discovery on every import, per-site settings and secrets in the admin UI, routes, browser modules, editor tools. Nothing in Core knows its name.
+
+To run it in the image, put the modules and their `node_modules` where the config says. The image copies `flagstage.config.json`, so build a thin image on top of the Core image:
+
+```dockerfile
+FROM registry.example.com/flagstage-core:vX.Y.Z
+COPY plugins /app/plugins
+COPY plugins /srv/plugins
+```
+
+`/app` is the working directory of the import task and the CLI. `/srv` is the web container's.
+
+## Plugin API version
+
+`PLUGIN_API_VERSION` is 1. A plugin states the version it was written for in `apiVersion`, and leaves it out to mean the current one. A host refuses a plugin written for a newer version, and names both. Adding an optional hook is not a version change. Changing the shape of an existing hook is, and Core would keep loading older versions only if the change allowed it.
+
+`definePlugin` returns its argument, so a plugin package can export a typed definition without importing the registry. The hook types are exported from `@flagstage/plugins`.
+
+## Test a plugin
+
+- Call `registerPlugin` in the test, and `unregisterPlugin` after.
+- `discoverPlugins({ importer, pages })` returns the claims, the config, and the replaced pages, with no database or crawl.
+- `PluginBuild.create({ configText, readFile })`, then `page(path, html)` and `finish()`, runs the build hooks without a site on disk. `buildSite` in `@flagstage/sitebuild` runs them on a directory.
+- `runPluginRoute` runs a route with a `Request` and a static `secrets` resolver.
+- `describeSettings(schema)` shows the form fields the admin page will draw.
+
+## What is not wired yet
+
+- `generate` receives `changed`, and a full build always sets `all`. The incremental build in the open pull requests for #55 does not call plugin hooks yet. When it does, it passes the narrower set.
+- Edge rules are written to `/_flagstage/edge.json` and applied by the app's preview routes and `pnpm dev:sites`. Compiling them into the CloudFront viewer-request function and the key value store is a change to the stack, and is not part of this work.
+- A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.

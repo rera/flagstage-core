@@ -42,6 +42,12 @@ If the stack update rolls back after a site was published to `live/`, that site 
 
 A site imported before these versions has its source as a `src/` tree and no build index. Its first edit reads the whole tree once, stores it as a manifest of content-addressed files, builds the whole site once to write the index, and writes the analytics beacon into every page if the snapshot has no record of it. That edit costs what every edit used to. The edits after it cost what they change.
 
+## Plugins
+
+Migration `0011_plugin_secret` adds the `plugin_secret` table for plugin secrets. It applies at startup like any migration. Plugin secrets are encrypted with `PLUGIN_SECRETS_KEY`, or with a key derived from `BETTER_AUTH_SECRET` when that is unset. Set `PLUGIN_SECRETS_KEY` before the first secret is stored if you expect to rotate the auth secret, because rotating the auth secret makes secrets stored with the derived key unreadable until they are entered again.
+
+An import now writes `.flagstage/plugins.json` and `.flagstage/discovery.json` into the snapshot when the registered plugins find something. Sites imported earlier have neither file, and build as before.
+
 ## Rolling back
 
 Redeploy the previous image only if that image's schema matches the database. If the new version ran a migration, restore the backup instead of starting the old image against the new schema. Published snapshots are files in the bucket or `FS_STORAGE_DIR`, and the live tree is a copy of one of them. Restoring the database without those files, or the files without the database, leaves sites pointing at missing snapshots.

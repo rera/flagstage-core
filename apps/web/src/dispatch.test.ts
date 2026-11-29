@@ -14,7 +14,7 @@ vi.mock("@aws-sdk/client-ecs", () => ({
   }
 }));
 
-const { startImport } = await import("./dispatch");
+const { importTaskEnvironment, startImport } = await import("./dispatch");
 
 const job = { siteId: "site", runId: "run", sourceUrl: "https://www.example.com/" };
 
@@ -40,5 +40,23 @@ describe("startImport on ECS", () => {
     await expect(startImport(job)).rejects.toThrow(/RESOURCE:MEMORY/);
     ecs.reply = { tasks: [], failures: [] };
     await expect(startImport(job)).rejects.toThrow(/did not start/);
+  });
+});
+
+describe("importTaskEnvironment", () => {
+  it("passes the selected importer to the deployed worker", () => {
+    expect(
+      importTaskEnvironment({
+        siteId: "site-1",
+        runId: "run-1",
+        sourceUrl: "https://example.com",
+        source: "wordpress"
+      })
+    ).toEqual([
+      { name: "IMPORT_SITE_ID", value: "site-1" },
+      { name: "IMPORT_RUN_ID", value: "run-1" },
+      { name: "SOURCE_URL", value: "https://example.com" },
+      { name: "IMPORT_SOURCE", value: "wordpress" }
+    ]);
   });
 });

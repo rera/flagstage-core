@@ -18,6 +18,18 @@ const boolish = z.preprocess(
 );
 
 const optionalString = z.preprocess(blankToUndefined, z.string().min(1).optional());
+const pluginSecretsKey = z.preprocess(
+  blankToUndefined,
+  z
+    .string()
+    .refine(
+      (value) =>
+        /^[A-Za-z0-9+/]{43}=$/.test(value) &&
+        Buffer.from(value, "base64").toString("base64") === value,
+      "must be 32 bytes, base64 encoded"
+    )
+    .optional()
+);
 
 const intWithDefault = (fallback: number) =>
   z.preprocess(
@@ -70,7 +82,8 @@ export const envSchema = z
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
-    METRICS_TOKEN: optionalString
+    METRICS_TOKEN: optionalString,
+    PLUGIN_SECRETS_KEY: pluginSecretsKey
   })
   .superRefine((value, ctx) => {
     if (value.NODE_ENV === "production") {

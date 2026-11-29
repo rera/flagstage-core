@@ -32,7 +32,7 @@ export function startSiteToolServer(
     }
     if (request.method === "GET" && request.url === "/tools") {
       response.writeHead(200, { "content-type": "application/json" });
-      response.end(JSON.stringify(siteEditToolSpecs()));
+      response.end(JSON.stringify(siteEditToolSpecs(root)));
       return;
     }
     if (request.method === "POST" && request.url === "/tool") {
