@@ -1,7 +1,7 @@
 import type { Database } from "@flagstage/db";
 import { normalizeHostname, type KeyValueBatch } from "@flagstage/domains";
 import { EDGE_FILE, parseEdgeRules, parseOrigin, type EdgeRule } from "@flagstage/plugins";
-import type { BlobStore } from "@flagstage/storage";
+import { readPublicFile, type BlobStore } from "@flagstage/storage";
 
 import { KVS_LIMITS, RedirectMapError, siteHosts, type RedirectLimits } from "./redirects";
 
@@ -143,6 +143,28 @@ export async function readEdgeRules(store: BlobStore, prefix: string): Promise<E
   const base = prefix.endsWith("/") ? prefix : `${prefix}/`;
   const object = await store.get(`${base}${EDGE_FILE}`);
   return object ? parseEdgeRules(new TextDecoder().decode(object.body)) : [];
+}
+
+/**
+ * Check a snapshot's edge rules against the key and value limits for every
+ * hostname of the site. Call it before the live pointer moves, so a site whose
+ * rules do not fit stays on its old live tree. Does not call the store.
+ */
+export async function assertEdgeRulesFit(input: {
+  db: Database;
+  blob: BlobStore;
+  siteId: string;
+  host: string;
+  storagePrefix: string;
+  limits?: RedirectLimits;
+}): Promise<void> {
+  const object = await readPublicFile(input.blob, input.storagePrefix, `/${EDGE_FILE}`);
+  const rules = object ? parseEdgeRules(new TextDecoder().decode(object.body)) : [];
+  planEdgeKeys(
+    await siteHosts(input.db, input.siteId, input.host),
+    rules,
+    input.limits ?? KVS_LIMITS
+  );
 }
 
 /**

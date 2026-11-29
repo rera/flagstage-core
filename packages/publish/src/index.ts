@@ -31,6 +31,7 @@ export {
 } from "./redirects";
 export type { RedirectEdge, RedirectLimits, RedirectStore } from "./redirects";
 export {
+  assertEdgeRulesFit,
   EDGE_KEY_PREFIX,
   planEdgeKeys,
   publishEdgeRules,

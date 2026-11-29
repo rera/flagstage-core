@@ -44,7 +44,7 @@ A build writes the rules its plugins emit to `/_flagstage/edge.json`. After a si
 | `@q:{host}{path}` | JSON list of query-string rewrites for the path |
 | `@o:{host}`       | JSON list of origin routes, in order            |
 
-Every key names one hostname, so a site's rules cannot reach another site on the distribution. A site with no rules has no keys, and publish deletes keys that no rule produces any more. The key and value limits above apply. A site that has a redirect and a rewrite for the same path gets the redirect.
+Every key names one hostname, so a site's rules cannot reach another site on the distribution. A site with no rules has no keys, and publish deletes keys that no rule produces any more. The key and value limits above apply, and publish checks them before the site goes live, so a site whose rules do not fit stays on its old live tree. A site that has a redirect and a rewrite for the same path gets the redirect.
 
 ### Origin routes
 

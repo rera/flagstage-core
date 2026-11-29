@@ -4,6 +4,7 @@ import { site, snapshot } from "@flagstage/db";
 import { eq } from "drizzle-orm";
 import { cloudfrontKeyValueStore, writeHostPrefix } from "@flagstage/domains";
 import {
+  assertEdgeRulesFit,
   ensureOutput,
   invalidateLive as invalidateSync,
   notePublishChecks,
@@ -47,6 +48,20 @@ async function publishHostMap(
       store: edge.store
     });
   }
+}
+
+/** The edge rule limit check to run before a site goes live, when publish writes the key value store. */
+export function edgeRulesCheck(siteId: string, host: string) {
+  const config = loadConfig();
+  if (!redirectEdge(config).store) return undefined;
+  return (storagePrefix: string) =>
+    assertEdgeRulesFit({
+      db: database(),
+      blob: createBlobStore(config),
+      siteId,
+      host,
+      storagePrefix
+    });
 }
 
 async function publishEdgeRedirects(siteId: string, host: string) {
@@ -98,6 +113,7 @@ export async function publishDraftFor(input: {
       mode: "later"
     });
     await notePublishChecks(db, input.siteId, checks);
+    await edgeRulesCheck(input.siteId, liveHost(found.slug))?.(snaps[0].storagePrefix);
     await publishEdgeRedirects(input.siteId, liveHost(found.slug));
     const swapped = await swapLive(db, input.siteId, found.currentSnapshotId, input.snapshotId);
     if (!swapped) {

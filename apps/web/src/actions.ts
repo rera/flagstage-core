@@ -65,7 +65,7 @@ import { applyAuthResponse } from "./cookies";
 import { database, landingPath, requirePrincipal } from "./guard";
 import { prepareContentfulImport, readContentfulForm } from "./contentful-import";
 import { installedImporters } from "./installed-importers";
-import { publishDraftFor } from "./publish-draft";
+import { edgeRulesCheck, publishDraftFor } from "./publish-draft";
 import { ownerChoices } from "./roster";
 
 async function allowedSite(principal: Principal, siteId: string, action: Action) {
@@ -363,7 +363,8 @@ export async function approveSiteAction(formData: FormData) {
     snapshotId,
     host: liveHost(found.slug),
     hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
-    invalidate: invalidateLive
+    invalidate: invalidateLive,
+    beforeLive: edgeRulesCheck(siteId, liveHost(found.slug))
   });
   if (!published.ok) redirect(await siteHref(siteId, "/edit"));
   await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
@@ -453,7 +454,8 @@ export async function approveChangeAction(formData: FormData) {
     hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
     runner: editor(),
     appOrigin: config.APP_URL,
-    invalidate: invalidateLive
+    invalidate: invalidateLive,
+    beforeLive: edgeRulesCheck(siteId, liveHost(found.slug))
   });
   if (published.ok) {
     await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
