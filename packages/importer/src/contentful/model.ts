@@ -30,6 +30,10 @@ export type TypeAnalysis = {
   fields: Partial<Record<FieldKind, string>>;
   references: Reference[];
   richTextFields: string[];
+  /** Plain fields no role covers, such as a venue or a price. A generated template lists them. */
+  details: Array<{ id: string; name: string; date: boolean }>;
+  /** Field IDs to the names the content model gives them. */
+  fieldNames: Record<string, string>;
   urlPattern: string | undefined;
   warnings: string[];
 };
@@ -173,6 +177,17 @@ export function analyzeType(type: ContentType, config: ContentfulConfig): TypeAn
     warnings.push("This page type has no title field, so pages are titled from their URL.");
   }
 
+  const covered = new Set(Object.values(detected));
+  const details = fields
+    .filter(
+      (field) =>
+        !covered.has(field.id) &&
+        ["Symbol", "Text", "Integer", "Number", "Date"].includes(field.type) &&
+        !SLUG_IDS.includes(lower(field.id)) &&
+        !/^(route|slug|path|url)\d*$/i.test(field.id)
+    )
+    .map((field) => ({ id: field.id, name: field.name || field.id, date: field.type === "Date" }));
+
   return {
     id: type.sys.id,
     name: type.name,
@@ -182,6 +197,8 @@ export function analyzeType(type: ContentType, config: ContentfulConfig): TypeAn
     fields: detected,
     references: referencesOf(fields),
     richTextFields,
+    details,
+    fieldNames: Object.fromEntries(fields.map((field) => [field.id, field.name || field.id])),
     urlPattern,
     warnings
   };
