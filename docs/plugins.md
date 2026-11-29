@@ -317,7 +317,7 @@ type DiscoverPage = {
 };
 ```
 
-An importer that has more than HTML sets `source` on the `CapturedFile`. The WordPress importer sets `{ kind: "wordpress.post", data: { id, type, link } }`. A Contentful importer sets `{ kind: "contentful.entry", data: entry }`. The public crawl has only HTML and sets nothing. `ctx.importer` is the importer id, so a plugin can tell sources apart.
+An importer that has more than HTML sets `source` on the `CapturedFile`. The WordPress importer sets `{ kind: "wordpress.post", data: { id, type, link } }`. The Contentful importer sets `{ kind: "contentful.entry", data: { sys: { id, contentType }, fields } }`. The public crawl has only HTML and sets nothing. `ctx.importer` is the importer id, so a plugin can tell sources apart.
 
 ### Write `discover`
 
@@ -396,7 +396,28 @@ discover(page) {
 
 An importer that renders a field itself can write the plugin's directive into the HTML it produces and let the plugin claim the range, exactly as in the crawl case.
 
-To hand a content area to a plugin, an importer does three things: return pages in the shared shape, set `source` when it has structured data, and call nothing else. `packages/importer/src/plugin-wiring.test.ts` runs a WordPress import, a public crawl, and a Contentful-style importer through the same plugin.
+The real Contentful importer (`packages/importer/src/contentful`) sets `source` on every page it renders and leaves markers for features it does not build. A page's `source` is `{ kind: "contentful.entry", data: { sys: { id, contentType }, fields } }`.
+
+To hand a content area to a plugin, an importer does three things: return pages in the shared shape, set `source` when it has structured data, and call nothing else. `packages/importer/src/plugin-wiring.test.ts` runs a WordPress import, a public crawl, and the Contentful importer on its fixture space through the same plugins.
+
+### Areas an importer leaves
+
+An importer that meets a player, a form, or a list of links it does not implement leaves an empty element in the page and names it with `data-flagstage-area` (an id), `data-flagstage-kind`, and `data-flagstage-config` (JSON). `findAreas(html, kinds?)` returns each one with its kind, config, and `range` region, so `discover` claims it like any other range:
+
+```ts
+discover(page) {
+  return findAreas(page.html, ["video"]).map((area) => ({
+    confidence: 0.9,
+    region: area.region,
+    replacement: `<!--#clip provider="${area.config.provider}" id="${area.config.id}" -->`,
+    config: { providers: [String(area.config.provider)] }
+  }));
+}
+```
+
+The kinds are a contract between an importer and the plugins. The Contentful importer uses `video`, `embed`, `consent-script`, `form`, `promo`, and `related`. An entry-level `video` area carries `provider` and `id`; for a config-free video marker found while deriving a template, Embeds uses the page's structured source only when it contains one supported provider and ID. Embeds takes those resolved `video` areas, Forms takes `form`, and Pagination takes `related`, `listing`, and `pagination`.
+
+A marker that no accepted claim overlaps is not lost. `runImport` adds a row for it to the import's fidelity report, so the report names what no plugin took. A claim that does not replace the region leaves the marker in the page.
 
 ### Conflicts
 
@@ -468,7 +489,7 @@ Discovery turns Pagination on when a site has two or more dated pages. It reads 
 
 ### Embeds
 
-Embeds takes YouTube and Vimeo iframes. Discovery replaces each with `<!--#embed provider="youtube" id="..." title="..." -->`, and `transform` turns that into a link to the video. The link stays in the page and in the publish check. After the visitor has granted the plugin's consent category (`functional` by default, or `marketing`), a play button appears, and pressing it swaps in the player. Nothing loads from the video service before that. Turning `facade` off puts the player on the page after consent without waiting for a click. `privacy` uses `youtube-nocookie.com`.
+Embeds takes YouTube and Vimeo iframes. Discovery replaces each, and each `video` area an importer left, with `<!--#embed provider="youtube" id="..." title="..." -->`, and `transform` turns that into a link to the video. The link stays in the page and in the publish check. After the visitor has granted the plugin's consent category (`functional` by default, or `marketing`), a play button appears, and pressing it swaps in the player. Nothing loads from the video service before that. Turning `facade` off puts the player on the page after consent without waiting for a click. `privacy` uses `youtube-nocookie.com`.
 
 ### Tags
 

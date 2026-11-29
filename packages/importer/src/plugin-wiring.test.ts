@@ -11,6 +11,10 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { account, importRun, site, snapshot, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 import {
+  embedsPlugin,
+  formsPlugin,
+  paginationPlugin,
+  tagsPlugin,
   PLUGINS_PATH,
   DISCOVERY_PATH,
   findRanges,
@@ -23,7 +27,22 @@ import {
 } from "@flagstage/plugins";
 import { openSource, type BlobStore, type StoredObject } from "@flagstage/storage";
 
-import { registerImporter, runImport, rediscoverFiles, type ImportResult } from "./index";
+import {
+  FIXTURE_SITE,
+  FIXTURE_SPACE,
+  CONTENT_TYPES,
+  MockContentful,
+  PGA_CONTENT_TYPES,
+  buildSpace,
+  createPublicSite
+} from "./contentful/fixtures";
+import {
+  contentfulImporter,
+  createContentfulImporter,
+  registerImporter,
+  runImport,
+  rediscoverFiles
+} from "./index";
 
 const TEXT = new TextDecoder();
 const ENC = new TextEncoder();
@@ -59,6 +78,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  registerImporter(contentfulImporter);
   unregisterPlugin("video");
   unregisterPlugin("late");
   seen.length = 0;
@@ -263,48 +283,64 @@ describe("importer to plugin wiring", () => {
     }
   });
 
-  it("does the same for an importer that builds pages from structured entries (a Contentful-style source)", async () => {
+  it("does the same for the Contentful importer: a player, a form, and a list of links are claimed, and what no plugin takes is reported", async () => {
     registerTestPlugins();
-    registerPlugin({
-      id: "late",
-      label: "Entry plugin",
-      settings: z.object({ types: z.array(z.string()).default([]) }),
-      hooks: {
-        discover(found) {
-          if (found.source?.kind !== "contentful.entry") return null;
-          const entry = found.source.data as { sys: { id: string; contentType: string } };
-          return {
-            confidence: 0.85,
-            region: { kind: "entry", id: entry.sys.id, type: entry.sys.contentType },
-            config: { types: [entry.sys.contentType] }
-          };
-        }
-      }
-    });
-    const result: ImportResult = {
-      pages: [
-        {
-          path: "story/one/index.html",
-          body: ENC.encode(page(`<h1>One</h1>${frame("cf-video")}`)),
-          contentType: "text/html; charset=utf-8",
-          source: {
-            kind: "contentful.entry",
-            data: { sys: { id: "entry-1", contentType: "story" }, fields: { title: "One" } }
-          }
-        }
-      ],
-      assets: [],
-      redirects: [],
-      forms: [],
-      report: { forms: [], plugins: [], missingAssets: [], cssBackgrounds: [], uncertain: [] },
-      stats: { pages: 1, assets: 0, pagesFound: 1, pagesDone: 1, skipped: [] }
-    };
-    registerImporter({
-      id: "contentful-fixture",
-      label: "Contentful fixture",
-      detect: () => null,
-      run: async () => result
-    });
+    for (const plugin of [embedsPlugin, formsPlugin, paginationPlugin, tagsPlugin]) {
+      registerPlugin(plugin as unknown as Parameters<typeof registerPlugin>[0]);
+    }
+    const space = buildSpace({ stories: 4 });
+    const social = CONTENT_TYPES.find((type) => type.sys.id === "embedSocial");
+    const [title, provider] = social?.fields ?? [];
+    if (!social || !title || !provider) throw new Error("The fixture lost its embed type.");
+    space.contentTypes.push(
+      {
+        ...social,
+        sys: { ...social.sys, id: "videoEmbed" },
+        fields: [title, provider, { ...title, id: "id", name: "id" }]
+      },
+      { ...social, sys: { ...social.sys, id: "leadForm" }, fields: [title] }
+    );
+    const fieldsOf = (fields: Record<string, unknown>) =>
+      Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, { "en-US": value }]));
+    const [template] = space.entries;
+    if (!template) throw new Error("The fixture has no entries.");
+    const entry = (id: string, type: string, fields: Record<string, unknown>) =>
+      ({
+        sys: {
+          ...template.sys,
+          id,
+          contentType: { sys: { type: "Link", linkType: "ContentType", id: type } }
+        },
+        fields: fieldsOf(fields)
+      }) as typeof template;
+    space.entries.push(
+      entry("video1", "videoEmbed", {
+        title: "Course tour",
+        provider: "YouTube",
+        id: "dQw4w9WgXcQ"
+      }),
+      entry("form1", "leadForm", { title: "Newsletter" })
+    );
+    const story = space.entries.find((item) => item.sys.id === "story0001");
+    const body = (story?.fields.body as Record<string, { content: unknown[] }> | undefined)?.[
+      "en-US"
+    ];
+    for (const id of ["video1", "form1"]) {
+      body?.content.push({
+        nodeType: "embedded-entry-block",
+        data: { target: { sys: { type: "Link", linkType: "Entry", id } } },
+        content: []
+      });
+    }
+    const mock = new MockContentful(space);
+    const publicSite = createPublicSite(space);
+    registerImporter(
+      createContentfulImporter({
+        fetch: mock.fetch,
+        sleep: async () => undefined,
+        hostIntervalMs: 0
+      })
+    );
     const { db, client } = await database("cf");
     try {
       const store = memoryStore();
@@ -313,19 +349,56 @@ describe("importer to plugin wiring", () => {
         store,
         siteId: "cf",
         importRunId: "run",
-        sourceUrl: "https://example.test",
+        sourceUrl: FIXTURE_SITE,
         appOrigin: "https://app.example.com",
         caps: { maxDepth: 1 },
-        source: "contentful-fixture"
+        source: "contentful",
+        config: { spaceId: FIXTURE_SPACE, contentTypes: PGA_CONTENT_TYPES },
+        secrets: { accessToken: mock.token },
+        fetchPage: publicSite.fetchPage
       });
       const id = run.snapshotId ?? "";
-      expect(await source(store, id, "cf", "story/one/index.html")).toContain('id="cf-video" -->');
+      expect(id).toBeTruthy();
+      const first = await source(
+        store,
+        id,
+        "cf",
+        "story/scheffler-holds-off-the-field-at-kapalua-1/index.html"
+      );
+      expect(first).toContain(
+        '<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Course tour" -->'
+      );
+      expect(first).not.toContain('data-flagstage-area="video:video1"');
+      expect(first).toContain('data-flagstage-area="form:form1"');
+
       const { plugins, discovery } = await stored(store, id, "cf");
-      expect(plugins?.plugins.late?.settings).toEqual({ types: ["story"] });
-      expect(discovery?.accepted.find((claim) => claim.plugin === "late")).toMatchObject({
-        region: "entry",
-        entry: "entry-1"
+      expect(plugins?.plugins.embeds).toEqual({
+        enabled: true,
+        settings: { providers: ["youtube"] },
+        source: "import"
       });
+      expect(plugins?.plugins.pagination?.enabled).toBe(true);
+      expect(plugins?.plugins.forms?.enabled).toBe(true);
+      expect(discovery?.importer).toBe("contentful");
+      const claimed = (label: string) =>
+        discovery?.accepted.filter((claim) => claim.label === label) ?? [];
+      expect(claimed("youtube")).toHaveLength(1);
+      expect(claimed("form-area")).toHaveLength(1);
+      expect(claimed("list-area").length).toBeGreaterThan(0);
+      expect(
+        seen.some(
+          (entry) =>
+            entry.importer === "contentful" &&
+            entry.kind === "contentful.entry" &&
+            entry.path.startsWith("story/")
+        )
+      ).toBe(true);
+
+      const row = (await db.select().from(importRun).where(eq(importRun.id, "run")))[0];
+      const left = (
+        row?.fidelityReport as { plugins?: Array<{ kind: string; detail: string }> }
+      ).plugins?.filter((item) => /^No plugin took/.test(item.detail));
+      expect(left?.map((item) => item.kind).sort()).toEqual(["consent-script", "promo"]);
     } finally {
       await client.close();
     }
