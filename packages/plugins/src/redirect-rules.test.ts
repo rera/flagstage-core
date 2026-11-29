@@ -113,6 +113,20 @@ describe("mergeRules", () => {
     expect(mergeRules([], [{ from: "/x", to: "/y", status: 301 }], ["/x"])).toEqual([]);
   });
 
+  it("merges a map as large as the settings allow without stalling", () => {
+    const existing = Array.from({ length: 25_000 }, (_, i) => `/kept-${i} /target-${i}`);
+    const incoming = Array.from({ length: 25_000 }, (_, i) => ({
+      from: `/target-${i}`,
+      to: `/final-${i}`,
+      status: 301 as const
+    }));
+    const started = Date.now();
+    const merged = mergeRules(existing, incoming);
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(merged).toHaveLength(50_000);
+    expect(merged[0]).toBe("/kept-0 /final-0");
+  });
+
   it("round-trips through the line format", () => {
     const lines = ["/a /b", "/c /d 302", "/e/* /f/$1 308", "/g 410"];
     const { rules, errors } = parseRuleLines(lines);

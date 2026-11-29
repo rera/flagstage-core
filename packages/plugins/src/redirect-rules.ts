@@ -199,7 +199,22 @@ export function mergeRules(
   const kept = parseRuleLines(existing).rules;
   const live = new Set(pagesNow.map(key));
   const byFrom = new Map<string, RedirectRule>();
-  for (const rule of kept) if (!live.has(key(rule.from))) byFrom.set(key(rule.from), rule);
+  /** The rules that point at each address, so a large map merges in linear time. */
+  const pointingAt = new Map<string, Set<string>>();
+  const unlink = (from: string) => {
+    const before = byFrom.get(from);
+    if (before && before.status !== 410) pointingAt.get(key(before.to))?.delete(from);
+  };
+  const put = (from: string, rule: RedirectRule) => {
+    unlink(from);
+    byFrom.set(from, rule);
+    if (rule.status === 410) return;
+    const target = key(rule.to);
+    const froms = pointingAt.get(target) ?? new Set<string>();
+    froms.add(from);
+    pointingAt.set(target, froms);
+  };
+  for (const rule of kept) if (!live.has(key(rule.from))) put(key(rule.from), rule);
   for (const rule of incoming) {
     const from = key(rule.from);
     if (live.has(from)) continue;
@@ -212,13 +227,15 @@ export function mergeRules(
       }
       if (key(to) === from) continue;
     }
+    unlink(from);
     byFrom.delete(from);
     if (rule.status !== 410) {
-      for (const [name, other] of byFrom) {
-        if (other.status !== 410 && key(other.to) === from) byFrom.set(name, { ...other, to });
+      for (const name of [...(pointingAt.get(from) ?? [])]) {
+        const other = byFrom.get(name);
+        if (other) put(name, { ...other, to });
       }
     }
-    byFrom.set(from, { ...rule, to });
+    put(from, { ...rule, to });
   }
   return [...byFrom.values()].map(formatRule);
 }
