@@ -93,8 +93,8 @@ test("a site keeps a path on another origin, and the live host passes the origin
   await page.goto(`${siteBase}/plugins/origin-routes`);
   await expect(page).toHaveURL(/\/settings\/domain\?tab=routing$/);
 
-  await expect(page.getByRole("heading", { name: "Domain", level: 2 })).toBeVisible();
-  const tabs = page.getByRole("navigation", { name: "Domain" });
+  await expect(page.getByRole("heading", { name: "Domains", level: 2 })).toBeVisible();
+  const tabs = page.getByRole("navigation", { name: "Domains", exact: true });
   await expect(tabs.getByRole("link")).toHaveText(["DNS", "Routing", "Redirects"]);
   await expect(tabs.getByRole("link", { name: "Routing" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByText("No routes yet.")).toBeVisible();

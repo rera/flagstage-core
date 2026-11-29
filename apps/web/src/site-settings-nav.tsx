@@ -7,7 +7,7 @@ import { settingsTabPath } from "./site-settings-path";
 const links = [
   { id: "people", path: "/settings/people", label: "People" },
   { id: "skills", path: "/settings/skills", label: "Skills" },
-  { id: "domain", path: "/settings/domain", label: "Domain" },
+  { id: "domain", path: "/settings/domain", label: "Domains" },
   { id: "settings", path: "/settings", label: "Settings" }
 ] as const;
 

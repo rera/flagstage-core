@@ -1,6 +1,6 @@
 # DNS checklist
 
-Adding a hostname does not change DNS. The Domain page lists the records to create, then checks them against the public resolvers `1.1.1.1` and `8.8.8.8`. A background job rechecks a hostname that is still verifying every 10 minutes for 72 hours. Check again runs the same check immediately.
+Adding a hostname does not change DNS. The Domains page lists the records to create, then checks them against the public resolvers `1.1.1.1` and `8.8.8.8`. A background job rechecks a hostname that is still verifying every 10 minutes for 72 hours. Check again runs the same check immediately.
 
 ## What each row is
 
@@ -31,6 +31,6 @@ Published sites on the configured domain are `https://{slug}.{domain}` and are s
 ## Order that works
 
 1. Publish the site, or the hostname has nothing to serve.
-2. Add the hostname on the Domain page.
+2. Add the hostname on the Domains page.
 3. Create every row at the DNS host, including a certificate-validation CNAME if one is listed.
 4. Wait for DNS, then Check again. Verification can stay on `verifying` until the certificate is issued and the tenant is deployed, which is longer than the DNS change alone.

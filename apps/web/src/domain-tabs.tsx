@@ -50,7 +50,7 @@ export function parseDomainTab(value: string | undefined): DomainTab {
 
 export function DomainTabNav({ base, current }: { base: string; current: DomainTab }) {
   return (
-    <nav className="flex flex-wrap gap-1 border-b border-border pb-2" aria-label="Domain">
+    <nav className="flex flex-wrap gap-1 border-b border-border pb-2" aria-label="Domains">
       {DOMAIN_TABS.map((tab) => (
         <a
           key={tab.id}
