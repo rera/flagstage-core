@@ -2,4 +2,6 @@
 
 ## Names
 
-Never use real company, customer, or organization names in code, tests, fixtures, docs, comments, commit messages, or PR text. Use made-up names (for example Acme, Harbor Labs) and reserved domains (example.com, example.org). Public open-source dependencies and standards bodies referenced by name are fine.
+Never use real company, customer, or organization names in code, tests, fixtures, docs, comments, commit messages, or PR text. Use made-up names such as Acme, and reserved domains such as example.com and example.org.
+
+This project's own name and maintainer may be named. So may the products, services, open-source projects, and standards the code depends on or integrates with, where the text is about that dependency or integration.

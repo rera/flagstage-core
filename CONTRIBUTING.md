@@ -84,7 +84,7 @@ pnpm e2e
 
 ## Names in the repository
 
-Never use real company, customer, or organization names in code, tests, fixtures, docs, comments, commit messages, or PR text. Use made-up names and reserved domains such as example.com. See [AGENTS.md](AGENTS.md).
+Use made-up names and reserved domains such as example.com, never real companies, customers, or organizations, in code, tests, fixtures, docs, comments, commit messages, and PR text. [AGENTS.md](AGENTS.md) has the full rule and what may be named.
 
 ## Developer Certificate of Origin
 
