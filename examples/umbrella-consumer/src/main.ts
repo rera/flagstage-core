@@ -1,14 +1,16 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { buildSite, detectImporter, getImporter, listImporters, type PageFetch } from "flagstage";
 import { can, skillSlugFromPath } from "flagstage/core";
+import { listPlugins } from "flagstage/plugins";
 import { localInputToUtc } from "flagstage/publish/when";
 import { WORDPRESS_IMPORTER_ID } from "flagstage/importer";
 
 import { registerSitePlugins } from "./register.js";
+import { buildLocalSite, registerConfiguredPlugins } from "./site.js";
 
 registerSitePlugins();
 assert.ok(listImporters().includes("acme-cms"), "the site importer is registered");
@@ -45,6 +47,28 @@ const built = buildSite({ sourceDir: source, outputDir: join(root, "out") });
 assert.equal(built.stitched, 1);
 assert.match(readFileSync(join(root, "out", "index.html"), "utf8"), /<footer>Acme<\/footer>/);
 
+const configured = await registerConfiguredPlugins();
+assert.deepEqual(configured, ["notice"], "the plugin listed in flagstage.config.json is loaded");
+assert.ok(
+  listPlugins().some((plugin) => plugin.id === "notice"),
+  "the site plugin is registered"
+);
+
+const pluginOut = join(root, "plugin-out");
+const pluginBuild = await buildLocalSite(pluginOut, {
+  siteId: "site_example",
+  appOrigin: "https://app.acme.test"
+});
+const noticePage = readFileSync(join(pluginOut, "index.html"), "utf8");
+assert.match(noticePage, /<aside class="notice" data-notice><h2>Opening hours<\/h2>/);
+assert.match(noticePage, /<p class="notice-message">Open daily from 9 to 5\.<\/p>/);
+assert.ok(!noticePage.includes("<!--#notice"), "the directive is expanded in the output");
+assert.ok(noticePage.includes("/_flagstage/islands.js"), "the browser loader is on the page");
+const moduleDir = join(pluginOut, "_flagstage", "m", "notice");
+const moduleFiles = readdirSync(moduleDir);
+assert.equal(moduleFiles.length, 1, "the plugin's browser module is written to the build");
+assert.match(readFileSync(join(moduleDir, moduleFiles[0] ?? ""), "utf8"), /dataset\.ready/);
+
 assert.equal(typeof can, "function");
 assert.equal(typeof skillSlugFromPath, "function");
 assert.equal(typeof localInputToUtc, "function");
@@ -52,3 +76,4 @@ assert.equal(typeof localInputToUtc, "function");
 console.log(`registered importers: ${listImporters().join(", ")}`);
 console.log(`detected "${detected.id}" through the flagstage umbrella package`);
 console.log(`built ${built.files} file(s) from a source directory`);
+console.log(`built ${pluginBuild.files} file(s) with the site plugin "${configured.join(", ")}"`);

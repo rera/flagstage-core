@@ -104,7 +104,7 @@ Two complete site repositories show it, one for each install:
 
 Each has `src/acme-importer.ts`, which implements `Importer`, `src/register.ts`, which registers it once at process start, and `src/main.ts`, which detects a site with it, runs it, and builds a small site.
 
-A whole site repository depends only on the `flagstage` package, pinned to one version, and loads a site-private plugin from the `plugins` list in its `flagstage.config.json`. See [Write a plugin](plugins.md#site-private-plugins-in-a-consuming-site-repo).
+`examples/umbrella-consumer` also loads a site-private plugin from the `plugins` list in its `flagstage.config.json`, through `flagstage/config` and `flagstage/plugins`, and builds a small site with it (`plugins/notice.mjs`, `src/site.ts`). The e2e suite loads the same plugin file and checks it on preview and on the published site. See [Write a plugin](plugins.md#site-private-plugins-in-a-consuming-site-repo).
 
 [Write your own importer](importers.md) describes the interface, detectors, and the shape of `ImportResult`. Keep these rules for a plugin that lives outside Core:
 
