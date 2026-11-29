@@ -24,6 +24,18 @@ const instant = z
   .string()
   .refine((value) => !Number.isNaN(Date.parse(value)), "Use a date such as 2026-07-01T09:00:00Z.");
 
+const includePath = z.string().refine((value) => {
+  if (value === "") return true;
+  const path = value.replace(/^\/+/, "");
+  const parts = path.split("/");
+  return (
+    path.startsWith("_inc/") &&
+    !path.includes("\\") &&
+    !path.includes("\0") &&
+    parts.every((part) => part !== "" && part !== "." && part !== "..")
+  );
+}, "Use a file under _inc/, or leave this empty.");
+
 const alertSchema = z
   .object({
     id: z
@@ -46,14 +58,12 @@ const alertSchema = z
   );
 
 const settingsSchema = z.object({
-  header: z
-    .string()
+  header: includePath
     .default("_inc/header.html")
     .describe(
       "The include that holds the site navigation. Its first nav element becomes the menu."
     ),
-  footer: z
-    .string()
+  footer: includePath
     .default("_inc/footer.html")
     .describe("The include that holds the footer links and text."),
   alerts: z

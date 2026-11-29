@@ -402,6 +402,21 @@ describe("the Feeds plugin", () => {
     ).toBe(false);
   });
 
+  it("only reads chrome from public include files", () => {
+    const schema = getPlugin("feeds")?.settings;
+    expect(
+      schema?.safeParse({ header: "/_inc/navigation/main.html", footer: "" }).success
+    ).toBe(true);
+    for (const path of [
+      ".flagstage/plugins.json",
+      "_templates/page.html",
+      "index.html",
+      "_inc/../.flagstage/plugins.json"
+    ]) {
+      expect(schema?.safeParse({ header: path }).success, path).toBe(false);
+    }
+  });
+
   it("writes an entry feed per page and a newest-first list per type", () => {
     const { out, read } = run(
       { pageSize: 2 },
