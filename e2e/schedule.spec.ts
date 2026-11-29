@@ -46,24 +46,31 @@ test("schedules a publish a minute out and sees it go live", async ({ page }, te
       await page.getByRole("button", { name: "Schedule" }).click();
     await expect(nextMonth).toBeVisible({ timeout: 3000 });
   }).toPass({ timeout: 45_000 });
-  const when = new Date(Date.now() + 70_000);
-  when.setSeconds(0, 0);
-  if (when.getTime() < Date.now() + 25_000) when.setMinutes(when.getMinutes() + 1);
-  const monthTitle = when.toLocaleDateString("en-US", { month: "long", year: "numeric" });
-  if (!(await page.getByText(monthTitle, { exact: true }).isVisible())) {
+  const when = await page.evaluate(() => {
+    const date = new Date(Date.now() + 70_000);
+    date.setSeconds(0, 0);
+    if (date.getTime() < Date.now() + 25_000) date.setMinutes(date.getMinutes() + 1);
+    return {
+      month: date.toLocaleDateString("en-US", { month: "long", year: "numeric" }),
+      day: date.toLocaleDateString("en-US", { month: "long", day: "numeric" }),
+      hour: date.getHours(),
+      minute: date.getMinutes()
+    };
+  });
+  if (!(await page.getByText(when.month, { exact: true }).isVisible())) {
     await nextMonth.click();
   }
   await page
     .getByRole("button", {
-      name: when.toLocaleDateString("en-US", { month: "long", day: "numeric" }),
+      name: when.day,
       exact: true
     })
     .click();
-  const hour24 = when.getHours();
+  const hour24 = when.hour;
   const meridiem = hour24 >= 12 ? "PM" : "AM";
   const hour12 = hour24 % 12 || 12;
   await page.getByLabel("Hour").selectOption(String(hour12));
-  await page.getByLabel("Minute").selectOption(String(when.getMinutes()).padStart(2, "0"));
+  await page.getByLabel("Minute").selectOption(String(when.minute).padStart(2, "0"));
   await page.getByLabel("AM or PM").selectOption(meridiem);
   await page.getByRole("button", { name: "Save schedule" }).click();
   await expect(page.getByRole("heading", { name: "Scheduled" })).toBeVisible();
