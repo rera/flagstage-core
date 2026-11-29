@@ -110,7 +110,7 @@ export const seoPlugin = registerPlugin({
   id: SEO_PLUGIN_ID,
   label: "SEO",
   description:
-    "Titles, descriptions, Open Graph and Twitter tags, canonical links, structured data, sitemaps, robots.txt, and noindex on every host that is not the live site. On for every site.",
+    "Titles, descriptions, share cards, canonical links, structured data, sitemaps, robots.txt, and noindex on every host that is not the live site. On for every site.",
   version: "2",
   settings: seoSettingsSchema,
   defaultEnabled: true,
