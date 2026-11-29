@@ -222,6 +222,64 @@ describe("Contentful import through runImport", () => {
     await client.close();
   });
 
+  it("keeps redirects in step when a slug is reverted or an old path is reused", async () => {
+    const { mock, site: publicSite } = harness({ space: { stories: 5 } });
+    registerImporter(
+      createContentfulImporter({
+        fetch: mock.fetch,
+        hostIntervalMs: 0,
+        sleep: async () => undefined
+      })
+    );
+    const { client, db } = await database();
+    const store = memoryStore();
+    const input = (runId: string) => ({
+      db,
+      store,
+      siteId: "site-cf",
+      importRunId: runId,
+      sourceUrl: FIXTURE_SITE,
+      appOrigin: "https://app.test",
+      caps: { maxDepth: 1 },
+      secretKey: SERVER_SECRET,
+      fetchPage: publicSite.fetchPage
+    });
+    const reslug = (id: string, slug: string) => {
+      const entry = structuredClone(mock.entries.get(id)) as Entry;
+      entry.fields.slug = { "en-US": slug };
+      mock.upsertEntry(entry);
+    };
+    const redirects = async () =>
+      (await db.select().from(siteRedirect))
+        .map((row) => `${row.fromPath} -> ${row.toPath}`)
+        .sort();
+
+    await queue(db, "run-1", mock.token);
+    await runImport(input("run-1"));
+    const original = "inside-the-pga-championship-setup-2";
+
+    reslug("story0002", "renamed-story");
+    await queue(db, "run-2", mock.token);
+    await runImport(input("run-2"));
+    expect(await redirects()).toEqual([`/story/${original} -> /story/renamed-story`]);
+
+    reslug("story0002", original);
+    await queue(db, "run-3", mock.token);
+    await runImport(input("run-3"));
+    expect(await redirects()).toEqual([`/story/renamed-story -> /story/${original}`]);
+
+    reslug("story0002", "renamed-again");
+    reslug("story0003", "renamed-story");
+    await queue(db, "run-4", mock.token);
+    await runImport(input("run-4"));
+    const last = await redirects();
+    expect(last).toHaveLength(2);
+    expect(last).toContain(`/story/${original} -> /story/renamed-again`);
+    expect(last.some((line) => line.startsWith("/story/renamed-story "))).toBe(false);
+    expect(last.some((line) => line.endsWith(" -> /story/renamed-story"))).toBe(true);
+    await client.close();
+  });
+
   it("fails with a plain message, keeps the token out of the row, and removes it", async () => {
     const { mock, site: publicSite } = harness({ space: { stories: 2 } });
     registerImporter(

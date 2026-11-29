@@ -391,10 +391,11 @@ async function runContentful(
     });
   }
 
+  const livePaths = new Set(Object.values(pagePaths));
   const redirects: RedirectRule[] = [];
   for (const [id, path] of Object.entries(pagePaths)) {
     const before = previousState?.pages[id];
-    if (before && before !== path) {
+    if (before && before !== path && !livePaths.has(before)) {
       redirects.push({ fromPath: before, toPath: path, source: CONTENTFUL_IMPORTER_ID });
     }
   }
@@ -406,6 +407,7 @@ async function runContentful(
     pages: [...pageFiles, ...metaFiles],
     assets: assetFiles,
     redirects,
+    pagePaths: [...livePaths].sort(),
     forms: templates.crawl.forms,
     report: {
       forms: templates.crawl.report.forms,

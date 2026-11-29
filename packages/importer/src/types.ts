@@ -83,6 +83,12 @@ export type ImportResult = {
   pages: CapturedFile[];
   assets: CapturedFile[];
   redirects: RedirectRule[];
+  /**
+   * URL paths this import publishes as pages. Stored redirects from these
+   * paths are removed, so a page that returns to an old path, or takes over
+   * another page's old path, is not redirected away.
+   */
+  pagePaths?: string[];
   forms: MappedForm[];
   report: FidelityReport;
   stats: ImportStats;

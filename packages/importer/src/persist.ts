@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 
 import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
@@ -49,6 +49,12 @@ export async function storeImport(input: {
     bytes,
     createdAt: now
   });
+  const pagePaths = input.result.pagePaths ?? [];
+  if (pagePaths.length > 0) {
+    await input.db
+      .delete(siteRedirect)
+      .where(and(eq(siteRedirect.siteId, input.siteId), inArray(siteRedirect.fromPath, pagePaths)));
+  }
   for (const redirect of input.result.redirects) {
     await input.db
       .insert(siteRedirect)
