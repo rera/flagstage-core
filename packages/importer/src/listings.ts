@@ -1,17 +1,26 @@
 import type { ListingDecide, ListingDecision, ListingSummary } from "@flagstage/ai";
 import { DEFAULT_DECISION_CONFIDENCE_THRESHOLD } from "@flagstage/config";
+import {
+  measuredListSettings,
+  pageHref,
+  type MeasuredList,
+  type MeasuredSettings
+} from "@flagstage/plugins";
 
 import type { FidelityItem, RedirectRule } from "./types";
 
 /**
- * Measure crawled listing pages and turn them into `.flagstage/listings.json`
+ * Measure crawled listing pages and turn them into Pagination plugin settings
  * plus a listing template taken from the real item card and pager.
  *
  * A listing page is one whose content mostly links to dated articles. Paginated
- * siblings share a URL pattern (`/news/page/N/`, `/news/N`, `?page=N`). Page
- * size is the mode of the full pages. Oldest-first URLs are reused. Newest-first
- * numbered URLs would show different articles, so they become 301s to the
- * landing page (or to the generated page when the old URL cannot be a file).
+ * siblings share a URL pattern (`/news/page/N/`, `/news/N`, `?page=N`,
+ * `?offset=N`). Page size is the mode of the full pages. The plugin keeps a
+ * crawled page number: newest-first lists use fresh numbering and oldest-first
+ * lists use stable numbering. A crawled address the plugin does not serve
+ * becomes a 301 to the same page. Lists numbered the other way from the
+ * site's first list cannot keep their numbers, so they become 301s to the
+ * landing page.
  *
  * When the measurements disagree, `decide` is called. The reply is kept only
  * when it matches a size and a selector we actually saw. Otherwise the
@@ -61,7 +70,8 @@ export interface ListingOptions {
 }
 
 export interface ListingPlan {
-  configJson: string | null;
+  /** Pagination plugin settings that reproduce the measured lists, or null when none were measured. */
+  settings: MeasuredSettings["settings"] | null;
   templateHtml: string | null;
   removePaths: string[];
   redirects: RedirectRule[];
@@ -112,7 +122,7 @@ interface Edit {
   text: string;
 }
 
-type PatternKind = "page-dir" | "page-file" | "num-dir" | "num-file" | "query";
+type PatternKind = "page-dir" | "page-file" | "num-dir" | "num-file" | "query" | "offset";
 type Order = "newest-first" | "oldest-first";
 type GroupName = "all" | "section" | "tag";
 
@@ -156,19 +166,17 @@ interface Measured {
   pageSize: number;
   selector: string;
   seenSizes: number[];
+  /** The crawled pager's previous link led to a higher page number, as "Older" does on a newest-first list. */
+  inverted: boolean;
   low: boolean;
   reason: string;
   example: FamilyPage;
 }
 
-interface GroupFile {
-  id: string;
-  match: GroupName;
-  title: string;
-  output: string;
-  landing: string;
-  active: string;
-  pageSize: number;
+/** One list the plugin will draw, and the crawled families it replaces. */
+interface Group {
+  list: MeasuredList;
+  families: Measured[];
 }
 
 export async function analyzeListings(
@@ -176,7 +184,7 @@ export async function analyzeListings(
   options: ListingOptions = {}
 ): Promise<ListingPlan> {
   const empty: ListingPlan = {
-    configJson: null,
+    settings: null,
     templateHtml: null,
     removePaths: [],
     redirects: [],
@@ -204,63 +212,77 @@ export async function analyzeListings(
     return { ...empty, notes: uncovered(listingLike, new Set()) };
   }
 
-  const remove = new Set<string>();
-  const redirects: RedirectRule[] = [];
   const notes: FidelityItem[] = [];
-  const groups: GroupFile[] = [];
+  const groups: Group[] = [];
+  const bases = new Set<string>();
   let templateHtml: string | null = null;
   let templateScore = -1;
 
-  const usedIds = new Set<string>();
-  const sectionFamilies = measured.filter((family) => family.group.group === "section");
-  const tagFamilies = measured.filter((family) => family.group.group === "tag");
-  const allFamilies = measured.filter((family) => family.group.group === "all");
+  const add = (family: Measured, batch: Measured[], token: "{section}" | "{tag}" | null) => {
+    const list = listFor(family, token);
+    if (bases.has(list.base)) return;
+    bases.add(list.base);
+    if (token) {
+      list.pageSize = mode(batch.map((item) => item.pageSize));
+      if (new Set(batch.map((item) => item.pageSize)).size > 1) {
+        family.low = true;
+        family.reason = family.reason || "Page sizes differ across lists in this group.";
+      }
+    }
+    groups.push({ list, families: batch });
+    const built = templateFor(family);
+    if (built.score > templateScore) {
+      templateScore = built.score;
+      templateHtml = built.template;
+    }
+  };
 
-  for (const family of allFamilies) {
-    const built = emitFamily(family, null, usedIds);
-    groups.push(built.group);
-    for (const path of built.remove) remove.add(path);
-    redirects.push(...built.redirects);
-    if (family.low) notes.push(lowNote(family));
-    if (built.score > templateScore) {
-      templateScore = built.score;
-      templateHtml = built.template;
-    }
+  for (const family of measured.filter((item) => item.group.group === "all")) {
+    add(family, [family], null);
   }
-  for (const batch of [sectionFamilies, tagFamilies]) {
-    if (batch.length === 0) continue;
+  for (const group of ["section", "tag"] as const) {
+    const batch = measured.filter((item) => item.group.group === group);
     const sample = [...batch].sort((a, b) => b.pages.length - a.pages.length)[0];
-    if (!sample) continue;
-    const token = sample.group.group === "section" ? "{section}" : "{tag}";
-    const built = emitFamily(sample, token, usedIds);
-    const sizes = batch.map((family) => family.pageSize);
-    built.group.pageSize = mode(sizes);
-    if (new Set(sizes).size > 1) {
-      sample.low = true;
-      sample.reason = sample.reason || "Page sizes differ across lists in this group.";
-    }
-    groups.push(built.group);
-    for (const family of batch) {
-      const one = emitFamily(family, token, new Set(usedIds));
-      for (const path of one.remove) remove.add(path);
-      redirects.push(...one.redirects);
+    if (sample) add(sample, batch, group === "section" ? "{section}" : "{tag}");
+  }
+
+  const result = measuredListSettings(groups.map((group) => group.list));
+  if (!result) {
+    return {
+      ...empty,
+      notes: [
+        ...uncovered(listingLike, new Set()),
+        ...measured.map((family) => ({
+          page: family.example.path,
+          kind: "listing",
+          detail: `The measured lists for ${family.example.path} did not make valid Pagination settings, so the crawled pages were kept.`
+        }))
+      ]
+    };
+  }
+
+  const remove = new Set<string>();
+  const redirects: RedirectRule[] = [];
+  for (const group of groups) {
+    for (const family of group.families) {
       if (family.low) notes.push(lowNote(family));
-    }
-    if (built.score > templateScore) {
-      templateScore = built.score;
-      templateHtml = built.template;
+      const keeps = keepsNumbers(family, result.settings.numbering);
+      if (!keeps) {
+        notes.push({
+          page: family.example.path,
+          kind: "listing",
+          detail: `Page numbers of ${family.example.path} cannot be kept next to the site's other lists, so its numbered pages redirect to the landing page.`
+        });
+      }
+      for (const path of family.pages.map((page) => page.path)) remove.add(path);
+      redirects.push(...redirectsFor(family, result.settings, keeps));
     }
   }
 
   notes.push(...uncovered(listingLike, remove));
   notes.sort((a, b) => a.page.localeCompare(b.page) || a.detail.localeCompare(b.detail));
-  const pageSize = groups[0]?.pageSize ?? 24;
   return {
-    configJson: `${JSON.stringify(
-      { pageSize, template: "_templates/listing.html", groups },
-      null,
-      2
-    )}\n`,
+    settings: result.settings,
     templateHtml,
     removePaths: [...remove].sort(),
     redirects: dedupeRedirects(redirects),
@@ -289,76 +311,63 @@ function lowNote(family: Measured): FidelityItem {
   };
 }
 
-function emitFamily(
-  family: Measured,
-  token: "{section}" | "{tag}" | null,
-  usedIds: Set<string>
-): {
-  group: GroupFile;
-  remove: string[];
-  redirects: RedirectRule[];
-  template: string;
-  score: number;
-} {
+function listFor(family: Measured, token: "{section}" | "{tag}" | null): MeasuredList {
   const prefix = token ? withToken(family.pattern.prefix, token) : family.pattern.prefix;
-  const paths = pathsFor({ ...family.pattern, prefix }, family.order);
-  const concrete = pathsFor(family.pattern, family.order);
-  const landingPublic = siteUrl(paths.landing.replace(/^\//, ""));
-  const redirects: RedirectRule[] = [];
-  const remove: string[] = [];
-  for (const page of family.pages) {
-    remove.push(page.path);
-    const from = siteUrl(page.path);
-    const generated =
-      page.number >= 1
-        ? siteUrl(concrete.output.replaceAll("{n}", String(page.number)).replace(/^\//, ""))
-        : landingPublic;
-    const to = family.order === "newest-first" ? landingPublic : generated;
-    if (!sameUrl(from, to)) {
-      redirects.push({ fromPath: from, toPath: to, source: "listing" });
-    }
-  }
-  const id = uniqueId(token ? token.slice(1, -1) : groupId(family.pattern.prefix), usedIds);
   const title =
     family.group.group === "section"
       ? "{section}"
       : family.group.group === "tag"
         ? "{tag}"
         : h1Text(family.example.html);
-  const run = runForSelector(family.example, family.selector) ?? family.example.run;
-  const template = ensurePager(buildTemplate(family.example.html, run, family.example.pager));
   return {
-    group: {
-      id,
-      match: family.group.group,
-      title,
-      output: paths.output,
-      landing: paths.landing,
-      active: prefix ? `/${prefix}` : "/",
-      pageSize: family.pageSize
-    },
-    remove,
-    redirects,
-    template,
+    match: family.group.group,
+    base: prefix ? `/${prefix}` : "/",
+    title,
+    pageSize: family.pageSize,
+    order: family.order,
+    query:
+      family.pattern.kind === "query" ? "page" : family.pattern.kind === "offset" ? "offset" : null
+  };
+}
+
+function templateFor(family: Measured): { template: string; score: number } {
+  const run = runForSelector(family.example, family.selector) ?? family.example.run;
+  const found = family.example.pager;
+  const pager = family.inverted ? { ...found, prev: found.next, next: found.prev } : found;
+  return {
+    template: ensurePager(buildTemplate(family.example.html, run, pager)),
     score: family.pages.reduce((sum, page) => sum + page.linked.length, 0)
   };
 }
 
-function uniqueId(base: string, used: Set<string>): string {
-  const root = base || "all";
-  let id = root;
-  let n = 2;
-  while (used.has(id)) {
-    id = `${root}-${n}`;
-    n += 1;
-  }
-  used.add(id);
-  return id;
+/** With stable numbering page 1 is the oldest, and with fresh numbering it is the newest. */
+function keepsNumbers(family: Measured, numbering: "fresh" | "stable"): boolean {
+  return (family.order === "oldest-first") === (numbering === "stable");
 }
 
-function groupId(prefix: string): string {
-  const last = prefix.split("/").filter(Boolean).pop() ?? "all";
-  return slugify(last) || "all";
+/**
+ * A 301 from each crawled page to the same page in the plugin's list. A page
+ * whose address is already the plugin's gets none. A list that cannot keep its
+ * numbers sends every page to the landing page.
+ */
+function redirectsFor(
+  family: Measured,
+  settings: { numbering: "fresh" | "stable"; urlScheme: "path" | "offset" | "page" },
+  keeps: boolean
+): RedirectRule[] {
+  const base = family.pattern.prefix ? `/${family.pattern.prefix}` : "/";
+  const size = family.pageSize;
+  const landingNumber = settings.numbering === "fresh" ? 1 : 0;
+  const landing = pageHref(settings, base, landingNumber, size);
+  const redirects: RedirectRule[] = [];
+  for (const page of family.pages) {
+    const numbered = patternOf(page.path) !== null;
+    const to =
+      keeps && numbered && page.number >= 1 ? pageHref(settings, base, page.number, size) : landing;
+    const from = siteUrl(page.path);
+    if (!sameUrl(from, to)) redirects.push({ fromPath: from, toPath: to, source: "listing" });
+  }
+  return redirects;
 }
 
 function withToken(prefix: string, token: string): string {
@@ -368,23 +377,13 @@ function withToken(prefix: string, token: string): string {
   return parts.join("/");
 }
 
-function pathsFor(pattern: Pattern, order: Order): { output: string; landing: string } {
-  const root = pattern.prefix ? `/${pattern.prefix}` : "";
-  const landing = `${root}/index.html`;
-  const reusable = order === "oldest-first" && pattern.kind !== "query";
-  if (!reusable) return { output: `${root}/page/{n}.html`, landing };
-  if (pattern.kind === "page-dir") return { output: `${root}/page/{n}/index.html`, landing };
-  if (pattern.kind === "page-file") return { output: `${root}/page/{n}.html`, landing };
-  if (pattern.kind === "num-dir") return { output: `${root}/{n}/index.html`, landing };
-  return { output: `${root}/{n}.html`, landing };
-}
-
 async function measure(
   pages: FamilyPage[],
   articles: Article[],
   options: ListingOptions
 ): Promise<Measured | null> {
   if (pages.length < 2) return null;
+  if (!offsetsToNumbers(pages)) return null;
   assignNumbers(pages);
   const pattern = pages.map((page) => patternOf(page.path)).find((item) => item !== null) ?? null;
   if (!pattern) return null;
@@ -414,6 +413,7 @@ async function measure(
     pageSize,
     selector: example.selector,
     seenSizes,
+    inverted: pagerInverted(pages, pattern, pageSize),
     low: !confident,
     reason: confident ? "" : "Measurements disagreed.",
     example
@@ -506,7 +506,12 @@ function patternKeys(pages: FamilyPage[], pattern: Pattern): string[] {
     for (const href of page.html.matchAll(/\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/gi)) {
       const key = patternKeyFromHref(href[1] ?? href[2] ?? "");
       if (!key || key === own) continue;
-      if (key.startsWith(`${root}/`) || key.startsWith(`${root}?`) || key.includes("?page="))
+      if (
+        key.startsWith(`${root}/`) ||
+        key.startsWith(`${root}?`) ||
+        key.includes("?page=") ||
+        key.includes("?offset=")
+      )
         keys.add(key);
     }
   }
@@ -516,6 +521,7 @@ function patternKeys(pages: FamilyPage[], pattern: Pattern): string[] {
 function patternKey(pattern: Pattern): string {
   const root = pattern.prefix ? `/${pattern.prefix}` : "";
   if (pattern.kind === "query") return `${root}/?page={n}`;
+  if (pattern.kind === "offset") return `${root}/?offset={n}`;
   if (pattern.kind === "page-dir") return `${root}/page/{n}/`;
   if (pattern.kind === "page-file") return `${root}/page/{n}.html`;
   if (pattern.kind === "num-dir") return `${root}/{n}/`;
@@ -532,6 +538,10 @@ function patternKeyFromHref(href: string): string | null {
   if (/[?&]page=\d+/i.test(url.search)) {
     const path = url.pathname.endsWith("/") ? url.pathname : `${url.pathname}/`;
     return `${path}?page={n}`;
+  }
+  if (/[?&]offset=\d+/i.test(url.search)) {
+    const path = url.pathname.endsWith("/") ? url.pathname : `${url.pathname}/`;
+    return `${path}?offset={n}`;
   }
   const path = url.pathname;
   if (/\/page\/\d+\.html$/i.test(path)) return path.replace(/\/\d+\.html$/i, "/{n}.html");
@@ -609,6 +619,42 @@ function tagsOnEvery(articles: Article[]): string[] {
   const first = articles[0];
   if (!first) return [];
   return first.tags.filter((tag) => articles.every((article) => article.tags.includes(tag)));
+}
+
+/**
+ * The plugin's previous link goes to the page numbered one less. A crawled
+ * pager that says "Older" on a newest-first list goes to one more, so its
+ * template links have to swap places.
+ */
+function pagerInverted(pages: FamilyPage[], pattern: Pattern, size: number): boolean {
+  const landing = siteUrl(pattern.prefix ? `${pattern.prefix}/index.html` : "index.html");
+  const numberOf = (href: string): number | null => {
+    const raw = numberFromHref(href);
+    if (raw !== null) return pattern.kind === "offset" ? raw / size + 1 : raw;
+    const path = href.split(/[?#]/)[0] ?? "";
+    return path !== "" && sameUrl(path, landing) ? 1 : null;
+  };
+  let votes = 0;
+  for (const page of pages) {
+    if (page.number < 1) continue;
+    for (const role of ["prev", "next"] as const) {
+      const target = page.pager[role] ? numberOf(page.pager[role].href) : null;
+      if (target === null || target === page.number) continue;
+      const forward = target > page.number;
+      votes += (role === "prev") === forward ? 1 : -1;
+    }
+  }
+  return votes > 0;
+}
+
+/** An `?offset=` page is page `offset / size + 1`. Offsets that are not whole pages are not measured. */
+function offsetsToNumbers(pages: FamilyPage[]): boolean {
+  const offsets = pages.filter((page) => patternOf(page.path)?.kind === "offset");
+  if (offsets.length === 0) return true;
+  const size = mode(splitFull(pages.map((page) => page.count)).full);
+  if (offsets.some((page) => page.number % size !== 0)) return false;
+  for (const page of offsets) page.number = page.number / size + 1;
+  return true;
 }
 
 function assignNumbers(pages: FamilyPage[]): void {
@@ -804,7 +850,7 @@ function pagerRole(el: El, html: string, current: number): "prev" | "next" | "dr
 }
 
 function numberFromHref(href: string): number | null {
-  const query = href.match(/[?&]page=(\d+)/i);
+  const query = href.match(/[?&](?:page|offset)=(\d+)/i);
   if (query) return Number(query[1]);
   const path = href.match(/\/(?:page\/)?(\d+)\/?(?:\.html)?(?:$|\?)/i);
   if (!path) return null;
@@ -812,6 +858,12 @@ function numberFromHref(href: string): number | null {
 }
 
 function patternOf(path: string): Pattern | null {
+  const offset = path.match(/^(.*?)\?offset=(\d+)$/i);
+  if (offset) {
+    const file = offset[1] ?? "";
+    const prefix = file.replace(/\/index\.html$/i, "").replace(/\.html$/i, "");
+    return { kind: "offset", prefix, number: Number(offset[2]) };
+  }
   const query = path.match(/^(.*?)\?page=(\d+)$/i);
   if (query) {
     const file = query[1] ?? "";
@@ -1018,7 +1070,8 @@ function overlaps(el: El, start: number, end: number): boolean {
 function wrapPager(edits: Edit[], el: El, name: "prev" | "next", html: string): void {
   const inner = html
     .slice(el.start, el.end)
-    .replace(/\bhref\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/i, `href="{{${name}}}"`);
+    .replace(/\bhref\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+)/i, `href="{{${name}}}"`)
+    .replace(/(\brel\s*=\s*["']?)(?:prev|next)\b/i, `$1${name}`);
   edits.push({
     start: el.start,
     end: el.end,
@@ -1153,16 +1206,6 @@ function splitFull(counts: number[]): { full: number[] } {
   const minCount = counts.filter((count) => count === min).length;
   if (min < peak && minCount === 1) return { full: counts.filter((count) => count !== min) };
   return { full: counts };
-}
-
-function slugify(value: string): string {
-  const slug = value
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-  return slug || "untitled";
 }
 
 function inChrome(el: El, root: El): boolean {

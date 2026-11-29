@@ -6,9 +6,11 @@ import { bedrockListingDecide, type ListingDecide, type ListingDecision } from "
 import { buildSite, reviewPublish } from "@flagstage/sitebuild";
 import { afterEach, describe, expect, it } from "vitest";
 
+import { PLUGINS_PATH } from "@flagstage/plugins";
+
 import { addBaseline } from "./baseline";
 import { extractSharedBlocks, type CapturedFile, type ImportResult } from "./index";
-import { LISTINGS_PATH, scaffoldSite } from "./templates";
+import { scaffoldSite } from "./templates";
 
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
@@ -112,21 +114,20 @@ function text(file: CapturedFile | undefined): string {
   return decoder.decode(file?.body ?? new Uint8Array());
 }
 
-function listingsOf(result: ImportResult): {
+interface PaginationSettings {
   pageSize: number;
-  groups: Array<{ id: string; match: string; pageSize?: number; output: string; landing: string }>;
-} {
-  const file = result.pages.find((item) => item.path === LISTINGS_PATH);
-  return JSON.parse(text(file)) as {
-    pageSize: number;
-    groups: Array<{
-      id: string;
-      match: string;
-      pageSize?: number;
-      output: string;
-      landing: string;
-    }>;
+  numbering: string;
+  urlScheme: string;
+  groups: Array<{ id: string; match: string; base: string; pageSize?: number }>;
+}
+
+function listingsOf(result: ImportResult): PaginationSettings {
+  const file = result.pages.find((item) => item.path === PLUGINS_PATH);
+  const config = JSON.parse(text(file)) as {
+    plugins: { pagination?: { enabled: boolean; source: string; settings: PaginationSettings } };
   };
+  expect(config.plugins.pagination).toMatchObject({ enabled: true, source: "import" });
+  return config.plugins.pagination!.settings;
 }
 
 function build(result: ImportResult): { src: string; out: string } {
@@ -172,8 +173,10 @@ describe("measured listings", () => {
     expect(listings.pageSize).toBe(10);
     expect(listings.groups.map((group) => group.match)).toEqual(["all"]);
     expect(listings.groups[0]?.pageSize).toBe(10);
-    expect(listings.groups[0]?.output).toBe("/news/page/{n}.html");
-    expect(listings.groups[0]?.landing).toBe("/news/index.html");
+    expect(listings.groups[0]?.base).toBe("/news");
+    expect(listings.numbering).toBe("fresh");
+    expect(listings.urlScheme).toBe("path");
+    expect(result.pages.some((file) => file.path === ".flagstage/listings.json")).toBe(false);
 
     const template = text(result.pages.find((file) => file.path === "_templates/listing.html"));
     expect(template).toContain('class="story-card"');
@@ -196,13 +199,9 @@ describe("measured listings", () => {
     expect(paths).toContain("notes/index.html");
     expect(paths).toContain("stories/1.html");
     expect(result.redirects).toEqual(
-      expect.arrayContaining([
-        { fromPath: "/old", toPath: "/", source: "test" },
-        { fromPath: "/news/page/2/", toPath: "/news/", source: "listing" },
-        { fromPath: "/news/page/3/", toPath: "/news/", source: "listing" }
-      ])
+      expect.arrayContaining([{ fromPath: "/old", toPath: "/", source: "test" }])
     );
-    expect(result.redirects.some((redirect) => redirect.fromPath === "/news/")).toBe(false);
+    expect(result.redirects.filter((redirect) => redirect.source === "listing")).toEqual([]);
     expect(
       result.report.uncertain.some(
         (item) => item.page === "notes/index.html" && item.kind === "listing"
@@ -230,7 +229,16 @@ describe("measured listings", () => {
     expect(news).toContain('class="story-card"');
     expect(news).toContain('href="/stories/25.html"');
     expect(news.indexOf("/stories/25.html")).toBeLessThan(news.indexOf("/stories/21.html"));
-    expect(news).not.toContain('href="/stories/20.html"');
+    expect(news).not.toContain('href="/stories/15.html"');
+    expect(news).toContain('<a class="prev" rel="next" href="/news/page/2/">Older</a>');
+    const third = readFileSync(join(out, "news/page/3/index.html"), "utf8");
+    expect(third).toContain('<a class="next" rel="prev" href="/news/page/2/">Newer</a>');
+    const second = readFileSync(join(out, "news/page/2/index.html"), "utf8");
+    expect(second).toContain('href="/stories/15.html"');
+    expect(second).toContain('href="/stories/6.html"');
+    expect(second).not.toContain('href="/stories/16.html"');
+    expect(third).toContain('href="/stories/1.html"');
+    expect(third).not.toContain('href="/stories/6.html"');
   });
 
   it("measures a 50-per-page oldest-first ?page=N list", async () => {
@@ -275,8 +283,9 @@ describe("measured listings", () => {
     const listings = listingsOf(result);
     expect(listings.pageSize).toBe(50);
     expect(listings.groups[0]?.pageSize).toBe(50);
-    expect(listings.groups[0]?.output).toBe("/archive/page/{n}.html");
-    expect(listings.groups[0]?.landing).toBe("/archive/index.html");
+    expect(listings.groups[0]?.base).toBe("/archive");
+    expect(listings.numbering).toBe("stable");
+    expect(listings.urlScheme).toBe("path");
     const template = text(result.pages.find((file) => file.path === "_templates/listing.html"));
     expect(template).toContain('class="entry"');
     expect(template).toContain('class="kicker"');
@@ -286,20 +295,24 @@ describe("measured listings", () => {
     expect(result.pages.some((file) => file.path.includes("?page="))).toBe(false);
     expect(result.redirects).toEqual(
       expect.arrayContaining([
-        { fromPath: "/archive/?page=1", toPath: "/archive/page/1.html", source: "listing" },
-        { fromPath: "/archive/?page=2", toPath: "/archive/page/2.html", source: "listing" },
-        { fromPath: "/archive/?page=3", toPath: "/archive/page/3.html", source: "listing" }
+        { fromPath: "/archive/?page=1", toPath: "/archive/page/1/", source: "listing" },
+        { fromPath: "/archive/?page=2", toPath: "/archive/page/2/", source: "listing" },
+        { fromPath: "/archive/?page=3", toPath: "/archive/page/3/", source: "listing" }
       ])
     );
 
     const { out } = build(result);
-    const first = readFileSync(join(out, "archive/page/1.html"), "utf8");
+    const first = readFileSync(join(out, "archive/page/1/index.html"), "utf8");
     expect(first).toContain("Grove header");
     expect(first).toContain("Grove footer");
     expect(first).not.toContain("<!--#include");
     expect(first).toContain('class="entry"');
     expect(first.indexOf("/stories/50.html")).toBeLessThan(first.indexOf("/stories/1.html"));
     expect(first).not.toContain("/stories/51.html");
+    const landing = readFileSync(join(out, "archive/index.html"), "utf8");
+    expect(landing).toContain('href="/stories/107.html"');
+    expect(landing).toContain('href="/stories/58.html"');
+    expect(landing).not.toContain('href="/stories/57.html"');
   });
 
   it("asks decide when page sizes disagree and keeps a valid low-confidence reply", async () => {
@@ -433,8 +446,7 @@ describe("measured listings", () => {
     const group = listingsOf(result).groups[0];
     expect(group?.match).toBe("section");
     expect(group?.pageSize).toBe(2);
-    expect(group?.output).toBe("/sections/{section}/page/{n}/index.html");
-    expect(group?.landing).toBe("/sections/{section}/index.html");
+    expect(group?.base).toBe("/sections/{section}");
     const template = text(result.pages.find((file) => file.path === "_templates/listing.html"));
     expect(template).toContain('class="city-card"');
     expect(template).toContain("{{heading}}");
@@ -448,6 +460,163 @@ describe("measured listings", () => {
     expect(landing).not.toContain("<!--#include");
     expect(landing).toContain('class="city-card"');
     expect(landing).toContain('href="/city/4.html"');
+  });
+});
+
+function stories(count: number, section = "Newsroom"): CapturedFile[] {
+  const out: CapturedFile[] = [];
+  for (let index = 1; index <= count; index += 1) {
+    out.push(article(`stories/${index}.html`, String(index), index, section, "/news"));
+  }
+  return out;
+}
+
+/** A list crawled newest-first: page 1 holds the newest stories and "Older" leads to the next number. */
+function newestFirst(
+  total: number,
+  size: number,
+  title: string,
+  active: string,
+  where: { path(n: number): string; href(n: number): string }
+): CapturedFile[] {
+  const card = (id: number) =>
+    `<article class="story-card"><h2><a href="/stories/${id}">Story ${id}</a></h2><p class="dek">Deck ${id}</p></article>`;
+  const count = Math.ceil(total / size);
+  const files: CapturedFile[] = [];
+  for (let n = 1; n <= count; n += 1) {
+    const ids: number[] = [];
+    for (let id = total - (n - 1) * size; id > Math.max(0, total - n * size); id -= 1) ids.push(id);
+    files.push(
+      pageFile(
+        where.path(n),
+        shell(
+          title,
+          active,
+          `<main><h1>${title}</h1>${ids.map(card).join("")}${pager(
+            n < count ? where.href(n + 1) : null,
+            n > 1 ? where.href(n - 1) : null
+          )}</main>`
+        )
+      )
+    );
+  }
+  return files;
+}
+
+describe("measured lists on the Pagination plugin", () => {
+  it("keeps ?offset= addresses as the offset scheme and serves them through an edge rule", async () => {
+    const pages = [
+      ...stories(25),
+      ...newestFirst(25, 10, "News", "/news", {
+        path: (n) => (n === 1 ? "news/index.html" : `news/index.html?offset=${(n - 1) * 10}`),
+        href: (n) => (n === 1 ? "/news/" : `/news/?offset=${(n - 1) * 10}`)
+      })
+    ];
+    const { result, calls } = await run(pages);
+    expect(calls).toBe(0);
+    const settings = listingsOf(result);
+    expect(settings).toMatchObject({ pageSize: 10, numbering: "fresh", urlScheme: "offset" });
+    expect(settings.groups[0]).toMatchObject({ base: "/news", match: "all", pageSize: 10 });
+    expect(result.redirects.filter((redirect) => redirect.source === "listing")).toEqual([]);
+    expect(result.pages.some((file) => file.path.includes("?offset="))).toBe(false);
+
+    const { out } = build(result);
+    expect(readFileSync(join(out, "news/page/2/index.html"), "utf8")).toContain(
+      'href="/stories/15.html"'
+    );
+    const landing = readFileSync(join(out, "news/index.html"), "utf8");
+    expect(landing).toContain('href="/news?offset=10"');
+    const edge = JSON.parse(readFileSync(join(out, "_flagstage/edge.json"), "utf8")) as {
+      rules: Array<Record<string, unknown>>;
+    };
+    expect(edge.rules).toEqual([
+      expect.objectContaining({ kind: "query-rewrite", path: "/news", param: "offset", size: 10 })
+    ]);
+  });
+
+  it("redirects an address the plugin does not serve to the same page", async () => {
+    const pages = [
+      ...stories(25),
+      ...newestFirst(25, 10, "News", "/news", {
+        path: (n) => (n === 1 ? "news/index.html" : `news/page/${n}.html`),
+        href: (n) => (n === 1 ? "/news/" : `/news/page/${n}.html`)
+      })
+    ];
+    const { result } = await run(pages);
+    expect(listingsOf(result)).toMatchObject({ numbering: "fresh", urlScheme: "path" });
+    expect(result.redirects.filter((redirect) => redirect.source === "listing")).toEqual([
+      { fromPath: "/news/page/2.html", toPath: "/news/page/2/", source: "listing" },
+      { fromPath: "/news/page/3.html", toPath: "/news/page/3/", source: "listing" }
+    ]);
+    expect(result.pages.some((file) => file.path === "news/page/2.html")).toBe(false);
+  });
+
+  it("sends a list that cannot keep its numbers to the landing page and says so", async () => {
+    const archive = newestFirst(25, 10, "Archive", "/archive", {
+      path: (n) => (n === 1 ? "archive/index.html" : `archive/page/${n}/index.html`),
+      href: (n) => (n === 1 ? "/archive/" : `/archive/page/${n}/`)
+    });
+    const news = newestFirst(25, 10, "News", "/news", {
+      path: (n) => (n === 1 ? "news/index.html" : `news/page/${n}/index.html`),
+      href: (n) => (n === 1 ? "/news/" : `/news/page/${n}/`)
+    });
+    const oldestFirst = [1, 2, 3].map((n) => {
+      const ids = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+        .map((i) => (n - 1) * 10 + i + 1)
+        .filter((id) => id <= 25);
+      return pageFile(
+        `notes/page/${n}/index.html`,
+        shell(
+          "Notes",
+          "/notes",
+          `<main><h1>Notes</h1>${ids
+            .map(
+              (id) =>
+                `<article class="story-card"><h2><a href="/stories/${id}">Story ${id}</a></h2><p class="dek">Deck ${id}</p></article>`
+            )
+            .join(
+              ""
+            )}${pager(n > 1 ? `/notes/page/${n - 1}/` : null, n < 3 ? `/notes/page/${n + 1}/` : null)}</main>`
+        )
+      );
+    });
+    const { result } = await run([...stories(25), ...news, ...archive, ...oldestFirst]);
+    const settings = listingsOf(result);
+    expect(settings.numbering).toBe("fresh");
+    expect(settings.groups.map((group) => group.base).sort()).toEqual([
+      "/archive",
+      "/news",
+      "/notes"
+    ]);
+    const listing = result.redirects.filter((redirect) => redirect.source === "listing");
+    expect(listing).toEqual(
+      expect.arrayContaining([
+        { fromPath: "/notes/page/1/", toPath: "/notes/", source: "listing" },
+        { fromPath: "/notes/page/2/", toPath: "/notes/", source: "listing" }
+      ])
+    );
+  });
+
+  it("leaves the plugin entry and the crawled lists alone when a person set Pagination by hand", async () => {
+    const pages = [
+      ...stories(25),
+      ...newestFirst(25, 10, "News", "/news", {
+        path: (n) => (n === 1 ? "news/index.html" : `news/page/${n}/index.html`),
+        href: (n) => (n === 1 ? "/news/" : `/news/page/${n}/`)
+      }),
+      pageFile(
+        PLUGINS_PATH,
+        JSON.stringify({
+          version: 1,
+          plugins: { pagination: { enabled: true, settings: { pageSize: 5 }, source: "manual" } }
+        })
+      )
+    ];
+    const { result } = await run(pages);
+    const file = result.pages.find((item) => item.path === PLUGINS_PATH);
+    expect(JSON.parse(text(file)).plugins.pagination.settings).toEqual({ pageSize: 5 });
+    expect(result.pages.map((item) => item.path)).toContain("news/page/2/index.html");
+    expect(result.redirects.filter((redirect) => redirect.source === "listing")).toEqual([]);
   });
 });
 

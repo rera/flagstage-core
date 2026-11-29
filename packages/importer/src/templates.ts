@@ -1,5 +1,13 @@
 import { createHash } from "node:crypto";
 
+import {
+  PLUGINS_PATH,
+  parsePluginsFile,
+  serializePluginsFile,
+  type MeasuredSettings,
+  type PluginsFile
+} from "@flagstage/plugins";
+
 import type { CapturedFile, ImportResult } from "./types";
 import { analyzeListings, type ListingOptions } from "./listings";
 
@@ -18,8 +26,8 @@ import { analyzeListings, type ListingOptions } from "./listings";
  * stay, the current-page marker becomes `{{path}}`, repeated listing items
  * collapse to one, and the remaining text becomes placeholders. A listing
  * template also keeps `<!--#listing item -->` around that item and a pager.
- * The site skill, the drift manifest, and (when the import has articles)
- * `.flagstage/listings.json` live under `.flagstage/`. Publish omits them.
+ * The site skill and the drift manifest live under `.flagstage/`. Publish omits
+ * them. Measured lists are Pagination plugin settings in `.flagstage/plugins.json`.
  *
  * The drift manifest records each include's bytes and the pages that link it.
  * A later publish check compares that record. This step only writes it.
@@ -29,7 +37,6 @@ const MIN_CLUSTER = 2;
 
 export const SITE_SKILL_PATH = ".flagstage/skills/site/SKILL.md";
 export const DRIFT_MANIFEST_PATH = ".flagstage/drift.json";
-export const LISTINGS_PATH = ".flagstage/listings.json";
 
 export interface DriftPlacement {
   page: string;
@@ -154,10 +161,16 @@ export async function scaffoldSite(
     })
     .filter((file): file is CapturedFile => file !== null);
 
-  const plan = await analyzeListings(
+  const measuredPlan = await analyzeListings(
     decoded.map((page) => ({ path: page.path, html: page.html })),
     options
   );
+  const pluginsFile = result.pages.find((file) => file.path === PLUGINS_PATH);
+  const measured = measuredPlan.settings
+    ? withMeasuredPagination(pluginsFile, measuredPlan.settings)
+    : null;
+  const plan =
+    measuredPlan.settings && !measured ? { ...measuredPlan, ...NO_LISTINGS } : measuredPlan;
   if (plan.templateHtml) {
     const listing = captured(
       "_templates/listing.html",
@@ -176,7 +189,7 @@ export async function scaffoldSite(
     )
     .sort((a, b) => a.path.localeCompare(b.path));
   const hasArticles = decoded.some((page) => page.kind === "article");
-  const skill = renderSkill(includes, chosen, parsedCount, hasArticles, Boolean(plan.configJson));
+  const skill = renderSkill(includes, chosen, parsedCount, hasArticles);
   const manifest = renderManifest(
     decoded.filter((page) => !remove.has(page.path)),
     includes
@@ -186,9 +199,7 @@ export async function scaffoldSite(
     captured(SITE_SKILL_PATH, skill, "text/markdown; charset=utf-8"),
     ...templates
   ];
-  if (plan.configJson) {
-    added.push(captured(LISTINGS_PATH, plan.configJson, "application/json"));
-  }
+  if (measured) added.push(measured);
   added.sort((a, b) => a.path.localeCompare(b.path));
   const managed = new Set(added.map((file) => file.path));
   const pages = result.pages.filter((file) => !managed.has(file.path) && !remove.has(file.path));
@@ -205,6 +216,36 @@ export async function scaffoldSite(
     redirects,
     report: { ...result.report, uncertain: [...result.report.uncertain, ...plan.notes] }
   };
+}
+
+const NO_LISTINGS = { templateHtml: null, removePaths: [], redirects: [], notes: [] };
+
+/**
+ * The plugin config with the measured lists in the Pagination entry, or null
+ * when they cannot be used. Measured lists replace the lists discovery guessed
+ * from pagers, because they know the real page size and numbering. An entry a
+ * person set by hand is never replaced, and then the crawled lists stay as
+ * pages.
+ */
+function withMeasuredPagination(
+  existing: CapturedFile | undefined,
+  measured: NonNullable<MeasuredSettings["settings"]>
+): CapturedFile | null {
+  let file: PluginsFile;
+  try {
+    file = parsePluginsFile(existing ? decoder.decode(existing.body) : null);
+  } catch {
+    return null;
+  }
+  const entry = file.plugins.pagination;
+  if (entry?.source === "manual") return null;
+  const { mode } = (entry?.settings ?? {}) as { mode?: unknown };
+  file.plugins.pagination = {
+    enabled: true,
+    settings: { ...(mode === undefined ? {} : { mode }), ...measured },
+    source: "import"
+  };
+  return captured(PLUGINS_PATH, serializePluginsFile(file), "application/json");
 }
 
 function describePage(path: string, html: string): PageInfo | null {
@@ -472,8 +513,7 @@ function renderSkill(
   includes: CapturedFile[],
   chosen: Map<PageInfo["kind"], PageInfo[]>,
   parsedCount: number,
-  hasArticles: boolean,
-  measuredListings: boolean
+  hasArticles: boolean
 ): string {
   const includeLines =
     includes.length === 0
@@ -500,29 +540,13 @@ function renderSkill(
     typeLines.length > 0 && left > 0
       ? `\n${left} pages did not match these templates. Leave them as they are.\n`
       : "";
-  const pluginListings =
-    hasArticles && !measuredListings
-      ? `
+  const listings = hasArticles
+    ? `
 ## Listings
 
 Dated articles can be listed by the Pagination plugin. Dates, titles, sections, and tags come from JSON-LD (\`Article\`, \`NewsArticle\`, \`BlogPosting\`) or from \`og:title\`, \`article:published_time\`, \`article:section\`, and \`article:tag\`. A page with no date is left out. The plugin is set up in Plugins, and its own skill says how to change the page size, the pager, and the addresses. Do not hand-write the generated pages.
 `
-      : "";
-  const listings = measuredListings
-    ? `
-## Listings
-
-Dated articles are listed when the site is built. Dates, titles, sections, and tags come from JSON-LD (\`Article\`, \`NewsArticle\`, \`BlogPosting\`) or from \`og:title\`, \`article:published_time\`, \`article:section\`, and \`article:tag\`. A page with no date is left out.
-
-\`.flagstage/listings.json\` names the groups, the output paths, the page size, and \`_templates/listing.html\`. The build writes those pages into the public output and does not write them into the source. Page 1 is the oldest page. The landing path shows the newest page. On a page, the newest item is first.
-
-Edit \`pageSize\` on a group in \`.flagstage/listings.json\` to change that list. For example, \`"pageSize": 10\` on the news group shows 10 per page.
-
-Keep one \`<!--#listing item -->\` … \`<!--#listing /item -->\` block in the listing template, and optional \`<!--#listing prev -->\` and \`<!--#listing next -->\` blocks for the pager. \`{{title}}\` is the group title. \`{{heading}}\` and \`{{url}}\` are the article. \`{{prev}}\` and \`{{next}}\` are the pager links.
-
-Edit the article to change a list. Do not hand-write the generated pages.
-`
-    : pluginListings;
+    : "";
   return `---
 name: site
 description: "Use for every edit on this site. It lists includes, page types, and listings."
