@@ -6,7 +6,7 @@ import { resolveEdge } from "../edge";
 import { getPlugin } from "../registry";
 import { describeSettings } from "../settings-form";
 import "../index";
-import { inferPager, pageHref, paginate } from "./pagination";
+import { inferPager, measuredListSettings, pageHref, paginate } from "./pagination";
 
 function article(day: number, extra: { section?: string; tags?: string[] } = {}) {
   const date = new Date(Date.UTC(2024, 0, day)).toISOString().slice(0, 10);
@@ -415,29 +415,81 @@ describe("discovery", () => {
         mode: "numbered",
         urlScheme: "offset",
         pageSize: 12,
-        groups: [
-          { id: "news", title: "", match: "all", base: "/news" },
-          {
-            id: "section",
-            title: "{section}",
-            match: "section",
-            base: "/sections/{section}"
-          },
-          { id: "tag", title: "{tag}", match: "tag", base: "/tags/{tag}" }
-        ]
+        groups: [{ id: "news", title: "", match: "all", base: "/news" }]
       },
       source: "import"
     });
     expect(result.replaced.size).toBe(0);
   });
 
-  it("falls back to the plugin's own defaults when there is no pager to read", () => {
+  it("starts a site with no measured list and no sections or tags on the News list alone", () => {
     const result = discoverPlugins({
       importer: "wordpress",
       only: ["pagination"],
       pages: [dated(1), dated(2)]
     });
-    expect(result.config.plugins.pagination?.settings).toEqual({});
+    expect(result.config.plugins.pagination?.settings).toEqual({
+      groups: [{ id: "news", title: "News", match: "all", base: "/news" }]
+    });
+  });
+
+  it("adds a section list and a tag list only where the pages have sections and tags", () => {
+    const pages = (extra: (day: number) => { section?: string; tags?: string[] }) =>
+      [1, 2, 3].map((day) => ({ path: `news/s${day}/index.html`, html: article(day, extra(day)) }));
+    const groupsOf = (result: ReturnType<typeof discoverPlugins>) =>
+      (
+        result.config.plugins.pagination?.settings as {
+          groups: Array<{ id: string }>;
+        }
+      ).groups.map((entry) => entry.id);
+    expect(
+      groupsOf(
+        discoverPlugins({
+          importer: "public",
+          only: ["pagination"],
+          pages: pages(() => ({ section: "Events", tags: ["Golf"] }))
+        })
+      )
+    ).toEqual(["news", "section", "tag"]);
+    expect(
+      groupsOf(
+        discoverPlugins({
+          importer: "public",
+          only: ["pagination"],
+          pages: pages(() => ({ section: "Events" }))
+        })
+      )
+    ).toEqual(["news", "section"]);
+    expect(
+      groupsOf(
+        discoverPlugins({
+          importer: "public",
+          only: ["pagination"],
+          pages: pages((day) => (day === 1 ? { tags: ["Golf"] } : {}))
+        })
+      )
+    ).toEqual(["news"]);
+  });
+
+  it("builds only the lists a site keeps, so a default can be turned off", () => {
+    const tagsFor = (day: number) => ({
+      section: day % 2 ? "Golf Tips" : "Events",
+      tags: ["Featured"]
+    });
+    const settings = {
+      pageSize: 4,
+      groups: [
+        { id: "news", title: "News", match: "all", base: "/news" },
+        { id: "section", title: "{section}", match: "section", base: "/sections/{section}" },
+        { id: "tag", title: "{tag}", match: "tag", base: "/tags/{tag}" }
+      ]
+    };
+    const on = build(settings, days(10), {}, tagsFor);
+    expect(on.has("tags/featured/index.html")).toBe(true);
+    expect(on.has("sections/events/index.html")).toBe(true);
+    const off = build({ ...settings, groups: settings.groups.slice(0, 1) }, days(10), {}, tagsFor);
+    expect(off.has("news/index.html")).toBe(true);
+    expect([...off.keys()].some((path) => /^(sections|tags)\//.test(path))).toBe(false);
   });
 
   it("declines a site with one dated page", () => {
@@ -535,10 +587,61 @@ describe("the list a pager belongs to", () => {
     ).groups;
     expect(groups.map((entry) => [entry.id, entry.title, entry.base])).toEqual([
       ["events", "Events & news", "/events"],
-      ["stories-all", "All stories", "/stories/all"],
-      ["section", "{section}", "/sections/{section}"],
-      ["tag", "{tag}", "/tags/{tag}"]
+      ["stories-all", "All stories", "/stories/all"]
     ]);
     expect(getPlugin("pagination")?.settings.safeParse({ groups }).success).toBe(true);
+  });
+});
+
+describe("measuredListSettings", () => {
+  const list = (over: Partial<Parameters<typeof measuredListSettings>[0][number]> = {}) => ({
+    match: "all" as const,
+    base: "/news",
+    title: "News",
+    pageSize: 10,
+    order: "newest-first" as const,
+    query: null,
+    ...over
+  });
+
+  it("keeps newest-first page numbers with fresh numbering, and a query list's address scheme", () => {
+    expect(measuredListSettings([list()])?.settings).toEqual({
+      pageSize: 10,
+      numbering: "fresh",
+      urlScheme: "path",
+      groups: [{ id: "news", title: "News", match: "all", base: "/news", pageSize: 10 }]
+    });
+    expect(measuredListSettings([list({ query: "offset" })])?.settings).toMatchObject({
+      numbering: "fresh",
+      urlScheme: "offset"
+    });
+  });
+
+  it("makes an oldest-first list stable, which has path addresses only", () => {
+    expect(
+      measuredListSettings([list({ order: "oldest-first", query: "page" })])?.settings
+    ).toMatchObject({ numbering: "stable", urlScheme: "path" });
+  });
+
+  it("gives each list its own page size and a unique id, and takes the style from the first", () => {
+    const result = measuredListSettings([
+      list({ base: "/news", pageSize: 10 }),
+      list({ match: "section", base: "/sections/{section}", title: "{section}", pageSize: 5 }),
+      list({ base: "/blog/news", pageSize: 20, order: "oldest-first" })
+    ]);
+    expect(result?.settings.pageSize).toBe(10);
+    expect(result?.settings.numbering).toBe("fresh");
+    expect(result?.settings.groups.map((entry) => [entry.id, entry.pageSize])).toEqual([
+      ["news", 10],
+      ["section", 5],
+      ["blog-news", 20]
+    ]);
+  });
+
+  it("returns null for lists that make invalid settings", () => {
+    expect(measuredListSettings([])).toBeNull();
+    expect(measuredListSettings([list(), list()])).toBeNull();
+    expect(measuredListSettings([list({ base: "/news/" })])).toBeNull();
+    expect(measuredListSettings([list({ pageSize: 500 })])).toBeNull();
   });
 });
