@@ -93,6 +93,11 @@ test("the Plugins page lists every registered plugin, and a site can turn one on
   await expect(forms.getByText("On", { exact: true })).toBeVisible();
   const connector = page.getByRole("listitem").filter({ hasText: "Example connector" });
   await expect(connector.getByText("Off", { exact: true })).toBeVisible();
+  const notice = page
+    .getByRole("listitem")
+    .filter({ hasText: "A short notice that a page places" });
+  await expect(notice.getByText("Notice", { exact: true })).toBeVisible();
+  await expect(notice.getByText("Off", { exact: true })).toBeVisible();
   await still(page, testInfo, "plugins-list-dynamic");
 
   await connector.getByRole("button", { name: "Turn on" }).click();
