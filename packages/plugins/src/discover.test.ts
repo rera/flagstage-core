@@ -511,6 +511,60 @@ describe("re-imports", () => {
     expect(result.replaced.get("a/index.html")).toContain("<!--#embed");
   });
 
+  it("adds to a person's entry only for a plugin whose hint merges, keeping who set it and whether it is on", () => {
+    const list = z.object({ items: z.array(z.string()).default([]) });
+    const found = () => ({ confidence: 0.9, config: { items: ["new"] } });
+    registerPlugin({
+      id: "keeper",
+      label: "Keeper",
+      settings: list,
+      hooks: { discover: found, importHints: () => ({ settings: { items: ["new"] } }) }
+    });
+    registerPlugin({
+      id: "adder",
+      label: "Adder",
+      settings: list,
+      hooks: {
+        discover: found,
+        importHints: (_claims, ctx) => ({
+          merge: true,
+          settings: {
+            items: [
+              ...((ctx.existing?.items as string[]) ?? []),
+              ctx.existingSource === "manual" ? "added" : "replaced"
+            ]
+          }
+        })
+      }
+    });
+    const existing = parsePluginsFile(
+      JSON.stringify({
+        version: 1,
+        plugins: {
+          keeper: { enabled: true, settings: { items: ["mine"] }, source: "manual" },
+          adder: { enabled: false, settings: { items: ["mine"] }, source: "manual" }
+        }
+      })
+    );
+    const result = discoverPlugins({
+      importer: "public",
+      pages: [page("a/index.html", "x")],
+      existing
+    });
+    expect(result.config.plugins.keeper).toEqual({
+      enabled: true,
+      settings: { items: ["mine"] },
+      source: "manual"
+    });
+    expect(result.config.plugins.adder).toEqual({
+      enabled: false,
+      settings: { items: ["mine", "added"] },
+      source: "manual"
+    });
+    expect(result.report.keptManual).toEqual(["keeper"]);
+    expect(result.report.configured).toEqual(["adder"]);
+  });
+
   it("does not replace content for a plugin a person turned off", () => {
     registerVideo();
     const existing = parsePluginsFile(

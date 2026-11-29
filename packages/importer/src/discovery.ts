@@ -2,6 +2,7 @@ import {
   DISCOVERY_PATH,
   PLUGINS_PATH,
   discoverPlugins,
+  REDIRECT_MAP_KIND,
   parsePluginsFile,
   pluginSkillFiles,
   serializePluginsFile,
@@ -18,6 +19,9 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 const PRIVATE = new Set(["_inc", "_templates", ".flagstage"]);
+
+/** The importer's redirect map reaches discovery as one page that has no HTML. */
+const REDIRECT_MAP_PATH = ".flagstage/redirect-map";
 
 export type ImportDiscoveryOptions = {
   /** Id of the importer that made the result. */
@@ -93,11 +97,21 @@ export function discoverForImport(
   options: ImportDiscoveryOptions
 ): { result: ImportResult; report: DiscoveryReport } {
   const discoverPages = discoverPagesFrom(result.pages, options.sourceUrl);
+  const redirectMap: DiscoverPage[] =
+    result.redirects.length > 0
+      ? [
+          {
+            path: REDIRECT_MAP_PATH,
+            html: "",
+            source: { kind: REDIRECT_MAP_KIND, data: { rules: result.redirects } }
+          }
+        ]
+      : [];
   const found = discoverPlugins({
     importer: options.importer,
     sourceUrl: options.sourceUrl,
     siteId: options.siteId,
-    pages: discoverPages,
+    pages: [...discoverPages, ...redirectMap],
     sampling: options.sampling,
     minConfidence: options.minConfidence,
     existing: options.existing,
