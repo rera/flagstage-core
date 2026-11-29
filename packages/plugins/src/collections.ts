@@ -226,7 +226,9 @@ function renderBlock(
       `Collection name "${name}" is lowercase letters, digits, and dashes.`
     );
   }
-  const defined = name === "" ? undefined : options.config?.collections[name];
+  const definitions = options.config?.collections;
+  const defined =
+    name !== "" && definitions && Object.hasOwn(definitions, name) ? definitions[name] : undefined;
   if (name !== "" && !defined) {
     throw new CollectionsError(`Collection "${name}" is not in ${COLLECTIONS_PATH}.`);
   }
