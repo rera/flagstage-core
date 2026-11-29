@@ -225,8 +225,7 @@ describe("chat publish", () => {
       expect(live[0]?.currentSnapshotId).not.toBe(liveId);
       const map = JSON.parse(readFileSync(hostMapPath, "utf8")) as Record<string, string>;
       const livePrefix = map["fixture.localhost"] ?? "";
-      expect(livePrefix).toContain(live[0]?.currentSnapshotId ?? "missing");
-      expect(livePrefix.endsWith("/out/")).toBe(true);
+      expect(livePrefix).toBe("live/site-1/");
       if (published.ok) {
         const publishedHtml = new TextDecoder().decode(
           store.files.get(`${livePrefix}index.html`)?.body

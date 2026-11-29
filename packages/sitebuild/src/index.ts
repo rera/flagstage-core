@@ -3,16 +3,20 @@ export { checkDrift, reviewPublish } from "./check";
 export type { DriftFinding, MissingFinding, PublishChecks, ReviewOptions } from "./check";
 export {
   BASELINE_PATH,
+  COVERED_PATH,
   coverBaseline,
   inventoryHtml,
   inventoryPages,
   isContentPage,
   listingMatcher,
   normalizeNav,
-  serializeBaseline
+  serializeBaseline,
+  serializeCovered
 } from "./content";
 export type { Baseline, BaselinePage, PageInventory } from "./content";
+export { buildIncremental, isPublicPath } from "./incremental";
+export type { IncrementalOptions, IncrementalResult } from "./incremental";
 export { SiteBuildError } from "./errors";
 export type { SiteBuildErrorCode } from "./errors";
 export { diffManifests } from "./manifest";
-export type { BuildDiff, BuildManifest, BuildResult, BuildSiteOptions } from "./types";
+export type { BuildDiff, BuildIndex, BuildManifest, BuildResult, BuildSiteOptions } from "./types";

@@ -77,16 +77,68 @@ export interface ListingFile {
   html: string;
 }
 
+/** The site files listings read: the config, the template, and whether the shared header and footer exist. */
+export interface ListingsSource {
+  /** Text of `.flagstage/listings.json`, or null when the site has none. */
+  config(): string | null;
+  /** Text of a template file, or null when that file is absent. */
+  template(rel: string): string | null;
+  exists(rel: string): boolean;
+}
+
+/** Facts a listing keeps about one dated page. Plain data, so a build can keep them between runs. */
+export type ListingArticle = Article;
+
+export function fsListingsSource(sourceDir: string): ListingsSource {
+  return {
+    config() {
+      const abs = join(sourceDir, LISTINGS_FILE);
+      if (!existsSync(abs)) return null;
+      try {
+        return readFileSync(abs, "utf8");
+      } catch (error) {
+        const detail = error instanceof Error ? error.message : String(error);
+        throw new SiteBuildError("bad-listings", `Could not read ${LISTINGS_FILE}: ${detail}`);
+      }
+    },
+    template(rel) {
+      const abs = join(sourceDir, ...rel.split("/"));
+      if (!existsSync(abs)) return null;
+      let info;
+      try {
+        info = statSync(abs);
+      } catch {
+        info = undefined;
+      }
+      if (!info?.isFile()) {
+        throw new SiteBuildError("bad-listings", `Listing template "${rel}" is not a file`);
+      }
+      return readFileSync(abs, "utf8");
+    },
+    exists(rel) {
+      return existsSync(join(sourceDir, ...rel.split("/")));
+    }
+  };
+}
+
 export function renderListings(sourceDir: string, pages: Map<string, string>): ListingFile[] {
-  const config = readConfig(sourceDir);
+  return renderListingsFrom(fsListingsSource(sourceDir), articlesFrom(pages));
+}
+
+/** Render listing pages from the facts of every dated article, whatever kept them. */
+export function renderListingsFrom(
+  source: ListingsSource,
+  articles: readonly ListingArticle[]
+): ListingFile[] {
+  const config = readConfig(source);
   if (!config || config.groups.length === 0) return [];
-  const articles = articlesFrom(pages);
-  const template = loadTemplate(sourceDir, config.template);
+  const sorted = sortArticles([...articles]);
+  const template = loadTemplate(source, config.template);
   const files: ListingFile[] = [];
   const claimed = new Map<string, string>();
   for (const group of config.groups) {
     const size = group.pageSize ?? config.pageSize;
-    for (const bucket of buckets(group, articles)) {
+    for (const bucket of buckets(group, sorted)) {
       const section = group.match === "section" ? slugify(bucket.label) : "";
       const tag = group.match === "tag" ? slugify(bucket.label) : "";
       const output = fillPattern(group.output, { section, tag });
@@ -142,16 +194,9 @@ export function renderListings(sourceDir: string, pages: Map<string, string>): L
   return files;
 }
 
-function readConfig(sourceDir: string): ListingsConfig | null {
-  const abs = join(sourceDir, LISTINGS_FILE);
-  if (!existsSync(abs)) return null;
-  let text: string;
-  try {
-    text = readFileSync(abs, "utf8");
-  } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-    throw new SiteBuildError("bad-listings", `Could not read ${LISTINGS_FILE}: ${detail}`);
-  }
+function readConfig(source: ListingsSource): ListingsConfig | null {
+  const text = source.config();
+  if (text === null) return null;
   let parsed: unknown;
   try {
     parsed = JSON.parse(text.replace(/^\uFEFF/, ""));
@@ -163,7 +208,7 @@ function readConfig(sourceDir: string): ListingsConfig | null {
   const pageSize = record.pageSize === undefined ? DEFAULT_PAGE_SIZE : pageSizeOf(record.pageSize);
   const template =
     record.template === undefined ? DEFAULT_TEMPLATE : stringField(record.template, "template");
-  sourceFile(sourceDir, template);
+  assertSiteFile(template);
   if (!Array.isArray(record.groups)) {
     throw new SiteBuildError("bad-listings", `${LISTINGS_FILE} is missing groups`);
   }
@@ -240,11 +285,15 @@ function articlesFrom(pages: Map<string, string>): Article[] {
     const article = articleFrom(rel, html);
     if (article) articles.push(article);
   }
-  articles.sort((a, b) => a.time - b.time || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
-  return articles;
+  return sortArticles(articles);
 }
 
-function articleFrom(rel: string, html: string): Article | null {
+function sortArticles(articles: Article[]): Article[] {
+  return articles.sort((a, b) => a.time - b.time || (a.url < b.url ? -1 : a.url > b.url ? 1 : 0));
+}
+
+/** The listing facts of one built page, or null when it has no publication date. */
+export function articleFrom(rel: string, html: string): Article | null {
   const ld = jsonLdFields(html);
   const meta = metaFields(html);
   const date = ld?.date || meta.date;
@@ -590,25 +639,14 @@ function fill(template: string, values: Record<string, string>): string {
   });
 }
 
-function loadTemplate(sourceDir: string, rel: string): string {
-  const abs = sourceFile(sourceDir, rel);
-  if (abs && existsSync(abs)) {
-    let info;
-    try {
-      info = statSync(abs);
-    } catch {
-      info = undefined;
-    }
-    if (!info?.isFile()) {
-      throw new SiteBuildError("bad-listings", `Listing template "${rel}" is not a file`);
-    }
-    const text = readFileSync(abs, "utf8");
-    if (/<!--#listing\s+item\s*-->/.test(text)) return text;
-  }
-  return defaultTemplate(sourceDir);
+function loadTemplate(source: ListingsSource, rel: string): string {
+  assertSiteFile(rel);
+  const text = source.template(rel);
+  if (text !== null && /<!--#listing\s+item\s*-->/.test(text)) return text;
+  return defaultTemplate(source);
 }
 
-function sourceFile(sourceDir: string, rel: string): string | null {
+function assertSiteFile(rel: string): void {
   if (rel.startsWith("/") || rel.includes("\\") || rel.includes("\0")) {
     throw new SiteBuildError("bad-listings", `Listing template "${rel}" must stay inside the site`);
   }
@@ -616,14 +654,13 @@ function sourceFile(sourceDir: string, rel: string): string | null {
   if (parts.some((part) => part === "" || part === "." || part === "..")) {
     throw new SiteBuildError("bad-listings", `Listing template "${rel}" must stay inside the site`);
   }
-  return join(sourceDir, rel);
 }
 
-function defaultTemplate(sourceDir: string): string {
-  const header = existsSync(join(sourceDir, "_inc", "header.html"))
+function defaultTemplate(source: ListingsSource): string {
+  const header = source.exists("_inc/header.html")
     ? '<!--#include virtual="/_inc/header.html" active="{{path}}" -->\n'
     : "";
-  const footer = existsSync(join(sourceDir, "_inc", "footer.html"))
+  const footer = source.exists("_inc/footer.html")
     ? '<!--#include virtual="/_inc/footer.html" -->\n'
     : "";
   return `<!doctype html>

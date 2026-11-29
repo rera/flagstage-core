@@ -10,9 +10,13 @@ The Lambda sets a deadline 14 minutes out. When less than a minute remains, or t
 
 A site holds one draft lock. The lock is the person who started the turn, and it lasts until that turn finishes or 15 minutes pass. The second person sees "Someone else is editing this site." Their message is stored and the editor does not run.
 
+## How much of a site an edit loads
+
+An edit loads the snapshot's manifest, not the site. The editor starts with a few files and reads others through its tools. When it finishes, the files whose bytes differ from the snapshot are the edit: they are uploaded as blobs, and the new snapshot's manifest is the parent's with those changes. The build keeps an index of which pages name which includes and of the dated pages the listings use. It rebuilds the changed pages, the pages that name a changed include, and the listings, and nothing else. The first edit on a site from before these manifests reads the whole site once to write its manifest and a first index.
+
 ## Undoing one edit, and undoing a publish
 
-Each edit writes a new snapshot and points the draft at it. The snapshot keeps the source the editor changed and a stitched copy for preview. Undo this edit points the draft at that snapshot's parent. The published site does not move. Publish uploads files that changed, copies unchanged files from the previous snapshot, and points the hostname at the new public files. Undo a publish moves that pointer back. It does not rebuild or re-upload. The draft can still be the newer edit.
+Each edit writes a new snapshot and points the draft at it. The snapshot is a manifest of the site's source files plus a stitched copy for preview. Only files whose bytes changed are uploaded, and an older snapshot's manifest still points at its own bytes, so it stays readable. Undo this edit points the draft at that snapshot's parent. The published site does not move. Publish compares the draft's public files with what the site's live tree holds, copies the files that changed into it, deletes the ones that left, and invalidates those paths in the CDN. The hostname always points at that one live tree, so pages that did not change keep their cached copies. Undo a publish makes the same comparison against the earlier snapshot and writes back the files that differ. It does not rebuild. The draft can still be the newer edit.
 
 ## A fresh Lambda restoring the session
 

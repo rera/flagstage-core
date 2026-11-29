@@ -20,9 +20,28 @@ interface Directive {
 export function createStitcher(sourceDir: string): {
   stitch(text: string, page: string): string;
 } {
+  return createStitcherWith(fsIncludeReader(sourceDir));
+}
+
+/** Text of an include by its `/_inc/...` path. Throws {@link SiteBuildError} when it cannot be read. */
+export type IncludeReader = (virtual: string, where: string) => string;
+
+/** Includes held in memory, keyed by their `/_inc/...` path. */
+export function memoryIncludeReader(includes: ReadonlyMap<string, string>): IncludeReader {
+  return (virtual, where) => {
+    const text = includes.get(virtual);
+    if (text === undefined) {
+      throw new SiteBuildError("missing-include", `Missing include "${virtual}" (from ${where})`);
+    }
+    return text;
+  };
+}
+
+export function createStitcherWith(read: IncludeReader): {
+  stitch(text: string, page: string): string;
+} {
   const rawCache = new Map<string, string>();
   const resolvedCache = new Map<string, string>();
-  const includeRoot = join(sourceDir, "_inc");
 
   function referencedFrom(page: string, stack: string[]): string {
     if (stack.length === 0) return page;
@@ -95,7 +114,18 @@ export function createStitcher(sourceDir: string): {
   function readInclude(virtual: string, where: string): string {
     const cached = rawCache.get(virtual);
     if (cached !== undefined) return cached;
-    const abs = includePath(virtual);
+    const text = read(virtual, where);
+    rawCache.set(virtual, text);
+    return text;
+  }
+
+  return { stitch };
+}
+
+function fsIncludeReader(sourceDir: string): IncludeReader {
+  const includeRoot = join(sourceDir, "_inc");
+  return (virtual, where) => {
+    const abs = join(includeRoot, ...virtual.slice(INCLUDE_ROOT.length).split("/"));
     let info;
     try {
       info = statSync(abs);
@@ -122,9 +152,8 @@ export function createStitcher(sourceDir: string): {
         `Include path "${virtual}" must stay inside /_inc/ (from ${where})`
       );
     }
-    let text: string;
     try {
-      text = readFileSync(abs, "utf8");
+      return readFileSync(abs, "utf8");
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
       throw new SiteBuildError(
@@ -132,15 +161,30 @@ export function createStitcher(sourceDir: string): {
         `Could not read include "${virtual}" (from ${where}): ${detail}`
       );
     }
-    rawCache.set(virtual, text);
-    return text;
-  }
+  };
+}
 
-  function includePath(virtual: string): string {
-    return join(includeRoot, ...virtual.slice(INCLUDE_ROOT.length).split("/"));
+/**
+ * The `/_inc/...` paths a text names directly, in order, without repeats.
+ * Nested includes are not followed. The directives are parsed as the stitcher
+ * parses them, so a malformed one throws the same error.
+ */
+export function listIncludes(text: string, page: string): string[] {
+  const found: string[] = [];
+  let cursor = 0;
+  while (cursor < text.length) {
+    const start = text.indexOf(MARK, cursor);
+    if (start < 0) break;
+    const end = text.indexOf("-->", start + MARK.length);
+    if (end < 0) {
+      throw new SiteBuildError("bad-include", `Unclosed include in ${page}`);
+    }
+    const directive = parseDirective(text.slice(start + MARK.length, end), page);
+    const virtual = normalizeVirtual(directive.virtual, page);
+    if (!found.includes(virtual)) found.push(virtual);
+    cursor = end + "-->".length;
   }
-
-  return { stitch };
+  return found;
 }
 
 /**

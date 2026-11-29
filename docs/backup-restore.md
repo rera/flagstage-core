@@ -11,7 +11,7 @@ pg_restore --clean --if-exists --dbname="$DATABASE_URL" flagstage.dump
 
 ## Files
 
-Snapshot bytes live in the storage driver. For S3, enable versioning (the module does) and sync:
+Snapshot bytes live in the storage driver: `blobs/`, `snapshots/` (manifests), `live/` and `live-state/`. They go together. A bucket with manifests and no `blobs/` cannot be read. For S3, enable versioning (the module does) and sync:
 
 ```bash
 aws s3 sync s3://your-bucket ./site-files

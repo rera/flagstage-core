@@ -6,12 +6,16 @@ import {
   type ToolCallRecord
 } from "./guard";
 import type { AgentRunner } from "../subprocess";
+import type { WorkspaceSource } from "../workspace";
 
 export type GuardedEdit = {
   /** False when every attempt, including the retry, still hand-edited too many pages. */
   accepted: boolean;
   changed: boolean;
+  /** The edited site, or with `partial` only the files that differ from the snapshot. */
   files: Map<string, Uint8Array>;
+  removed?: string[];
+  partial?: boolean;
   reply?: string;
   toolLog: ToolCallRecord[];
 };
@@ -27,20 +31,29 @@ export async function editWithinHandLimit(input: {
   request: string;
   limit: number;
   accountSkills?: string;
+  source?: WorkspaceSource;
 }): Promise<GuardedEdit> {
   const toolLog: ToolCallRecord[] = [];
   let guidance: string | undefined;
   for (let attempt = 0; attempt <= HAND_EDIT_RETRY_LIMIT; attempt += 1) {
     const edited = await input.runner.edit(input.files, input.request, guidance, {
-      accountSkills: input.accountSkills
+      accountSkills: input.accountSkills,
+      source: input.source
     });
     toolLog.push(...(edited.toolLog ?? []));
-    const hand = handEditedPages(input.files, edited.files, edited.toolLog ?? []);
+    const hand = handEditedPages(
+      input.files,
+      edited.files,
+      edited.toolLog ?? [],
+      edited.partial ? { removed: edited.removed ?? [] } : undefined
+    );
     if (hand.length <= input.limit) {
       return {
         accepted: true,
         changed: edited.changed,
         files: edited.files,
+        removed: edited.removed,
+        partial: edited.partial,
         reply: edited.reply,
         toolLog
       };

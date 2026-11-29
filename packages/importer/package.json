@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@flagstage/ai": "workspace:*",
+    "@flagstage/analytics": "workspace:*",
     "@flagstage/config": "workspace:*",
     "@flagstage/core": "workspace:*",
     "@flagstage/db": "workspace:*",

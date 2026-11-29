@@ -15,7 +15,11 @@ export type SiteToolServer = {
  * The token is written into that workspace, not into the environment.
  * `calls` is the log the parent keeps; a forged file in the workspace is ignored.
  */
-export function startSiteToolServer(root: string): Promise<SiteToolServer> {
+export function startSiteToolServer(
+  root: string,
+  /** Called before each tool runs, so the files it will read are in `root`. */
+  prepare?: (tool: string, input: unknown) => Promise<void>
+): Promise<SiteToolServer> {
   const token = randomBytes(24).toString("base64url");
   const calls: ToolCallRecord[] = [];
   let chain = Promise.resolve();
@@ -33,7 +37,7 @@ export function startSiteToolServer(root: string): Promise<SiteToolServer> {
     }
     if (request.method === "POST" && request.url === "/tool") {
       chain = chain
-        .then(() => handleTool(root, request, response, calls))
+        .then(() => handleTool(root, request, response, calls, prepare))
         .then(
           () => undefined,
           () => undefined
@@ -69,7 +73,8 @@ async function handleTool(
   root: string,
   request: IncomingMessage,
   response: ServerResponse,
-  calls: ToolCallRecord[]
+  calls: ToolCallRecord[],
+  prepare?: (tool: string, input: unknown) => Promise<void>
 ): Promise<void> {
   try {
     const raw = await readBody(request, 1_000_000);
@@ -82,6 +87,7 @@ async function handleTool(
       return;
     }
     const name = typeof parsed.tool === "string" ? parsed.tool : "";
+    if (prepare) await prepare(name, parsed.input ?? {});
     const result = runSiteTool(root, name, parsed.input ?? {});
     calls.push(result.record);
     response.writeHead(200, { "content-type": "application/json" });

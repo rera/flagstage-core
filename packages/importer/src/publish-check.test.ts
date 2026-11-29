@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -8,9 +9,18 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 
-import { account, importRun, site, type Database } from "@flagstage/db";
+import { analyticsStamp, withAnalytics } from "@flagstage/analytics";
+import { account, importRun, site, snapshot, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
-import type { BlobStore, StoredObject } from "@flagstage/storage";
+import {
+  commitSourceTree,
+  readPublicFile,
+  readSourceFiles,
+  readSourceManifest,
+  snapshotPrefix,
+  type BlobStore,
+  type StoredObject
+} from "@flagstage/storage";
 
 import { addBaseline } from "./baseline";
 import { approveImport, extractSharedBlocks, scaffoldSite, storeImport } from "./index";
@@ -123,6 +133,55 @@ function imported(pages: Array<{ path: string; html: string }>): ImportResult {
   };
 }
 
+/** Replace `index.html` in a stored snapshot, the way a hand-edited source would differ. */
+async function rewritePage(store: BlobStore, siteId: string, snapshotId: string, html: string) {
+  const storagePrefix = snapshotPrefix(siteId, snapshotId);
+  const files = await readSourceFiles(store, storagePrefix);
+  files.set("index.html", encoder.encode(html));
+  await commitSourceTree(store, {
+    siteId,
+    storagePrefix,
+    parent: await readSourceManifest(store, storagePrefix),
+    files
+  });
+}
+
+/** A later snapshot of the site whose `index.html` is `html`, as an edit would write it. */
+async function editedSnapshot(
+  db: Database,
+  store: BlobStore,
+  siteId: string,
+  parentId: string,
+  html: string
+): Promise<string> {
+  const id = randomUUID();
+  const storagePrefix = snapshotPrefix(siteId, id);
+  const parentPrefix = snapshotPrefix(siteId, parentId);
+  const files = await readSourceFiles(store, parentPrefix);
+  files.set("index.html", encoder.encode(html));
+  const committed = await commitSourceTree(store, {
+    siteId,
+    storagePrefix,
+    parent: await readSourceManifest(store, parentPrefix),
+    files
+  });
+  await db.insert(snapshot).values({
+    id,
+    siteId,
+    parentSnapshotId: parentId,
+    kind: "edit",
+    storagePrefix,
+    fileCount: committed.fileCount,
+    bytes: committed.bytes
+  });
+  return id;
+}
+
+async function readPage(store: BlobStore, siteId: string, snapshotId: string): Promise<string> {
+  const files = await readSourceFiles(store, snapshotPrefix(siteId, snapshotId));
+  return decoder.decode(files.get("index.html"));
+}
+
 describe("publish checks on go-live", () => {
   it("covers a crawled page that the build replaces with a generated listing", () => {
     const page = { path: "news/index.html", html: "<h1>News</h1><p>Card 01</p>" };
@@ -149,6 +208,10 @@ describe("publish checks on go-live", () => {
       decoder.decode(result.pages.find((file) => file.path.endsWith("baseline.json"))?.body)
     ) as { covered: Array<{ path: string; by: string }> };
     expect(baseline.covered).toEqual([{ path: "news/index.html", by: "listing" }]);
+    const covered = JSON.parse(
+      decoder.decode(result.pages.find((file) => file.path.endsWith("covered.json"))?.body)
+    ) as { paths: string[] };
+    expect(covered.paths).toEqual(["news/index.html"]);
   });
 
   it("blocks the first publish when content is missing, then warns and publishes on a later edit", async () => {
@@ -193,8 +256,6 @@ describe("publish checks on go-live", () => {
       importRunId: "run-1",
       result
     });
-    const prefix = `snapshots/site-1/${stored.snapshotId}/`;
-    const sourceKey = `${prefix}src/index.html`;
     const hostMap = join(mkdtempSync(join(tmpdir(), "publish-check-map-")), "hostmap.json");
 
     const intact = await approveImport({
@@ -214,14 +275,12 @@ describe("publish checks on go-live", () => {
       .update(site)
       .set({ currentSnapshotId: null, status: "preview" })
       .where(eq(site.id, "site-1"));
-    const body = decoder.decode(store.files.get(sourceKey)?.body);
-    await store.put(
-      sourceKey,
-      encoder.encode(
-        body
-          .replace(`<p>${PARAGRAPH}</p>`, "")
-          .replace('<img src="/img/heron.jpg" alt="Heron">', "")
-      )
+    const body = await readPage(store, "site-1", stored.snapshotId);
+    await rewritePage(
+      store,
+      "site-1",
+      stored.snapshotId,
+      body.replace(`<p>${PARAGRAPH}</p>`, "").replace('<img src="/img/heron.jpg" alt="Heron">', "")
     );
     const blocked = await approveImport({
       db,
@@ -248,7 +307,7 @@ describe("publish checks on go-live", () => {
       ]
     });
 
-    await store.put(sourceKey, encoder.encode(body));
+    await rewritePage(store, "site-1", stored.snapshotId, body);
     const live = await approveImport({
       db,
       store,
@@ -260,19 +319,18 @@ describe("publish checks on go-live", () => {
     expect(live.ok).toBe(true);
     expect(live.checks.missing).toEqual([]);
 
-    await store.put(
-      sourceKey,
-      encoder.encode(
-        body
-          .replace(`<p>${PARAGRAPH}</p>`, "")
-          .replace('<img src="/img/heron.jpg" alt="Heron">', "")
-      )
+    const edited = await editedSnapshot(
+      db,
+      store,
+      "site-1",
+      stored.snapshotId,
+      body.replace(`<p>${PARAGRAPH}</p>`, "").replace('<img src="/img/heron.jpg" alt="Heron">', "")
     );
     const warned = await approveImport({
       db,
       store,
       siteId: "site-1",
-      snapshotId: stored.snapshotId,
+      snapshotId: edited,
       host: "parks.localhost",
       hostMapPath: hostMap
     });
@@ -283,7 +341,7 @@ describe("publish checks on go-live", () => {
       { page: "index.html", kind: "image", detail: "missing image /img/heron.jpg" }
     ]);
     const afterWarn = await db.select().from(site).where(eq(site.id, "site-1"));
-    expect(afterWarn[0]?.currentSnapshotId).toBe(stored.snapshotId);
+    expect(afterWarn[0]?.currentSnapshotId).toBe(edited);
     expect(afterWarn[0]?.status).toBe("live");
     await client.close();
   });
@@ -326,7 +384,6 @@ describe("publish checks on go-live", () => {
       importRunId: "run-legacy",
       result: imported([{ path: "index.html", html: bad }])
     });
-    const sourceKey = `snapshots/site-legacy/${stored.snapshotId}/src/index.html`;
     const noted = await db.select().from(importRun).where(eq(importRun.id, "run-legacy"));
     expect(legacyOf(noted[0]?.fidelityReport)).toEqual(LEGACY_HITS);
     const published = await approveImport({
@@ -350,7 +407,7 @@ describe("publish checks on go-live", () => {
     expect(reportText).not.toContain("other.co.uk");
     expect(reportText).not.toContain("publishChecks");
 
-    await store.put(sourceKey, encoder.encode(clean));
+    await rewritePage(store, "site-legacy", stored.snapshotId, clean);
     const clearedRun = await approveImport({
       db,
       store,
@@ -364,5 +421,102 @@ describe("publish checks on go-live", () => {
     const cleared = await db.select().from(importRun).where(eq(importRun.id, "run-legacy"));
     expect(cleared[0]?.fidelityReport).not.toMatchObject({ legacyForms: expect.anything() });
     await client.close();
+  });
+
+  describe("the analytics beacon", () => {
+    const beacon = (siteId: string) => `src="https://app.example/a.js" data-site="${siteId}"`;
+
+    async function imported_(appOrigin: string | undefined, enabled?: boolean) {
+      const client = new PGlite();
+      await applyMigrations(client);
+      const db = drizzle(client, { schema: fullSchema }) as unknown as Database;
+      await db.insert(account).values({ id: "acct-b", name: "Beacon", slug: "beacon" });
+      await db.insert(site).values({
+        id: "site-b",
+        accountId: "acct-b",
+        name: "Beacon",
+        slug: "beacon",
+        status: "importing",
+        ...(enabled === undefined ? {} : { analyticsEnabled: enabled })
+      });
+      await db.insert(importRun).values({
+        id: "run-b",
+        siteId: "site-b",
+        sourceUrl: "https://example.test",
+        status: "queued"
+      });
+      const store = memoryStore();
+      const result: ImportResult = {
+        ...imported([
+          { path: "index.html", html: "<html><body><h1>Home</h1></body></html>" },
+          { path: "about/index.html", html: "<html><body><h1>About</h1></body></html>" },
+          { path: "_inc/header.html", html: "<header>Header</header>" }
+        ]),
+        assets: [
+          { path: "assets/site.css", body: encoder.encode("body{}"), contentType: "text/css" }
+        ]
+      };
+      const stored = await storeImport({
+        db,
+        store,
+        siteId: "site-b",
+        importRunId: "run-b",
+        result,
+        appOrigin
+      });
+      const prefix = snapshotPrefix("site-b", stored.snapshotId);
+      return { client, store, prefix, files: await readSourceFiles(store, prefix) };
+    }
+
+    it("is on every page of an import, and the import records the setting it used", async () => {
+      const { client, store, prefix, files } = await imported_("https://app.example");
+      try {
+        expect(decoder.decode(files.get("index.html"))).toContain(beacon("site-b"));
+        expect(decoder.decode(files.get("about/index.html"))).toContain(beacon("site-b"));
+        expect(decoder.decode(files.get("_inc/header.html"))).not.toContain("a.js");
+        expect(decoder.decode(files.get("assets/site.css"))).toBe("body{}");
+        expect((await readSourceManifest(store, prefix))?.meta).toEqual({
+          analytics: analyticsStamp(true, "https://app.example")
+        });
+        const built = await readPublicFile(store, prefix, "/about/");
+        expect(decoder.decode(built?.body)).toContain(beacon("site-b"));
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("is the same bytes an edit would write, so the first edit changes nothing else", async () => {
+      const { client, files } = await imported_("https://app.example");
+      try {
+        const again = withAnalytics(files, true, "https://app.example", "site-b");
+        for (const [path, body] of files) {
+          expect(Buffer.compare(again.get(path) ?? new Uint8Array(), body)).toBe(0);
+        }
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("is left off when the site has analytics off", async () => {
+      const { client, store, prefix, files } = await imported_("https://app.example", false);
+      try {
+        expect(decoder.decode(files.get("index.html"))).not.toContain("a.js");
+        expect((await readSourceManifest(store, prefix))?.meta).toEqual({
+          analytics: analyticsStamp(false, "https://app.example")
+        });
+      } finally {
+        await client.close();
+      }
+    });
+
+    it("is not added, and no setting is recorded, when the caller names no origin", async () => {
+      const { client, store, prefix, files } = await imported_(undefined);
+      try {
+        expect(decoder.decode(files.get("index.html"))).not.toContain("a.js");
+        expect((await readSourceManifest(store, prefix))?.meta).toBeUndefined();
+      } finally {
+        await client.close();
+      }
+    });
   });
 });

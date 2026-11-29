@@ -2,11 +2,26 @@ import { randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
 
+import { analyticsStamp, withAnalytics } from "@flagstage/analytics";
 import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
-import { materializeOutput, notePublishChecks, writeHostMap } from "@flagstage/publish";
+import {
+  materializeOutput,
+  notePublishChecks,
+  reviewStoredPublish,
+  syncSiteLive,
+  writeHostMap,
+  type LiveSync
+} from "@flagstage/publish";
 import type { PublishChecks } from "@flagstage/sitebuild";
-import { outputPrefix, snapshotPrefix, sourcePrefix, type BlobStore } from "@flagstage/storage";
+import {
+  commitSourceTree,
+  livePrefix,
+  readOutputFile,
+  readOutputManifest,
+  snapshotPrefix,
+  type BlobStore
+} from "@flagstage/storage";
 
 import { legacyFormPosts, type LegacyFormPost } from "./forms";
 import type { ImportResult } from "./types";
@@ -19,22 +34,35 @@ export async function storeImport(input: {
   siteId: string;
   importRunId: string;
   result: ImportResult;
+  /**
+   * Where the analytics beacon reports. The pages are stored with it already in
+   * place, the way an edit stores them, so the first edit rewrites only the
+   * pages it changes. Leave it out and pages are stored as crawled.
+   */
+  appOrigin?: string;
 }): Promise<{ snapshotId: string }> {
   const snapshotId = randomUUID();
   const prefix = snapshotPrefix(input.siteId, snapshotId);
-  const files = [...input.result.pages, ...input.result.assets];
-  let bytes = 0;
-  for (const file of files) {
-    await input.store.put(`${sourcePrefix(prefix)}${file.path}`, file.body, file.contentType);
-    bytes += file.body.byteLength;
-  }
-  await materializeOutput({ store: input.store, storagePrefix: prefix });
   const sites = await input.db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
-  const legacy = await legacyPostsInOutput(
-    input.store,
-    outputPrefix(prefix),
-    sites[0]?.sourceUrl ?? null
-  );
+  let files = new Map<string, Uint8Array>();
+  for (const file of [...input.result.pages, ...input.result.assets]) {
+    files.set(file.path, file.body);
+  }
+  let meta: Record<string, string> | undefined;
+  if (input.appOrigin) {
+    const enabled = sites[0]?.analyticsEnabled !== false;
+    files = withAnalytics(files, enabled, input.appOrigin, input.siteId);
+    meta = { analytics: analyticsStamp(enabled, input.appOrigin) };
+  }
+  const stored = await commitSourceTree(input.store, {
+    siteId: input.siteId,
+    storagePrefix: prefix,
+    parent: null,
+    files,
+    meta
+  });
+  await materializeOutput({ store: input.store, siteId: input.siteId, storagePrefix: prefix });
+  const legacy = await legacyPostsInOutput(input.store, prefix, sites[0]?.sourceUrl ?? null);
   const report =
     legacy.length === 0
       ? input.result.report
@@ -45,8 +73,8 @@ export async function storeImport(input: {
     siteId: input.siteId,
     kind: "import",
     storagePrefix: prefix,
-    fileCount: files.length,
-    bytes,
+    fileCount: stored.fileCount,
+    bytes: stored.bytes,
     createdAt: now
   });
   for (const redirect of input.result.redirects) {
@@ -96,7 +124,9 @@ export async function approveImport(input: {
   snapshotId: string;
   host?: string;
   hostMapPath?: string;
-}): Promise<{ ok: boolean; publicPrefix: string; checks: PublishChecks }> {
+  /** The CDN invalidation for what the live sync changed. See `syncLive`. */
+  invalidate?: (sync: LiveSync) => Promise<void>;
+}): Promise<{ ok: boolean; publicPrefix: string; live?: LiveSync; checks: PublishChecks }> {
   const snaps = await input.db
     .select()
     .from(snapshot)
@@ -109,33 +139,39 @@ export async function approveImport(input: {
   const previous = previousId
     ? await input.db.select().from(snapshot).where(eq(snapshot.id, previousId)).limit(1)
     : [];
-  const built = await materializeOutput({
+  await materializeOutput({
+    store: input.store,
+    siteId: input.siteId,
+    storagePrefix,
+    previousStoragePrefix: previous[0]?.storagePrefix
+  });
+  const checks = await reviewStoredPublish({
     store: input.store,
     storagePrefix,
     previousStoragePrefix: previous[0]?.storagePrefix,
-    review: previousId ? "later" : "import"
+    mode: previousId ? "later" : "import"
   });
-  const checks = built.checks ?? { blocked: false, drift: [], missing: [], ms: 0 };
-  const publicPrefix = outputPrefix(storagePrefix);
-  const legacy = await legacyPostsInOutput(input.store, publicPrefix, sites[0]?.sourceUrl ?? null);
+  const legacy = await legacyPostsInOutput(input.store, storagePrefix, sites[0]?.sourceUrl ?? null);
   if (checks.blocked) {
     await notePublishChecks(input.db, input.siteId, checks);
     await writeLegacyForms(input.db, input.siteId, legacy);
-    return { ok: false, publicPrefix, checks };
+    return { ok: false, publicPrefix: livePrefix(input.siteId), checks };
   }
   await input.db
     .update(site)
     .set({ currentSnapshotId: input.snapshotId, status: "live" })
     .where(eq(site.id, input.siteId));
-  if (input.host && input.hostMapPath) writeHostMap(input.hostMapPath, input.host, publicPrefix);
+  const live = await syncSiteLive(input.db, input.store, input.siteId, input.invalidate);
+  if (input.host && input.hostMapPath)
+    writeHostMap(input.hostMapPath, input.host, live.publicPrefix);
   await notePublishChecks(input.db, input.siteId, checks);
   await writeLegacyForms(input.db, input.siteId, legacy);
-  return { ok: true, publicPrefix, checks };
+  return { ok: true, publicPrefix: live.publicPrefix, live, checks };
 }
 
 async function legacyPostsInOutput(
   store: BlobStore,
-  publicPrefix: string,
+  storagePrefix: string,
   sourceUrl: string | null
 ): Promise<LegacyFormPost[]> {
   if (!sourceUrl) return [];
@@ -145,11 +181,12 @@ async function legacyPostsInOutput(
   } catch {
     return [];
   }
+  const manifest = await readOutputManifest(store, storagePrefix);
+  if (!manifest) return [];
   const hits: LegacyFormPost[] = [];
-  for (const item of await store.list(publicPrefix)) {
-    const rel = item.key.startsWith(publicPrefix) ? item.key.slice(publicPrefix.length) : "";
+  for (const rel of Object.keys(manifest.files).sort()) {
     if (!isPublicHtml(rel)) continue;
-    const object = await store.get(item.key);
+    const object = await readOutputFile(store, storagePrefix, manifest, rel);
     if (!object) continue;
     hits.push(...legacyFormPosts(TEXT.decode(object.body), rel, origin));
   }
