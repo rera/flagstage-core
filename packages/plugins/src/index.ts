@@ -76,6 +76,7 @@ export {
   type DiscoverySampling,
   type RejectedClaim
 } from "./discover";
+export { AREA_ATTRIBUTE, findAreas, type Area } from "./areas";
 export { pluginClaimedPaths } from "./claimed";
 export { pluginSkillFiles, pluginSkillPath } from "./skills";
 export {

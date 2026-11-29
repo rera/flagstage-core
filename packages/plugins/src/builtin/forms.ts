@@ -1,7 +1,9 @@
 import { z } from "zod";
 
+import { findAreas } from "../areas";
 import { findRanges } from "../discover";
 import { registerPlugin } from "../registry";
+import type { DiscoverClaim } from "../types";
 
 export const FORMS_PLUGIN_ID = "forms";
 
@@ -33,11 +35,11 @@ export const formsPlugin = registerPlugin({
       manage: "form.manage"
     },
     discover(page) {
-      const claims = [];
+      const endpoint: DiscoverClaim[] = [];
       for (const { match } of findRanges(page.html, /<form\b[^>]*>/gi)) {
         const key = ENDPOINT.exec(match[0])?.[1];
         if (!key) continue;
-        claims.push({
+        endpoint.push({
           confidence: 0.95,
           region: null,
           label: "form",
@@ -45,7 +47,17 @@ export const formsPlugin = registerPlugin({
           evidence: `A form on ${page.path} posts to the site form endpoint as "${key}".`
         });
       }
-      return claims.length > 0 ? claims.slice(0, 1) : null;
+      const claims = endpoint.slice(0, 1);
+      for (const area of findAreas(page.html, ["form"])) {
+        claims.push({
+          confidence: 0.6,
+          region: area.region,
+          label: "form-area",
+          config: {},
+          evidence: `A form the importer left in ${page.path} (${area.id}).`
+        });
+      }
+      return claims.length > 0 ? claims : null;
     },
     importHints() {
       return { enabled: true, settings: {} };
