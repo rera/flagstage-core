@@ -26,7 +26,7 @@ The unwired image automation is [docs/ci/release.md](docs/ci/release.md): a Chan
    docker push public.ecr.aws/rera/flagstage-core:latest
    ```
 
-6. The tag also starts `publish-packages`. It waits for approval on the `release` environment, then publishes the eleven packages. To rehearse it first, dispatch the workflow with `dry-run` on, which is the default.
+6. The tag also starts `publish-packages`. It waits for approval on the `release` environment, then publishes the eleven packages with npm trusted publishing (OIDC) and provenance. The first publish needs a short-lived token. The release security checklist in [docs/packages.md](docs/packages.md#release-security-checklist) covers it. To rehearse it first, dispatch the workflow with `dry-run` on, which is the default.
 7. Publish GitHub release notes from the changelog section. Call out a `Breaking` heading when operators must do something besides pull and restart.
 
 ## Breaking changes

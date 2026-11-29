@@ -1,37 +1,37 @@
 name: publish-packages
 
 # Publishes the `@flagstage/*` packages that are not `private`, and the unscoped `flagstage`
-# umbrella package that depends on them. It never runs on a
-# push to a branch or on a pull request. It runs on:
-#   - a pushed `v*` tag: publishes for real, to the registry in the PACKAGE_REGISTRY
-#     repository variable (`npm` or `github`, default `npm`);
-#   - a manual dispatch: dry run by default. A real publish from a dispatch needs the
-#     run to be started on a `v*` tag.
+# umbrella package that depends on them, to public npm. It never runs on a push to a branch or
+# on a pull request. It runs on:
+#   - a pushed `v*` tag: builds, then publishes after a reviewer approves the `release`
+#     environment;
+#   - a manual dispatch: a dry run by default, which publishes nothing and needs no approval.
+#     A real publish from a dispatch needs the run to be started on a `v*` tag.
 #
-# Setup the repository owner does once, outside this file:
-#   - npm (the default and the decision): an npm organization named `flagstage`, and a
-#     repository secret NPM_TOKEN (automation token that can publish to that organization
-#     and the unscoped `flagstage` package).
-#   - GitHub Packages (not used): it only serves a scope equal to the repository owner and
-#     has no unscoped packages. `@flagstage/*` cannot publish there from a repository owned
-#     by `rera`, and `flagstage` cannot publish there at all. The workflow stops with that
-#     message instead of failing halfway through.
-#   - A `release` environment with required reviewers, so a tag push waits for approval.
+# Two jobs, so the publish job runs no repository code:
+#   build    contents: read. Type-checks, tests, packs, installs both examples, and uploads
+#            the tarballs. No secrets, no id-token.
+#   publish  environment `release` (required reviewer), id-token: write. Downloads those
+#            tarballs and runs `npm publish` on each. It does not check out the repository.
+#
+# Authentication is npm trusted publishing (OIDC): npm exchanges the run's GitHub identity for a
+# short-lived publish credential, and records provenance. A token is the fallback for the first
+# publish only, because npm can configure a trusted publisher only on a package that already
+# exists. See docs/packages.md, "Release security checklist", for the one-time setup.
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
-      registry:
-        description: Registry to publish to
-        type: choice
-        options: [npm, github]
-        default: npm
       dry-run:
         description: Pack and check everything, publish nothing
         type: boolean
         default: true
+      token-fallback:
+        description: First publish only. Authenticate with the NPM_TOKEN secret instead of OIDC.
+        type: boolean
+        default: false
       dist-tag:
         description: npm dist-tag. Empty means "latest", or "next" for a prerelease version.
         type: string
@@ -45,43 +45,30 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  REGISTRY: ${{ inputs.registry || vars.PACKAGE_REGISTRY || 'npm' }}
   DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || 'false' }}
+  AUTH_MODE: ${{ ((github.event_name == 'workflow_dispatch' && inputs.token-fallback == true) || vars.NPM_TOKEN_FALLBACK == 'true') && 'token' || 'oidc' }}
 
 jobs:
-  publish:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    environment: release
-    permissions:
-      contents: read
-      packages: write
-      id-token: write
+    outputs:
+      version: ${{ steps.target.outputs.version }}
+      dist_tag: ${{ steps.target.outputs.dist_tag }}
+      count: ${{ steps.target.outputs.count }}
     steps:
       - uses: actions/checkout@v5
 
-      - name: Resolve registry and refuse an unsafe run
+      - name: Refuse an unsafe run
         id: target
         env:
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
-          OWNER: ${{ github.repository_owner }}
           DIST_TAG_INPUT: ${{ inputs.dist-tag }}
         run: |
           set -euo pipefail
-          case "$REGISTRY" in
-            npm) url="https://registry.npmjs.org" ;;
-            github) url="https://npm.pkg.github.com" ;;
-            *) echo "::error::PACKAGE_REGISTRY must be 'npm' or 'github', got '$REGISTRY'"; exit 1 ;;
-          esac
-
           if [ "$DRY_RUN" != "true" ] && { [ "$REF_TYPE" != "tag" ] || [[ "$REF_NAME" != v* ]]; }; then
             echo "::error::A real publish must run on a v* tag. This run is on $REF_TYPE '$REF_NAME'."
-            exit 1
-          fi
-
-          if [ "$REGISTRY" = "github" ] && [ "$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')" != "flagstage" ]; then
-            echo "::error::GitHub Packages only accepts the scope of the repository owner and has no unscoped packages. Packages are @flagstage/* plus the unscoped 'flagstage', and this repository is owned by '$OWNER'. Use the npm registry."
             exit 1
           fi
 
@@ -95,34 +82,115 @@ jobs:
           elif [[ "$version" == *-* ]]; then dist_tag="next"
           else dist_tag="latest"; fi
 
-          echo "url=$url" >> "$GITHUB_OUTPUT"
-          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "Registry: $REGISTRY ($url), version $version, dist-tag $dist_tag, dry run: $DRY_RUN"
+          count="$(node --input-type=module -e "
+            const { publishedPackages } = await import('./script/lib/workspace.mjs');
+            console.log(publishedPackages().length);
+          ")"
+
+          {
+            echo "version=$version"
+            echo "dist_tag=$dist_tag"
+            echo "count=$count"
+          } >> "$GITHUB_OUTPUT"
+          echo "Version $version, dist-tag $dist_tag, $count packages, auth $AUTH_MODE, dry run: $DRY_RUN"
 
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: pnpm
-          registry-url: ${{ steps.target.outputs.url }}
-          scope: ${{ env.REGISTRY == 'github' && '@flagstage' || '' }}
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
       - run: pnpm test
       - name: Build, pack, and inspect every published package
         run: node script/verify-packages.mjs
-      - name: Install the tarballs into the example site and run it
+      - name: Install the tarballs into both example sites and run them
         run: node script/check-consumer.mjs
+
+      - name: Publish dry run
+        if: env.DRY_RUN == 'true'
+        env:
+          DIST_TAG: ${{ steps.target.outputs.dist_tag }}
+        run: pnpm -r publish --dry-run --no-git-checks --access public --tag "$DIST_TAG"
+
+      - uses: actions/upload-artifact@v4
+        if: env.DRY_RUN != 'true'
+        with:
+          name: packages
+          path: .packs/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: packs
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      # Trusted publishing needs npm 11.5.1 or newer. Node 22 ships an older npm.
+      - name: Install a current npm
+        run: |
+          npm install -g npm@^11.5.1
+          npm --version
 
       - name: Publish
         env:
-          NODE_AUTH_TOKEN: ${{ env.REGISTRY == 'github' && secrets.GITHUB_TOKEN || secrets.NPM_TOKEN }}
-          NPM_CONFIG_PROVENANCE: ${{ env.REGISTRY == 'npm' && 'true' || 'false' }}
-          DIST_TAG: ${{ steps.target.outputs.dist_tag }}
+          NODE_AUTH_TOKEN: ${{ env.AUTH_MODE == 'token' && secrets.NPM_TOKEN || '' }}
+          DIST_TAG: ${{ needs.build.outputs.dist_tag }}
+          EXPECTED: ${{ needs.build.outputs.count }}
         run: |
           set -euo pipefail
-          flags=(--no-git-checks --access public --tag "$DIST_TAG")
-          if [ "$DRY_RUN" = "true" ]; then flags+=(--dry-run); fi
-          pnpm -r publish "${flags[@]}"
+          if [ "$AUTH_MODE" = "token" ] && [ -z "${NODE_AUTH_TOKEN:-}" ]; then
+            echo "::error::Token fallback was requested but the NPM_TOKEN secret is empty."
+            exit 1
+          fi
+          if [ "$AUTH_MODE" = "token" ]; then
+            # Reference the variable instead of writing the token to disk.
+            printf '//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}\n' > "$RUNNER_TEMP/npmrc"
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc"
+          fi
+
+          shopt -s nullglob
+          files=(packs/*.tgz)
+          if [ "${#files[@]}" -ne "$EXPECTED" ]; then
+            echo "::error::Expected $EXPECTED tarballs, found ${#files[@]}."
+            exit 1
+          fi
+
+          field() {
+            tar -xzOf "$1" package/package.json |
+              node -e 'const p = JSON.parse(require("fs").readFileSync(0, "utf8")); console.log(p[process.argv[1]])' "$2"
+          }
+
+          # The umbrella depends on the others, so it goes last.
+          ordered=()
+          last=()
+          for file in "${files[@]}"; do
+            if [ "$(field "$file" name)" = "flagstage" ]; then last+=("$file"); else ordered+=("$file"); fi
+          done
+          ordered+=("${last[@]}")
+
+          for file in "${ordered[@]}"; do
+            name="$(field "$file" name)"
+            version="$(field "$file" version)"
+            if npm view "$name@$version" version >/dev/null 2>&1; then
+              echo "skip $name@$version, already on npm"
+              continue
+            fi
+            echo "publish $name@$version (auth: $AUTH_MODE, tag: $DIST_TAG)"
+            npm publish "$file" --access public --tag "$DIST_TAG" --provenance
+          done

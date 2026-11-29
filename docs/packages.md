@@ -131,22 +131,63 @@ Maintainers publish with Changesets and the `publish-packages` workflow.
 1. Every pull request that changes behavior adds a changeset with `pnpm changeset`. All packages, private ones and the umbrella included, move together as one fixed group.
 2. Run `pnpm version-packages` and merge the result as a `Version packages` pull request.
 3. Tag that commit `vX.Y.Z` and push the tag. The tag must equal the version of `@flagstage/core`, and `flagstage` has the same version.
-4. The `publish-packages` workflow runs on that tag. It type-checks, runs the tests, packs, installs both examples from the tarballs, and publishes all eleven packages. A `release` environment with required reviewers makes it wait for approval.
+4. The `publish-packages` workflow runs on that tag. A `build` job type-checks, runs the tests, packs, installs both examples from the tarballs, and uploads the eleven tarballs. A `publish` job waits for a reviewer to approve the `release` environment, then runs `npm publish` on exactly those tarballs.
 
-The workflow runs only on a `v*` tag or a manual dispatch. A dispatch defaults to a dry run, and a real publish from a dispatch needs the run to start on a `v*` tag. Nothing runs on a push to a branch or on a pull request.
+The workflow runs only on a `v*` tag or a manual dispatch. A dispatch defaults to a dry run, which publishes nothing and needs no approval, and a real publish from a dispatch needs the run to start on a `v*` tag. Nothing runs on a push to a branch or on a pull request.
 
-The registry is public npm. `npm` is the default in the workflow, in the `registry` dispatch input, and when `PACKAGE_REGISTRY` is unset. The workflow still accepts `github` so a fork can choose it, and refuses it with a clear message when the repository owner is not `flagstage`.
+The registry is public npm, and the workflow publishes nowhere else.
 
-What publishing to npm needs, none of which exists yet:
+### How the workflow authenticates
 
-- An npm organization named `flagstage`, which owns the `@flagstage` scope.
+The primary path is npm trusted publishing. The `publish` job has `id-token: write`. `npm publish` (npm 11.5.1 or newer, which the job installs) exchanges the run's GitHub identity for a short-lived credential tied to this repository, workflow file, and environment, and records provenance. No long-lived token is involved, and there is no `NPM_TOKEN` to leak.
+
+The `publish` job downloads the tarballs the `build` job made and does not check out the repository. It runs no repository script while it holds the OIDC permission.
+
+The fallback is a token, for the first publish only. npm can configure a trusted publisher only on a package that already exists, so the first publish of each package cannot use OIDC. Token mode is off unless a run asks for it: the `token-fallback` input on a dispatch, or the repository variable `NPM_TOKEN_FALLBACK=true` for a tag run. In token mode the job needs the `NPM_TOKEN` secret and fails if it is empty. It writes no token to disk.
+
+The workflow publishes with `--provenance`, skips a version that is already on npm, and publishes `flagstage` last because it depends on the others.
+
+Names to know before the first publish:
+
+- The `flagstage` npm organization exists and owns the `@flagstage` scope.
 - The unscoped name `flagstage`. `npm view flagstage` returns 404, so it looks free, but npm can still reject a name that is too close to an existing one. If it does, publish the umbrella as `@flagstage/all`. Rename `packages/flagstage` to `packages/all` with that name, set `UMBRELLA` in `script/lib/workspace.mjs`, update the fixed group in `.changeset/config.json`, and change the `flagstage/...` imports in the docs and the umbrella example.
-- A repository secret `NPM_TOKEN`: an automation token that can publish to that organization and the `flagstage` package.
-- A `release` environment with required reviewers.
+
+### Release security checklist
+
+Do these once, in this order, before the first release. Each one is a setting on npm or GitHub that the repository cannot enforce from a file.
+
+Accounts:
+
+- [ ] Every maintainer account on npm and GitHub has two-factor authentication on, with a security key or authenticator app.
+- [ ] The `flagstage` npm organization requires two-factor authentication for all members.
+- [ ] The organization has one owner today. Add a second owner so a lost account does not lock the scope, and keep the member list to people who release.
+
+GitHub environment and tags:
+
+- [ ] Create the environment `release` (Settings, Environments). Add a required reviewer, turn on "Prevent self-review", and limit deployment to tags matching `v*`.
+- [ ] Add a tag ruleset (Settings, Rules, Rulesets) for `v*` that restricts creation, update, and deletion to maintainers, and blocks force pushes. A tag decides what gets published, so only people who may release can create one.
+- [ ] Keep the secrets in the `release` environment, not at repository level, so only an approved `publish` job can read them.
+
+Forks and pull requests:
+
+- [ ] The workflow has no `pull_request` trigger, so a fork cannot start it. A fork that pushes a tag runs the workflow in the fork, with the fork's own empty secrets and no access to this repository's npm trust.
+- [ ] Under Settings, Actions, General: require approval for workflow runs from outside collaborators, and leave "Send write tokens to workflows from pull requests" and "Send secrets and variables to workflows from pull requests" off.
+- [ ] Trusted publishing is bound to `rera/flagstage-core`, the file `publish-packages.yml`, and the environment `release`. A copy of the workflow in a fork does not match, and npm refuses its credential.
+
+First publish, with a short-lived token:
+
+1. [ ] On npm, create a granular access token with read and write on packages, limited to the `flagstage` organization, with the shortest expiry that covers the release (one day). The unscoped `flagstage` package does not exist yet, so a token cannot be limited to it. Create that token for the one run and revoke it right after.
+2. [ ] Add it as the `NPM_TOKEN` secret of the `release` environment.
+3. [ ] Run the workflow on the `v*` tag in token mode: set the repository variable `NPM_TOKEN_FALLBACK` to `true` before pushing the tag, or dispatch on the tag with `dry-run` off and `token-fallback` on. Approve the `release` environment. Check the provenance badge on each package page.
+4. [ ] For each of the eleven packages, open its npm settings, add a trusted publisher of type GitHub Actions, and enter owner `rera`, repository `flagstage-core`, workflow `publish-packages.yml`, and environment `release`. The eleven are `@flagstage/ai`, `auth`, `config`, `core`, `db`, `domains`, `importer`, `publish`, `sitebuild`, `storage`, and `flagstage`.
+5. [ ] Revoke the token on npm, delete the `NPM_TOKEN` secret, and delete the `NPM_TOKEN_FALLBACK` variable.
+6. [ ] On each package, set publishing access to require two-factor authentication and disallow tokens. After that, only a trusted publisher or a person with 2FA can publish.
+
+Later releases use OIDC only. A new package added to the fixed group needs steps 1 to 6 again for that package alone.
 
 Why npm:
 
 - Core is Apache-2.0 and public. Anyone can install it without a token. GitHub Packages requires a token with `read:packages` for every install, public packages included, in every developer shell and CI job.
 - GitHub Packages only serves a scope that equals the repository owner, and has no unscoped packages. The repository is owned by `rera`, so neither `@flagstage/*` nor `flagstage` can publish there.
-- npm publishes with provenance from the workflow, so a consumer can tie a version to the commit that built it.
+- npm trusted publishing and provenance let a consumer tie a version to the commit that built it, with no stored publish token.
 - A private site repository can still use a private mirror. Point `@flagstage:registry` at it in `.npmrc`.
