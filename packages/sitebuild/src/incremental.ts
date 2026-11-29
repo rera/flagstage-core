@@ -1,4 +1,4 @@
-import { PLUGINS_PATH, type GeneratedFile } from "@flagstage/plugins";
+import { ASSET_MAP_PATH, PLUGINS_PATH, type GeneratedFile } from "@flagstage/plugins";
 
 import { SiteBuildError } from "./errors";
 import {
@@ -64,8 +64,8 @@ export function isPublicPath(rel: string): boolean {
  *
  * The result is what {@link buildSite} would produce for the whole tree. It
  * returns null when the previous build does not hold enough to know that
- * (listings were switched on, or the plugin config or a plugin's version
- * changed), and the caller builds the whole site.
+ * (listings were switched on, or the plugin config, a plugin's version, or the
+ * asset map changed), and the caller builds the whole site.
  */
 export async function buildIncremental(
   options: IncrementalOptions
@@ -86,6 +86,10 @@ export async function buildIncremental(
   const held = (path: string): string | null | undefined =>
     known.has(path) ? known.get(path) : isFragment(path) ? fragments.get(`/${path}`) : undefined;
   const configBytes = paths.has(PLUGINS_PATH) ? await readBytes(PLUGINS_PATH) : null;
+  // A page transform reads the asset map and cannot wait for a fetch, so it is held first.
+  if (configBytes && paths.has(ASSET_MAP_PATH)) {
+    known.set(ASSET_MAP_PATH, (await readBytes(ASSET_MAP_PATH))?.toString("utf8") ?? null);
+  }
   const plugins = pluginBuildFor(
     configBytes?.toString("utf8") ?? null,
     options.plugins?.site,
@@ -98,6 +102,8 @@ export async function buildIncremental(
     }
   );
   if ((plugins?.fingerprint ?? null) !== (previous.index.plugins?.fingerprint ?? null)) return null;
+  // Every page that has an image depends on the asset map, so a change to it is a full build.
+  if (plugins && [...options.changed, ...options.removed].includes(ASSET_MAP_PATH)) return null;
 
   const includes = { ...previous.index.includes };
   const nested = { ...previous.index.nested };

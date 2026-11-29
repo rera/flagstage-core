@@ -1,3 +1,4 @@
+import { downloadAssets, type AssetNote, type AssetRequest } from "../asset-download";
 import type { ContentGraph } from "./graph";
 import type { ResolvedAsset } from "./locale";
 import type { CapturedFile, PageFetch } from "../types";
@@ -18,7 +19,7 @@ import type { CapturedFile, PageFetch } from "../types";
 export const ASSET_ROOT = "assets/contentful";
 export const IMAGE_WIDTHS = [480, 960, 1440] as const;
 
-export type AssetNote = { id: string; reason: string };
+export type { AssetNote };
 
 export function absoluteFileUrl(file: { url?: string } | undefined): string | undefined {
   const url = file?.url;
@@ -75,6 +76,7 @@ export function assetPath(asset: ResolvedAsset): string {
 export class AssetPlan {
   private readonly wanted = new Map<string, ResolvedAsset>();
   readonly notes: AssetNote[] = [];
+  private copied: string[] = [];
 
   constructor(
     private readonly graph: ContentGraph,
@@ -148,49 +150,31 @@ export class AssetPlan {
       save?: (file: CapturedFile) => Promise<CapturedFile>;
     }
   ): Promise<{ files: CapturedFile[]; missing: string[] }> {
-    const list = this.list();
-    const files: CapturedFile[] = [];
-    const missing: string[] = [];
-    let next = 0;
-    const workers = Math.max(1, Math.min(options.concurrency ?? 6, list.length));
-    await Promise.all(
-      Array.from({ length: workers }, async () => {
-        while (next < list.length) {
-          const index = next;
-          next += 1;
-          const asset = list[index];
-          if (!asset) continue;
-          if (index >= options.maxAssets) {
-            this.notes.push({
-              id: asset.id,
-              reason: "The asset limit for this import was reached."
-            });
-            missing.push(`/${assetPath(asset)}`);
-            continue;
-          }
-          const url = absoluteFileUrl(asset.file);
-          if (!url) continue;
-          try {
-            const response = await fetchPage(url);
-            if (!response || response.status >= 400) {
-              this.notes.push({ id: asset.id, reason: "The file did not download." });
-              missing.push(`/${assetPath(asset)}`);
-              continue;
-            }
-            const file: CapturedFile = {
-              path: assetPath(asset),
-              body: response.body,
-              contentType: asset.file?.contentType || response.contentType
-            };
-            files.push(options.save ? await options.save(file) : file);
-          } catch {
-            this.notes.push({ id: asset.id, reason: "The file did not download." });
-            missing.push(`/${assetPath(asset)}`);
-          }
-        }
-      })
-    );
-    files.sort((left, right) => (left.path < right.path ? -1 : 1));
-    return { files, missing };
+    const requests: AssetRequest[] = [];
+    for (const asset of this.list()) {
+      const url = absoluteFileUrl(asset.file);
+      if (!url) continue;
+      requests.push({
+        id: asset.id,
+        url,
+        path: assetPath(asset),
+        contentType: asset.file?.contentType
+      });
+    }
+    const done = await downloadAssets(requests, fetchPage, options);
+    this.notes.push(...done.notes);
+    this.copied = done.files.map((file) => file.path);
+    return { files: done.files, missing: done.missing };
+  }
+
+  /** Old CDN address to site path, for each file the last `download` stored. */
+  rewrites(): Array<{ from: string; to: string }> {
+    const stored = new Set(this.copied);
+    const out: Array<{ from: string; to: string }> = [];
+    for (const asset of this.list()) {
+      const from = absoluteFileUrl(asset.file);
+      if (from && stored.has(assetPath(asset))) out.push({ from, to: `/${assetPath(asset)}` });
+    }
+    return out;
   }
 }

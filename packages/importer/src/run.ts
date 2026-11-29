@@ -8,6 +8,7 @@ import { importRun, site, snapshot } from "@flagstage/db";
 import { ensurePlugins } from "@flagstage/publish";
 import {
   DISCOVERY_PATH,
+  IMAGES_PLUGIN_ID,
   PLUGINS_PATH,
   parsePluginsFile,
   type DiscoveryReport,
@@ -17,6 +18,7 @@ import {
 import { importPrefix, openSource, type BlobStore } from "@flagstage/storage";
 
 import { withImportBaseline } from "./baseline";
+import { rehostAssets } from "./assets";
 import { readImportCaps } from "./caps";
 import { deleteCapture, hydrateCaptured } from "./capture";
 import { discoverForImport } from "./discovery";
@@ -34,10 +36,12 @@ type RowOptions = {
   source: string;
   config: unknown;
   sealed: Record<string, string>;
+  /** `options.assets.hosts`: other hosts whose files this import copies into the site. */
+  assetHosts: string[];
 };
 
 async function readRowOptions(db: Database, importRunId: string): Promise<RowOptions> {
-  const empty: RowOptions = { source: "", config: undefined, sealed: {} };
+  const empty: RowOptions = { source: "", config: undefined, sealed: {}, assetHosts: [] };
   const rows = await db
     .select({ options: importRun.options })
     .from(importRun)
@@ -52,17 +56,26 @@ async function readRowOptions(db: Database, importRunId: string): Promise<RowOpt
     }
   }
   if (!options || typeof options !== "object" || Array.isArray(options)) return empty;
-  const record = options as { source?: unknown; config?: unknown; secrets?: unknown };
+  const record = options as {
+    source?: unknown;
+    config?: unknown;
+    secrets?: unknown;
+    assets?: { hosts?: unknown };
+  };
   const sealed: Record<string, string> = {};
   if (record.secrets && typeof record.secrets === "object" && !Array.isArray(record.secrets)) {
     for (const [name, value] of Object.entries(record.secrets)) {
       if (isSealed(value)) sealed[name] = value;
     }
   }
+  const hosts = record.assets?.hosts;
   return {
     source: typeof record.source === "string" ? record.source.trim() : "",
     config: record.config,
-    sealed
+    sealed,
+    assetHosts: Array.isArray(hosts)
+      ? hosts.filter((host): host is string => typeof host === "string")
+      : []
   };
 }
 
@@ -102,6 +115,14 @@ async function previousSourceFor(
     const object = await (await source).get(path);
     return object ? object.body : null;
   };
+}
+
+/** The hosts the site's Images plugin settings ask an import to copy from. */
+function configuredAssetHosts(existing: PluginsFile | undefined): string[] {
+  const entry = existing?.plugins[IMAGES_PLUGIN_ID];
+  const hosts = (entry?.settings as { rehostHosts?: unknown } | undefined)?.rehostHosts;
+  if (entry?.enabled === false || !Array.isArray(hosts)) return [];
+  return hosts.filter((host): host is string => typeof host === "string");
 }
 
 type DiscoveryRunOptions = { sampling?: DiscoverySampling; minConfidence?: number };
@@ -216,7 +237,7 @@ export async function runImport(input: {
       throw new Error(`The ${sourceName} importer is turned off.`);
     }
     const importer = getImporter(sourceName);
-    const imported = await hydrateCaptured(
+    const hydrated = await hydrateCaptured(
       input.store,
       await importer.run({
         fetchPage,
@@ -239,18 +260,26 @@ export async function runImport(input: {
         }
       })
     );
-    const discovery = await discoveryOptions(input.db, input.importRunId);
     const prior = await priorDiscovery(input);
+    const existing =
+      input.existingPlugins === undefined
+        ? prior.existing
+        : typeof input.existingPlugins === "string"
+          ? parsePluginsFile(input.existingPlugins)
+          : (input.existingPlugins ?? undefined);
+    const { result: imported } = await rehostAssets(hydrated, {
+      sourceUrl: input.sourceUrl,
+      hosts: [...row.assetHosts, ...configuredAssetHosts(existing)],
+      fetchPage,
+      maxAssets: caps.maxAssets,
+      previous: await previousSourceFor(input.db, input.store, input.siteId)
+    });
+    const discovery = await discoveryOptions(input.db, input.importRunId);
     const handedOff = discoverForImport(imported, {
       importer: sourceName,
       sourceUrl: input.sourceUrl,
       siteId: input.siteId,
-      existing:
-        input.existingPlugins === undefined
-          ? prior.existing
-          : typeof input.existingPlugins === "string"
-            ? parsePluginsFile(input.existingPlugins)
-            : (input.existingPlugins ?? undefined),
+      existing,
       previous: prior.previous,
       ...discovery
     }).result;

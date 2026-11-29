@@ -112,6 +112,11 @@ export type ImportResult = {
   report: FidelityReport;
   stats: ImportStats;
   /**
+   * Addresses an importer already copied into the site, as old address and
+   * site path. The asset step adds them to `.flagstage/assets.json`.
+   */
+  assetRewrites?: Array<{ from: string; to: string }>;
+  /**
    * Set when page and asset bytes were streamed under this prefix
    * (`files/` plus the storage path). `body` may be empty until read back.
    */

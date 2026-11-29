@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { defaultFetch } from "./fetch-page";
 import { isPrivateAddress, publicFetch } from "./public-fetch";
 
 type Hop = { status: number; location?: string };
@@ -29,6 +30,23 @@ const resolve = async (host: string) => {
 };
 
 describe("public fetch", () => {
+  it("protects the default importer fetch from private addresses", async () => {
+    const original = globalThis.fetch;
+    let called = false;
+    globalThis.fetch = async () => {
+      called = true;
+      return new Response("private");
+    };
+    try {
+      await expect(defaultFetch("http://169.254.169.254/latest/meta-data/")).rejects.toThrow(
+        /not a public/
+      );
+      expect(called).toBe(false);
+    } finally {
+      globalThis.fetch = original;
+    }
+  });
+
   it.each([
     "127.0.0.1",
     "10.1.2.3",
@@ -54,6 +72,14 @@ describe("public fetch", () => {
     const page = await publicFetch({ fetch, resolve, env: {} })("https://www.example.com/a");
     expect(page?.status).toBe(200);
     expect(seen).toEqual(["https://www.example.com/a"]);
+  });
+
+  it("refuses a response whose declared size exceeds the public fetch limit", async () => {
+    const fetch = async () =>
+      new Response("x", { headers: { "content-length": String(32 * 1024 * 1024 + 1) } });
+    await expect(
+      publicFetch({ fetch, resolve, env: {} })("https://www.example.com/large")
+    ).rejects.toThrow(/32 MB/);
   });
 
   it.each([
