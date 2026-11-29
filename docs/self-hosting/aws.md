@@ -40,19 +40,22 @@ The web task role can describe the store, list its keys, and update them. The im
 
 A build writes the rules its plugins emit to `/_flagstage/edge.json`. After a site goes live, publish reads that file from the live prefix and writes it into the same key value store, under keys that carry the site's hostname. The viewer-request function reads them, so a rule applies on the deployed host, not only in preview and `pnpm dev:sites`. A redirect, a rewrite, and a query-string rewrite such as Pagination's `?offset=24` all work this way. A request is rewritten to the numbered file before CloudFront looks in its cache, so each page is cached under its own file.
 
-| Key               | Value                                           |
-| ----------------- | ----------------------------------------------- |
-| `@e:{host}`       | The kinds of rule the host has, from `r w q o`  |
-| `@r:{host}{path}` | `{status} {target}`                             |
-| `@w:{host}{path}` | The target path                                 |
-| `@q:{host}{path}` | JSON list of query-string rewrites for the path |
-| `@o:{host}`       | JSON list of origin routes, in order            |
+| Key                 | Value                                            |
+| ------------------- | ------------------------------------------------ |
+| `@e:{host}`         | The kinds of rule the host has, from `r p w q o` |
+| `@r:{host}{path}`   | `{status} {target}`, or `{status}q {target}`     |
+| `@p:{host}{prefix}` | The same, for a pattern with one `*` at the end  |
+| `@w:{host}{path}`   | The target path                                  |
+| `@q:{host}{path}`   | JSON list of query-string rewrites for the path  |
+| `@o:{host}`         | JSON list of origin routes, in order             |
+
+A `q` after the status, as in `301q`, passes the visitor's query string on to the target, which is what `keepQuery` asks for. A `@p:` key is a redirect for a pattern with one `*` at the end of its path, such as `/old/*`. The key holds the path before the `*`, with its trailing slash, and `$1` in the target is the rest of the path. The function looks up each directory the request sits in, longest first, so the longer pattern wins, and it never lets what `*` matched change the host of the target. These two are why the stack's function has to be redeployed before a site publishes a wildcard or `keepQuery` redirect: the previous function reads neither. Other patterns, a `?name=value` condition, and a `gone` rule are not compiled, and the Domains page refuses them on this host when you save.
 
 Every key names one hostname, so a site's rules cannot reach another site on the distribution. A site with no rules has no keys, and publish deletes keys that no rule produces any more. The key and value limits above apply, and publish checks them before the site goes live, so a site whose rules do not fit stays on its old live tree. A site that has a redirect and a rewrite for the same path gets the redirect.
 
 ### Origin routes
 
-An origin route keeps a path on an app you already run, such as a Next.js app, while Flagstage serves the rest of the host. A site turns on the Origin routes plugin in its Plugins page and lists routes: a path (`/app` for one path, `/app/*` for everything under it) and an origin (`https://app.example.com`, with an optional port and no path). Routes are per site, saved in the site's draft, and go live with Go live. A route wins over a Flagstage page at the same path, and over redirects and rewrites. The first route that matches is used. At most 16 routes fit one site's key.
+An origin route keeps a path on an app you already run, such as a Next.js app, while Flagstage serves the rest of the host. A site lists routes in the Domains page, under Routing: a path (`/app` for one path, `/app/*` for everything under it) and an origin (`https://app.example.com`, with an optional port and no path). Routes are per site, saved in the site's draft, and go live with Go live. A route wins over a Flagstage page at the same path, and over redirects and rewrites. The first route that matches is used. At most 16 routes fit one site's key.
 
 Two deployment shapes work.
 

@@ -12,6 +12,7 @@ import {
   removeRoute,
   replaceRedirect,
   routeChanges,
+  summarizeDomains,
   setRouteEnabled,
   updateRoute,
   withRoutes,
@@ -186,5 +187,77 @@ describe("redirects", () => {
     ]);
     expect(changes.removed).toBe(2);
     expect(redirectChanges(["/a /b"], null).rows[0]?.state).toBe("pending");
+  });
+});
+
+describe("summarizeDomains", () => {
+  const file = (plugins: Record<string, unknown>) => ({ version: 1 as const, plugins }) as never;
+  const routesEntry = (routes: unknown[], enabled = true) => ({ enabled, settings: { routes } });
+  const redirectsEntry = (
+    rules: string[],
+    extra: Record<string, unknown> = {},
+    enabled = true
+  ) => ({
+    enabled,
+    settings: { rules, ...extra }
+  });
+
+  it("has nothing pending when the draft matches the live site", () => {
+    const same = file({
+      "origin-routes": routesEntry([{ path: "/app/*", origin: "https://app.example.com" }]),
+      redirects: redirectsEntry(["/a /b"])
+    });
+    const summary = summarizeDomains(same, same);
+    expect(summary.routes.pending).toBe(false);
+    expect(summary.redirects.pending).toBe(false);
+  });
+
+  it("is pending for an added or dropped route and rule, or a changed option", () => {
+    const live = file({
+      "origin-routes": routesEntry([{ path: "/app/*", origin: "https://app.example.com" }]),
+      redirects: redirectsEntry(["/a /b"])
+    });
+    const draft = file({
+      "origin-routes": routesEntry([]),
+      redirects: redirectsEntry(["/a /b"], { keepQuery: false })
+    });
+    const summary = summarizeDomains(draft, live);
+    expect(summary.routes.pending).toBe(true);
+    expect(summary.routes.removed).toHaveLength(1);
+    expect(summary.redirects.pending).toBe(true);
+    expect(summary.redirects.optionsPending).toBe(true);
+    expect(summary.redirects.options).toEqual({
+      keepQuery: false,
+      slugChanges: true,
+      errorPages: true
+    });
+  });
+
+  it("is pending for everything while the site is not live", () => {
+    const draft = file({
+      "origin-routes": routesEntry([{ path: "/app/*", origin: "https://app.example.com" }]),
+      redirects: redirectsEntry(["/a /b"])
+    });
+    const summary = summarizeDomains(draft, null);
+    expect(summary.routes.pending).toBe(true);
+    expect(summary.redirects.pending).toBe(true);
+    expect(summarizeDomains(file({}), null).routes.pending).toBe(false);
+  });
+
+  it("notes rules that are saved but switched off, which apply nothing", () => {
+    const entry = (enabled: boolean) =>
+      file({
+        "origin-routes": routesEntry(
+          [{ path: "/app/*", origin: "https://app.example.com" }],
+          enabled
+        ),
+        redirects: redirectsEntry(["/a /b"], {}, enabled)
+      });
+    const off = summarizeDomains(entry(false), entry(false));
+    expect(off.routes.switchedOff).toBe(true);
+    expect(off.redirects.switchedOff).toBe(true);
+    expect(off.routes.pending).toBe(false);
+    expect(summarizeDomains(entry(false), entry(true)).routes.pending).toBe(true);
+    expect(summarizeDomains(entry(true), entry(true)).routes.switchedOff).toBe(false);
   });
 });

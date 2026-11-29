@@ -152,6 +152,8 @@ export {
   addRedirects,
   addRoute,
   checkRoute,
+  readRedirectLines,
+  readRedirectOptions,
   readRoutes,
   redirectChanges,
   redirectRows,
@@ -160,10 +162,13 @@ export {
   replaceRedirect,
   routeChanges,
   setRouteEnabled,
+  summarizeDomains,
   updateRoute,
   withRoutes,
   type ChangeState,
+  type DomainSummary,
   type OriginRoute,
+  type RedirectOptions,
   type RedirectInput,
   type RedirectRow
 } from "./domain-settings";

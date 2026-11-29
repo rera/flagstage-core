@@ -1,3 +1,6 @@
+import { ORIGIN_ROUTES_PLUGIN_ID } from "./builtin/origin-routes";
+import { REDIRECTS_PLUGIN_ID } from "./builtin/redirects";
+import type { PluginsFile } from "./config";
 import { parseOrigin, validOriginPath } from "./edge";
 import {
   addRules,
@@ -254,4 +257,85 @@ export function redirectChanges(
   const draftLines = new Set(rows.map((row) => formatRule(row.rule)));
   const removed = [...liveLines].filter((line) => !draftLines.has(line)).length;
   return { rows, removed };
+}
+
+export type RedirectOptions = { keepQuery: boolean; slugChanges: boolean; errorPages: boolean };
+
+const OPTION_NAMES = ["keepQuery", "slugChanges", "errorPages"] as const;
+
+/** Each option is on unless the settings turn it off, as the Redirects plugin reads them. */
+export function readRedirectOptions(settings: unknown): RedirectOptions {
+  const record = isRecord(settings) ? settings : {};
+  return {
+    keepQuery: record.keepQuery !== false,
+    slugChanges: record.slugChanges !== false,
+    errorPages: record.errorPages !== false
+  };
+}
+
+/** The rule lines in a plugin's raw settings, comments included. */
+export function readRedirectLines(settings: unknown): string[] {
+  const list = isRecord(settings) && Array.isArray(settings.rules) ? settings.rules : [];
+  return list.filter((line): line is string => typeof line === "string");
+}
+
+export type DomainSummary = {
+  routes: ReturnType<typeof routeChanges> & {
+    /** Saved, but the plugin entry is switched off, so none of it applies. */
+    switchedOff: boolean;
+    /** Anything differs from the live site. */
+    pending: boolean;
+  };
+  redirects: ReturnType<typeof redirectChanges> & {
+    options: RedirectOptions;
+    optionsPending: boolean;
+    switchedOff: boolean;
+    pending: boolean;
+  };
+};
+
+/**
+ * What the Domains page shows for a site's draft config against its live
+ * config. `live` is null while the site has no live snapshot.
+ */
+export function summarizeDomains(draft: PluginsFile, live: PluginsFile | null): DomainSummary {
+  const draftRoutes = draft.plugins[ORIGIN_ROUTES_PLUGIN_ID];
+  const draftRedirects = draft.plugins[REDIRECTS_PLUGIN_ID];
+  const liveRoutes = live?.plugins[ORIGIN_ROUTES_PLUGIN_ID];
+  const liveRedirects = live?.plugins[REDIRECTS_PLUGIN_ID];
+
+  const routeRows = readRoutes(draftRoutes?.settings);
+  const liveRouteRows = liveRoutes?.enabled === false ? [] : readRoutes(liveRoutes?.settings);
+  const routes = routeChanges(routeRows, live ? liveRouteRows : null);
+  const routesOff = draftRoutes?.enabled === false && routeRows.length > 0;
+
+  const draftLines = readRedirectLines(draftRedirects?.settings);
+  const liveLines =
+    liveRedirects?.enabled === false ? [] : readRedirectLines(liveRedirects?.settings);
+  const redirects = redirectChanges(draftLines, live ? liveLines : null);
+  const redirectsOff = draftRedirects?.enabled === false && redirects.rows.length > 0;
+  const options = readRedirectOptions(draftRedirects?.settings);
+  const liveOptions = readRedirectOptions(liveRedirects?.settings);
+  const optionsPending = OPTION_NAMES.some((name) => options[name] !== liveOptions[name]);
+
+  return {
+    routes: {
+      ...routes,
+      switchedOff: routesOff,
+      pending: routesOff
+        ? liveRouteRows.length > 0
+        : routes.rows.some((row) => row.state === "pending") || routes.removed.length > 0
+    },
+    redirects: {
+      ...redirects,
+      options,
+      optionsPending,
+      switchedOff: redirectsOff,
+      pending: redirectsOff
+        ? redirectRows(liveLines).length > 0
+        : redirects.rows.some((row) => row.state === "pending") ||
+          redirects.removed > 0 ||
+          optionsPending
+    }
+  };
 }

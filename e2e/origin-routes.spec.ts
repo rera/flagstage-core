@@ -88,31 +88,47 @@ test("a site keeps a path on another origin, and the live host passes the origin
   await signIn(page);
 
   await page.goto(`${siteBase}/plugins`);
-  const card = page.getByRole("listitem").filter({ hasText: "Origin routes" });
-  await expect(card.getByText("Off", { exact: true })).toBeVisible();
-  await card.getByRole("button", { name: "Turn on" }).click();
-  await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
-
+  await expect(page.getByRole("heading", { name: "Plugins", level: 2 })).toBeVisible();
+  await expect(page.getByRole("listitem").filter({ hasText: "Origin routes" })).toHaveCount(0);
   await page.goto(`${siteBase}/plugins/origin-routes`);
-  await expect(page.getByRole("heading", { name: "Origin routes", level: 2 })).toBeVisible();
-  const routes = page.getByRole("textbox", { name: "Routes" });
-  await routes.fill(JSON.stringify([{ path: "/api/*", origin: "https://10.0.0.1" }]));
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/\/settings\/domain\?tab=routing$/);
+
+  await expect(page.getByRole("heading", { name: "Domain", level: 2 })).toBeVisible();
+  const tabs = page.getByRole("navigation", { name: "Domain" });
+  await expect(tabs.getByRole("link")).toHaveText(["DNS", "Routing", "Redirects"]);
+  await expect(tabs.getByRole("link", { name: "Routing" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByText("No routes yet.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Apply changes" })).toHaveCount(0);
+
+  await page.getByRole("link", { name: "+ Add route" }).click();
+  const add = page.getByRole("form", { name: "Add route" });
+  await add.getByLabel("Path").fill("/api/*");
+  await add.getByLabel("Destination origin").fill("https://10.0.0.1");
+  await add.getByRole("button", { name: "Save route" }).click();
   await expect(page.getByText(/Use an address such as https:\/\/app.example.com/)).toBeVisible();
+  await expect(add.getByLabel("Path")).toHaveValue("/api/*");
 
-  await routes.fill(
-    JSON.stringify([{ path: "/api/*", origin: `http://127.0.0.1:${originPort}` }], null, 2)
-  );
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
-  await expect(routes).toHaveValue(/"path": "\/api\/\*"/);
-  await still(page, testInfo, "origin-routes-settings");
+  await add.getByLabel("Destination origin").fill(`http://127.0.0.1:${originPort}`);
+  await add.getByRole("button", { name: "Save route" }).click();
+  await expect(page.getByText("Saved to your draft. Apply changes to put it live.")).toBeVisible();
+  const row = page.getByRole("row").filter({ hasText: "/api/*" });
+  await expect(row.getByText("Pending", { exact: true })).toBeVisible();
+  await expect(row.getByText(`http://127.0.0.1:${originPort}`)).toBeVisible();
+  const bar = page.getByRole("region", { name: "Apply changes" });
+  await expect(bar).toContainText("1 change is waiting.");
+  await still(page, testInfo, "domains-routing-pending");
 
-  await page.goto(`${siteBase}/edit`);
-  const publish = page.getByRole("button", { name: "Publish now", exact: true });
-  await expect(publish).toBeVisible();
-  await publish.click();
-  await expect(publish).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole("region", { name: "Apply changes" })).toBeVisible();
+  await bar.getByRole("button", { name: "Apply changes" }).click();
+  await expect(page.getByText("Applied. The site is live with these changes.")).toBeVisible({
+    timeout: 60_000
+  });
+  await expect(
+    page.getByRole("row").filter({ hasText: "/api/*" }).getByText("Applied", { exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole("region", { name: "Apply changes" })).toHaveCount(0);
+  await still(page, testInfo, "domains-routing-applied");
 
   const home = await page.request.get(`${live}/`);
   expect(home.status()).toBe(200);
