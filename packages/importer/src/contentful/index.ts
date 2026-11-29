@@ -18,5 +18,5 @@ export {
 } from "./config";
 export { dryRun, inspectSpace, formatDryRun, type DryRunReport, type TypeSummary } from "./dryrun";
 export { registerEmbedRenderer, type EmbedRenderer } from "./embeds";
-export { handOffAreas, type DetectedArea } from "./areas";
+export { ENTRY_SOURCE_KIND, entrySource, type DetectedArea } from "./areas";
 export { CdaClient, ContentfulApiError, type ApiFetch } from "./client";
