@@ -274,6 +274,10 @@ edge: () => [
 
 A `query-rewrite` serves a numbered file for a query-string URL and leaves the visitor's URL alone. `?offset=24` with a size of 12 is page 3. Page one is the path itself.
 
+A `redirect` or `gone` rule can use patterns. `*` matches any run of characters, slashes included, and each one is `$1`, `$2`, and so on in `to`: `/old/*` to `/new/$1` sends `/old/a/b` to `/new/a/b`. A `$1` can fill in the path of a target on another site, never its host: a request whose capture would change the host does not match. A `?name=value` suffix on `from` also requires that query parameter, so `/?p=42` can be a redirect. `keepQuery` carries the visitor's query string to the target. The first rule that matches wins, so put exact rules before patterns. A `gone` rule answers 410. `response-header` adds a header to every response except on the hosts in `unlessHosts`, which is how a site sends `X-Robots-Tag: noindex` from every host that is not the live one. `edgeHeaders(rules, host)` reads those.
+
+A host that serves the site answers a path with no file with the site's `404.html` and a 404 status, and a `gone` path with `410.html` and a 410. The app's preview routes and `pnpm dev:sites` do. The Redirects plugin builds both pages when the site has none.
+
 An `origin` rule passes a path to another origin and returns that origin's response as it is. `path` is an exact path (`/app`) or a prefix (`/app/*`) with at least one segment, and `origin` is `https://host` with an optional port. `http` is accepted for `localhost`, so a route can be tried on a development machine. An origin rule wins over every other rule, and the first one that matches is used. `resolveOrigin(rules, pathname)` finds it. A static preview has nothing to pass the request to, so `resolveEdge` ignores origin rules.
 
 The build writes the rules to `/_flagstage/edge.json`. `resolveEdge(rules, pathname, query)` applies the rest. The app's preview and live-preview routes do, and so does `pnpm dev:sites`, which also proxies origin routes. On AWS, publish compiles the file into the CloudFront key value store after a site goes live, and the viewer-request function applies it. See [Plugin edge rules and origin routes](self-hosting/aws.md#plugin-edge-rules-and-origin-routes).
@@ -455,25 +459,27 @@ Set it per import in `import_run.options`: `{ "discovery": { "sample": 200 } }` 
 
 ### `importHints`
 
-By default the accepted claims' `config` are merged, highest confidence first, and the plugin is turned on. A plugin that needs more defines `importHints(claims, ctx)`, which can read every page with `ctx.readPage(path)` and see `ctx.paths`. It returns `{ enabled?, settings?, note? }`, or null to decline. A declined plugin's claims, and their replacements, are dropped. Settings that fail the plugin's schema drop the plugin the same way, and `discovery.json` says so.
+By default the accepted claims' `config` are merged, highest confidence first, and the plugin is turned on. A plugin that needs more defines `importHints(claims, ctx)`, which can read every page with `ctx.readPage(path)` and see `ctx.paths`. `ctx.existing` is the plugin's settings from before the import, when the site had an entry, so a plugin can add to what is there instead of replacing it, and `ctx.existingSource` says whether an earlier import or a person set it. It returns `{ enabled?, settings?, merge?, note? }`, or null to decline. `merge: true` says the settings only add to `ctx.existing`, so they may be applied to an entry a person set (see [Re-imports](#re-imports)). A declined plugin's claims, and their replacements, are dropped. Settings that fail the plugin's schema drop the plugin the same way, and `discovery.json` says so.
 
 ### Re-imports
 
 Discovery reads the registry as it is when it runs. A plugin added after the first import finds its content on the next run, and `rediscoverFiles(files, { importer })` runs discovery on a stored snapshot's source with no new crawl. `discovery.json` records which plugins ran and their versions, so the report names the plugins that are new or have a new `version`, in `learned`.
 
-A `runImport` call takes `existingPlugins`, the site's current config. An entry whose `source` is `manual` is not changed, though its claims still replace regions. An entry from an earlier import is refreshed. An entry for a plugin that found nothing is left as it was.
+A `runImport` call takes `existingPlugins`, the site's current config. An entry whose `source` is `manual` is not changed, though its claims still replace regions. The one exception is a plugin whose `importHints` returns `merge: true`: its settings, built on `ctx.existing`, are applied to the entry, which keeps its `source` and `enabled`. An entry from an earlier import is refreshed. An entry for a plugin that found nothing is left as it was.
 
 ## Plugins that ship with Core
 
-| Id              | Label         | What it does                                                                 |
-| --------------- | ------------- | ---------------------------------------------------------------------------- |
-| `forms`         | Forms         | Submissions and notification emails for the site's forms                     |
-| `pagination`    | Pagination    | Dated pages as paged lists, in four modes, at path or query-string addresses |
-| `embeds`        | Embeds        | YouTube and Vimeo videos that become a player when a visitor presses play    |
-| `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category           |
-| `search`        | Search        | A search box over an index built at publish, native or in Algolia            |
-| `live`          | Live feed     | Newest-first feed and poller for posts that publish often, like a live blog  |
-| `origin-routes` | Origin routes | Selected paths, such as `/app/*`, that stay on an existing app origin        |
+| Id              | Label         | What it does                                                                                             |
+| --------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
+| `forms`         | Forms         | Submissions and notification emails for the site's forms                                                 |
+| `pagination`    | Pagination    | Dated pages as paged lists, in four modes, at path or query-string addresses                             |
+| `embeds`        | Embeds        | YouTube and Vimeo videos that become a player when a visitor presses play                                |
+| `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category                                       |
+| `search`        | Search        | A search box over an index built at publish, native or in Algolia                                        |
+| `seo`           | SEO           | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
+| `redirects`     | Redirects     | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
+| `live`          | Live feed     | Newest-first feed and poller for posts that publish often, like a live blog                              |
+| `origin-routes` | Origin routes | Selected paths, such as `/app/*`, that stay on an existing app origin                                    |
 
 They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
 
@@ -563,6 +569,26 @@ The server sends the admin key only to the configured app's exact HTTPS Algolia 
 The box asks Algolia only when a visitor submits a query, so a site that uses it should name Algolia in its privacy policy.
 
 Discovery claims a same-site search form: one with `role="search"`, a `search` address, a single `search` field, or a single text field named `q`, `s`, `search`, `query`, `keyword`, or `term`. A form that posts to another service, or has other fields (email, password, a message), is left alone. It also looks for an Algolia script or an inline `algoliasearch('APP', ...)`, `indexName`, or `initIndex` call and fills `algoliaAppId` and `algoliaIndex`, never a key. An import leaves the provider on native and Search off unless a form was replaced, so an import cannot point the site at an index it cannot yet write to. The old Algolia scripts stay in the page.
+
+### SEO
+
+SEO keeps search indexing intact when a site moves to Flagstage. It needs one setting to be useful: `origin`, the address of the live site, such as `https://www.example.com`. Discovery sets it from the canonical links of the imported pages (the home page's, or else the origin most pages name), or from the address the site was imported from, and sets `productionHosts` to that host. Edit both on the plugin's page.
+
+- Sitemaps are built from the pages of each build, so a publish regenerates them. `sitemap.xml` is an index. Each collection has its own file, `sitemap-{collection}.xml`, split at 50,000 URLs. A collection is the first part of the address (`groupBy` `path`) or the page's section (`section`). A page is left out when it has `noindex` or a canonical link that names another page. The site's own `404.html` and `410.html` are left out too.
+- The news sitemap, `news-sitemap.xml`, lists NewsArticle pages dated within `newsMaxAgeDays` (default 2), in the Google News format. A page is a NewsArticle when its JSON-LD says so, or when a `schemas` rule says so.
+- `robots.txt` allows crawling, lists `disallow` paths, and names the sitemap. A site that has its own `robots.txt` keeps it.
+- A canonical link is added to a page that has none, from `origin` and the page's address.
+- JSON-LD is added when the page does not already carry that type. `schemas` maps an address pattern to `Article`, `NewsArticle`, `BlogPosting`, `Event`, or `Person`, such as `{ "match": "/events/*", "type": "Event" }`. Without a rule, a page with `og:type` article is an Article and `profile` is a Person. Article data comes from the page's title, description, image, dates, section, tags, and `article:author`. An Event needs a start date, from `event:start_time` or the page's first `<time datetime>`, and reads `event:end_time` and `event:location`. A Person reads `profile:first_name` and `profile:last_name`. BreadcrumbList is built from the page's address, so the names of folders come from the path.
+- Every host that is not the live host or in `productionHosts` sends `X-Robots-Tag: noindex, nofollow`. Until `origin` or `productionHosts` is set, every host sends it. Turn it off with `noindexOtherHosts`.
+
+### Redirects
+
+Redirects holds a site's rules in its own settings, so they travel with the site's snapshot and no site shares a limit with another. `rules` takes one rule per line: the old path, the new path, and an optional status. `/old/* /new/$1`, `/tmp /here 302`, and `/removed 410` are rules. A line can also be a CSV row, so a pasted spreadsheet works. Settings that do not parse fail to save and name the line.
+
+- The editor has tools to add a rule, remove one, or import a map. A map is JSON (a list of `{ from, to, status }`, or an object of old paths to new) or CSV. `parseRedirectMap` reads the same formats for code.
+- An import hands the importer's redirects to discovery as one page with `source.kind` `redirect-map`. The plugin turns them into rules, keeps the rules of earlier imports, points an older rule at the newest address, and drops a rule for an address a page now has. A Contentful import emits one when a slug changes, so the old address answers with a 301 after a re-import. When a person has edited the rules, a re-import only adds: a rule for an address that has none is appended, and every line a person wrote stays as it is, even where the importer names another target. The redirects the importer records for the host's own redirect store are unchanged.
+- When an edit moves a page, the same snapshot adds a 301 from the old address. A page counts as moved when the edit removed it and added one with the same bytes, or the same title or first heading, and each has one match. A deleted page has no redirect. `slugChanges` turns this off.
+- `404.html` and `410.html` are built unless the site has its own, so an editor can restyle them by editing those files. `notFoundTitle`, `notFoundMessage`, `goneTitle`, and `goneMessage` set the words of the built ones.
 
 ### Live feed
 
@@ -664,4 +690,5 @@ COPY plugins /srv/plugins
 
 - `publish` runs when a live tree is synced. A site whose plugins have no `publish` hook pays for one read of its plugin config.
 - `generate` receives `changed`. A full build sets `all`. The incremental build used by publish runs plugin hooks too and passes the pages it rebuilt or removed, with `all` false. It still calls `generate` with the whole index and writes every file, and only the files whose bytes differ are published, so a plugin that uses `changed` may skip work but must not leave a file out. A plugin that reads a file in `generate` gets the current source. The incremental build is used only while the plugin config and each plugin's `version` are the same as in the last build, so bump `version` when `index` or `transform` change. Facts a plugin adds with `index` are kept between builds as JSON.
+- On CloudFront, publish compiles exact `redirect` and `rewrite` rules, `query-rewrite`, and `origin` rules. Patterns, a `?name=value` condition on `from`, `keepQuery`, `gone`, `response-header`, and the `404.html` and `410.html` pages are applied by the app's preview routes and `pnpm dev:sites` only. Until the stack applies them, a CloudFront host does not send the noindex header, serve the custom error pages, or follow the plugin's wildcard redirects.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.

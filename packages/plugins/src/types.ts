@@ -82,9 +82,28 @@ export type GenerateContext<S> = HookContext<S> & {
 export type EdgeRule =
   | {
       kind: "redirect";
+      /**
+       * A path. `*` matches any run of characters, slashes included, and each
+       * one is `$1`, `$2`, and so on in `to`. A `?name=value` suffix also
+       * requires those query parameters.
+       */
       from: string;
       to: string;
       status?: 301 | 302 | 307 | 308;
+      /** Carry the visitor's query string over to the target. */
+      keepQuery?: boolean;
+    }
+  | {
+      /** Answer with 410 Gone and the site's `410.html`. `from` follows the redirect pattern rules. */
+      kind: "gone";
+      from: string;
+    }
+  | {
+      /** Add a header to every response, except on the listed hosts. */
+      kind: "response-header";
+      name: string;
+      value: string;
+      unlessHosts?: string[];
     }
   | {
       kind: "rewrite";
@@ -321,6 +340,10 @@ export type ImportHintContext = {
   paths: readonly string[];
   /** Read one page's HTML. Use it for measurements across pages. */
   readPage(path: string): string | null;
+  /** The plugin's settings for this site from before the import, when it had an entry. */
+  existing?: Record<string, unknown>;
+  /** Who set `existing`: an earlier import, or a person. */
+  existingSource?: "import" | "manual";
 };
 
 export type ImportHint = {
@@ -328,6 +351,11 @@ export type ImportHint = {
   enabled?: boolean;
   /** A patch over the plugin's defaults. Checked with the plugin's settings schema. */
   settings?: Record<string, unknown>;
+  /**
+   * `settings` add to `existing` without changing what a person set, so they
+   * are applied to a person's entry too. That entry keeps its `source` and `enabled`.
+   */
+  merge?: boolean;
   /** Extra note for the import report. */
   note?: string;
 };

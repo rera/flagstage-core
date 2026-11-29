@@ -74,6 +74,10 @@ export function planEdgeKeys(
       desired.set(key, value);
     };
     for (const rule of rules) {
+      // The function looks redirects up by exact path, so patterns and query
+      // conditions would only be keys that never match.
+      if (rule.kind === "gone" || rule.kind === "response-header") continue;
+      if (rule.kind === "redirect" && /[*?]/.test(rule.from)) continue;
       // A request path always starts with "/". Without it, the host and the
       // path would run together and could spell another hostname's key.
       if (
