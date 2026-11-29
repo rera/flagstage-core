@@ -100,12 +100,12 @@ const LEGACY_HITS = [
   {
     page: "index.html",
     kind: "form-action",
-    detail: 'Form action "https://forms.grove.co.uk/join" still points at the imported site.'
+    detail: 'Form action "https://forms.example.co.uk/join" still points at the imported site.'
   },
   {
     page: "index.html",
     kind: "formaction",
-    detail: 'Button formaction "https://grove.co.uk/save" still points at the imported site.'
+    detail: 'Button formaction "https://example.co.uk/save" still points at the imported site.'
   },
   {
     page: "index.html",
@@ -404,19 +404,19 @@ describe("publish checks on go-live", () => {
       accountId: "acct-legacy",
       name: "Grove",
       slug: "grove",
-      sourceUrl: "https://www.grove.co.uk",
+      sourceUrl: "https://www.example.co.uk",
       status: "importing"
     });
     await db.insert(importRun).values({
       id: "run-legacy",
       siteId: "site-legacy",
-      sourceUrl: "https://www.grove.co.uk",
+      sourceUrl: "https://www.example.co.uk",
       status: "queued"
     });
     const bad = `<!doctype html><html><body><h1>Grove</h1>
-<form action="https://forms.grove.co.uk/join" method="post"><input type="email" name="email"></form>
+<form action="https://forms.example.co.uk/join" method="post"><input type="email" name="email"></form>
 <form action="https://formspree.io/f/abc" method="post"><input type="email" name="email"></form>
-<form action="https://other.co.uk/join" method="post"><button type="submit" formaction="https://grove.co.uk/save">Save</button></form>
+<form action="https://other.co.uk/join" method="post"><button type="submit" formaction="https://example.co.uk/save">Save</button></form>
 <form action="/search" method="get"><input type="search" name="q"></form>
 </body></html>`;
     const clean = `<!doctype html><html><body><h1>Grove</h1>
