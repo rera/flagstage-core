@@ -22,6 +22,8 @@ export type ImageInfo = {
   width?: number;
   height?: number;
   contentType?: string;
+  /** False when no sized copy can be made of it, such as an animated image. Its size is still used. */
+  resizable?: boolean;
 };
 
 export type OptimizeContext = {
@@ -188,7 +190,7 @@ function resolveStored(src: string, ctx: OptimizeContext): Resolved | null {
   const path = storedPathOf(src.trim(), ctx.pageUrl, ctx.assets);
   const info = path ? ctx.lookup(path) : undefined;
   if (!path || !info?.sha256 || !info.width || !info.height) return null;
-  if (info.width < MIN_VARIANT_WIDTH) return null;
+  if (info.width < MIN_VARIANT_WIDTH || info.resizable === false) return null;
   const format = resizableFormat(sourceFormatOf(path, info.contentType));
   return format ? { path, info, format } : null;
 }

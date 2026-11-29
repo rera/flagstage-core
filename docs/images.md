@@ -85,9 +85,9 @@ Every site has these defaults. To change them, use the Images page of the site's
 | `providers`   | `[]`                              | Image hosts that resize from a URL parameter, as `{ host, param }`. Their images get a `srcset` and are not copied.                    |
 | `resizer`     | empty                             | An address with `{src}` and `{width}`. When set, stored images use that service and publish makes no copies of its own.                |
 
-Set `"enabled": false` on the `images` entry to turn the whole pipeline off for a site.
+Set `"enabled": false` on the `images` entry to turn the whole pipeline off for a site. Pages are no longer rewritten. Sized copies that a page already names, such as those an import wrote into the source, are still published, so no image breaks.
 
-To leave one image exactly as written, add `data-flagstage-image="off"` to the `<img>` or the `<picture>`. It still counts as one of the body images, so the image after it is lazy.
+To leave one image exactly as written, add `data-flagstage-image="off"` to the `<img>` or the `<picture>`. It still counts as one of the body images, so the image after it is lazy. An image with `data-src`, `data-srcset`, `data-lazy-src`, or `data-original`, which a lazy-loading script fills in, is left alone the same way. An animated image gets dimensions and loading but no copies, because a copy would keep only the first frame.
 
 Wrapping an `<img>` in a `<picture>` changes the DOM, so a style rule such as `.card > img` no longer matches. Write `.card img`, or opt the image out.
 
