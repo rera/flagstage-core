@@ -1,13 +1,25 @@
 import { z } from "zod";
 
+import { findAreas } from "../areas";
 import { decodeEntities, escapeHtml, extractPageFacts, publicUrl } from "../facts";
 import { registerPlugin } from "../registry";
-import type { ClientModule, Claim, EdgeRule, GeneratedFile, PageFacts, SiteIndex } from "../types";
+import type {
+  ClientModule,
+  Claim,
+  DiscoverClaim,
+  EdgeRule,
+  GeneratedFile,
+  PageFacts,
+  SiteIndex
+} from "../types";
 
 export const PAGINATION_PLUGIN_ID = "pagination";
 
 /** A site that has this file is served by the older listing engine, and this plugin stands down. */
 const LEGACY_LISTINGS = ".flagstage/listings.json";
+
+/** Area kinds an importer uses for a list of links to other pages. */
+const LIST_AREAS = ["related", "listing", "pagination"];
 
 const MODES = ["numbered", "prev-next", "load-more", "infinite"] as const;
 const SCHEMES = ["path", "offset", "page"] as const;
@@ -820,7 +832,7 @@ export const paginationPlugin = registerPlugin({
         : [];
     },
     discover(page) {
-      const claims = [];
+      const claims: DiscoverClaim[] = [];
       const facts = extractPageFacts(page.path, page.html);
       if (parseTime(facts.date) !== null) {
         claims.push({
@@ -873,6 +885,15 @@ export const paginationPlugin = registerPlugin({
               : {})
           },
           evidence: `${pager.evidence} (${page.path})`
+        });
+      }
+      for (const area of findAreas(page.html, LIST_AREAS)) {
+        claims.push({
+          confidence: 0.6,
+          region: area.region,
+          label: "list-area",
+          config: {},
+          evidence: `A list of links the importer left in ${page.path} (${area.id}).`
         });
       }
       return claims;
