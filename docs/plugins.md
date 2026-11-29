@@ -437,7 +437,7 @@ Forms was the hard-coded card on the Plugins page. It is the first plugin on the
 
 ### Pagination
 
-Pagination builds lists of dated pages: a News list, a list per section, a list per tag. It replaces the pager and the starter listing defaults that the importer used to write.
+Pagination builds lists of dated pages: a News list, a list per section, a list per tag. It replaces the pager and the listing file that the importer used to write. An import sets it up from the lists it measured on the crawled site, so the page sizes and addresses stay as they were.
 
 | Setting     | Values                                   | Meaning                                                                       |
 | ----------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
@@ -455,10 +455,14 @@ Pagination builds lists of dated pages: a News list, a list per section, a list 
 - With stable numbering, the list's own address shows the newest full page, and the landing is not a numbered page. Stable numbering needs the `path` scheme.
 - Every page gets a canonical link and `rel=prev` and `rel=next`.
 - Load more and infinite scroll write `{base}/page/{n}/fragment.html` files and one small client module. The link to the next page works with no script, and the script appends the next fragment.
-- The template uses the listing syntax: `<!--#listing item -->` repeats an item, and `<!--#listing pager -->` is where the pager goes. A template with `prev` and `next` blocks and no pager marker keeps those blocks.
+- The template uses the listing syntax: `<!--#listing item -->` repeats an item, and `<!--#listing pager -->` is where the pager goes. A template with `prev` and `next` blocks and no pager marker keeps those blocks. `prev` is the page numbered one less, which is the newer page with fresh numbering and the older page with stable numbering.
 - Pages with no date are left out. A site that has `.flagstage/listings.json` is served by the older engine, and Pagination stands down.
 
-Discovery turns Pagination on when a site has two or more dated pages. It reads crawled pagers for the mode and address style. With at least two distinct `?offset=` boundaries, it infers page size from their common interval; one offset alone does not provide enough evidence to guess. The importer measures nothing else about pagers.
+Discovery turns Pagination on when a site has two or more dated pages. It reads crawled pagers for the mode and address style. With at least two distinct `?offset=` boundaries, it infers page size from their common interval; one offset alone does not provide enough evidence to guess.
+
+With no pager to read it starts a News list at `/news`. It adds a section list only when at least two dated pages name a section, and a tag list only when at least two have tags. They are ordinary entries in `groups`, so a site turns one off by removing it.
+
+When the importer measures a site's own list pages (see [Listings](importers.md#listings)), it hands them to the plugin with `measuredListSettings(lists)`. The plugin turns them into `pageSize`, `numbering`, `urlScheme`, and one `groups` entry per list, so the importer knows nothing of the plugin's schema. Newest-first lists get fresh numbering and oldest-first lists get stable numbering, so a crawled page number is the same page here, and a crawled `?page=` or `?offset=` address is still served.
 
 ### Embeds
 
@@ -535,6 +539,6 @@ COPY plugins /srv/plugins
 
 ## What is not wired yet
 
-- `generate` receives `changed`, and a full build always sets `all`. The incremental build in the open pull requests for #55 does not call plugin hooks yet. When it does, it passes the narrower set.
+- `generate` receives `changed`. A full build sets `all`. The incremental build used by publish runs plugin hooks too and passes the pages it rebuilt or removed, with `all` false. It still calls `generate` with the whole index and writes every file, and only the files whose bytes differ are published, so a plugin that uses `changed` may skip work but must not leave a file out. A plugin that reads a file in `generate` gets the current source. The incremental build is used only while the plugin config and each plugin's `version` are the same as in the last build, so bump `version` when `index` or `transform` change. Facts a plugin adds with `index` are kept between builds as JSON.
 - Edge rules are written to `/_flagstage/edge.json` and applied by the app's preview routes and `pnpm dev:sites`. Compiling them into the CloudFront viewer-request function and the key value store is a change to the stack, and is not part of this work.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.

@@ -203,20 +203,34 @@ On the first Go live, a page that inlines or drops an include is reported as dri
 
 ## Listings
 
-When the import finds article pages, it writes `_templates/listing.html`. When it also measures the site's own list pages, it writes `.flagstage/listings.json`. Otherwise the [Pagination plugin](plugins.md#pagination) builds the lists.
+Lists are the [Pagination plugin](plugins.md#pagination)'s. The import writes `_templates/listing.html` when it finds article pages, and sets up the plugin in `.flagstage/plugins.json`. It does not write `.flagstage/listings.json`.
 
-If the crawl has listing pages (a page that mostly links to dated articles, plus its paginated siblings), the file uses the measured page size for each group and that list's output paths. The template keeps the crawled item card and pager. Header and footer stay includes. A newest-first numbered URL whose articles would move is stored as a 301 to the landing page, and the crawled list is removed from the source. A list that is not covered stays as a normal page and is named in the fidelity report (`uncertain`, kind `listing`).
+If the crawl has listing pages (a page that mostly links to dated articles, plus its paginated siblings), the importer measures them and writes the result as Pagination settings: a list for each measured group, with its own `pageSize`, and the `numbering` and `urlScheme` that keep the crawled page numbers.
+
+| The crawled list                        | Pagination setting                                | Its pages                                                 |
+| --------------------------------------- | ------------------------------------------------- | --------------------------------------------------------- |
+| Newest first, `/news/page/2/`           | `numbering: fresh`, `urlScheme: path`             | The same addresses, with no redirect                      |
+| Newest first, `?page=2` or `?offset=12` | `numbering: fresh`, `urlScheme: page` or `offset` | The same addresses, served by an edge rule                |
+| Oldest first, any address               | `numbering: stable`, `urlScheme: path`            | `/news/page/2/`. Page 1 is the oldest and keeps its items |
+
+A crawled address that the plugin does not serve (`/news/page/2.html`, `/news/2/`, or `?page=2` on a stable list) becomes a 301 to the same page. A crawled page that the plugin writes at the same address is replaced, and the baseline counts it as covered. Numbering and address scheme are site-wide, taken from the first list measured. A list that was numbered the other way cannot keep its page numbers, so its numbered pages are 301s to its landing page, and the fidelity report says so. A list that is not covered stays as a normal page and is named in the fidelity report (`uncertain`, kind `listing`).
+
+The template keeps the crawled item card and pager. Header and footer stay includes. The pager links are oriented by page number: on a newest-first list, "Older" is the `next` link, because the next page number is older.
 
 A list whose measurements disagree is sent to `decide` in `@flagstage/ai`. Which model runs, whether it runs, and the confidence threshold are the platform importer settings in the database. The default model is Claude Haiku 4.5 on Bedrock (`global.anthropic.claude-haiku-4-5-20251001-v1:0`). The default threshold is 0.6. A platform admin changes the settings. There is no environment variable. When the decision model is off, the measured guess is used. The reply is kept only when the page size and the item selector match the crawl. If the model is unavailable or the reply does not match, the measured guess is used and the report says the decision was low confidence.
 
-If no list can be measured, the importer writes no listings file. The Pagination plugin finds the dated pages itself, turns on with the starter defaults (page size 24, News at `/news`, sections at `/sections/{section}`, and tags at `/tags/{tag}`), and takes over the pager. Its discovery reads the crawled pagers, so a site that paged with `?offset=12` keeps that address style and page size. The starter listing template holds `<!--#listing pager -->` where the plugin draws the pager. A site that has `.flagstage/listings.json` keeps using the older engine, and the plugin stands down.
+If the Pagination entry of an earlier import was changed by hand (`source: manual`), the import leaves it and the crawled lists as they are.
+
+If no list can be measured, the plugin's own discovery sets it up. It finds the dated pages, reads the crawled pagers, and turns on with page size 24 and a News list at `/news`. A site that paged with `?offset=12` keeps that address style and page size. A list per section (`/sections/{section}`) is added only when at least two dated pages name a section, and a list per tag (`/tags/{tag}`) only when at least two have tags. They are entries in `groups`, so the site owner turns one off by removing it on the plugin's page. The starter listing template holds `<!--#listing pager -->` where the plugin draws the pager.
+
+A site that already has `.flagstage/listings.json` from an earlier import keeps using the older listing engine, and the plugin stands down for it. The older engine reads dates from the HTML, numbers pages from the oldest, and rewrites only the newest page and the landing when an article is added. A new import does not write that file.
 
 Edit `pageSize` on a group to change that list. For example, `"pageSize": 10` on the news group shows 10 per page.
 
 The build reads dates from the HTML. JSON-LD `Article`, `NewsArticle`, and `BlogPosting` supply `headline`, `datePublished`, `articleSection`, `keywords`, and `description` or `image` when those are present. Missing fields fall back to `og:title`, `article:published_time`, `article:section`, and `article:tag`. A page with no date is left out.
 
-Articles sort oldest first by date, then url. Page 1 is the oldest page. The highest page is the newest partial page, and the landing path (for example `/news/index.html`) shows that page. Within a page the newest item is first. Publishing one new article rewrites the newest page and the landing, not every page.
-
 The listing template repeats one item inside `<!--#listing item -->` … `<!--#listing /item -->`. Optional `<!--#listing prev -->` and `<!--#listing next -->` blocks are the pager. `{{title}}` is the group title, `{{heading}}` and `{{url}}` are the article, and `{{prev}}` and `{{next}}` are the links. Values are escaped. The include directives stay, so the header and footer are the shared files. Generated pages are written only under the build output.
+
+Editing one article changes its list pages only. With stable numbering an edit changes the one numbered page that holds the article, and the landing when the article is among the newest. With fresh numbering a new article moves every page of the lists it is in, and an edit to an old one changes one. Publish builds incrementally: it reads the changed pages and the files the plugins ask for, and keeps the other pages' index records from the last build.
 
 Preview and the live host do not serve `_inc/`, `_templates/`, or `.flagstage/`.
