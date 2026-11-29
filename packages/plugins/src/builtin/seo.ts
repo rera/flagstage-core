@@ -47,7 +47,7 @@ const settingsSchema = z.object({
     .boolean()
     .default(true)
     .describe("Add a canonical link to pages that do not have one. Needs the live address."),
-  jsonLd: z
+  structuredData: z
     .boolean()
     .default(true)
     .describe("Add structured data (JSON-LD) to pages that do not have it for their type."),
@@ -497,7 +497,7 @@ function enhance(html: string, path: string, settings: Settings): string {
   if (settings.canonical && settings.origin && seo.canonical === "" && !seo.noindex) {
     parts.push(`<link rel="canonical" href="${escapeHtml(self)}">`);
   }
-  if (settings.jsonLd && !seo.noindex) {
+  if (settings.structuredData && !seo.noindex) {
     const facts = extractPageFacts(path, html);
     const meta = metaMap(html);
     const has = new Set(seo.types);

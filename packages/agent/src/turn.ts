@@ -712,16 +712,19 @@ export async function approveChange(input: {
       siteId: request.siteId,
       parentSnapshotId: live,
       parentManifest: parent,
-      changes: input.appOrigin
-        ? await withBeacon({
-            changes: rebuilt,
-            parent,
-            source,
-            enabled: sites[0]?.analyticsEnabled !== false,
-            appOrigin: input.appOrigin,
-            siteId: request.siteId
-          })
-        : rebuilt
+      changes: await withMoveRedirects(
+        input.appOrigin
+          ? await withBeacon({
+              changes: rebuilt,
+              parent,
+              source,
+              enabled: sites[0]?.analyticsEnabled !== false,
+              appOrigin: input.appOrigin,
+              siteId: request.siteId
+            })
+          : rebuilt,
+        source
+      )
     });
   }
   const nextRows = await input.db.select().from(snapshot).where(eq(snapshot.id, nextId)).limit(1);

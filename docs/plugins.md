@@ -254,6 +254,10 @@ edge: () => [
 
 A `query-rewrite` serves a numbered file for a query-string URL and leaves the visitor's URL alone. `?offset=24` with a size of 12 is page 3. Page one is the path itself.
 
+A `redirect` or `gone` rule can use patterns. `*` matches any run of characters, slashes included, and each one is `$1`, `$2`, and so on in `to`: `/old/*` to `/new/$1` sends `/old/a/b` to `/new/a/b`. A `?name=value` suffix on `from` also requires that query parameter, so `/?p=42` can be a redirect. `keepQuery` carries the visitor's query string to the target. The first rule that matches wins, so put exact rules before patterns. A `gone` rule answers 410. `response-header` adds a header to every response except on the hosts in `unlessHosts`, which is how a site sends `X-Robots-Tag: noindex` from every host that is not the live one. `edgeHeaders(rules, host)` reads those.
+
+A host that serves the site answers a path with no file with the site's `404.html` and a 404 status, and a `gone` path with `410.html` and a 410. The app's preview routes and `pnpm dev:sites` do. The Redirects plugin builds both pages when the site has none.
+
 The build writes the rules to `/_flagstage/edge.json`. `resolveEdge(rules, pathname, query)` applies them. The app's preview and live-preview routes do, and so does `pnpm dev:sites`. See [What is not wired yet](#what-is-not-wired-yet) for CloudFront.
 
 ## Editor tools and skills
@@ -412,7 +416,7 @@ Set it per import in `import_run.options`: `{ "discovery": { "sample": 200 } }` 
 
 ### `importHints`
 
-By default the accepted claims' `config` are merged, highest confidence first, and the plugin is turned on. A plugin that needs more defines `importHints(claims, ctx)`, which can read every page with `ctx.readPage(path)` and see `ctx.paths`. It returns `{ enabled?, settings?, note? }`, or null to decline. A declined plugin's claims, and their replacements, are dropped. Settings that fail the plugin's schema drop the plugin the same way, and `discovery.json` says so.
+By default the accepted claims' `config` are merged, highest confidence first, and the plugin is turned on. A plugin that needs more defines `importHints(claims, ctx)`, which can read every page with `ctx.readPage(path)` and see `ctx.paths`. `ctx.existing` is the plugin's settings from before the import, when the site had an entry, so a plugin can add to what is there instead of replacing it. It returns `{ enabled?, settings?, note? }`, or null to decline. A declined plugin's claims, and their replacements, are dropped. Settings that fail the plugin's schema drop the plugin the same way, and `discovery.json` says so.
 
 ### Re-imports
 
@@ -422,12 +426,14 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 
 ## Plugins that ship with Core
 
-| Id           | Label      | What it does                                                                 |
-| ------------ | ---------- | ---------------------------------------------------------------------------- |
-| `forms`      | Forms      | Submissions and notification emails for the site's forms                     |
-| `pagination` | Pagination | Dated pages as paged lists, in four modes, at path or query-string addresses |
-| `embeds`     | Embeds     | YouTube and Vimeo videos that become a player when a visitor presses play    |
-| `tags`       | Tags       | Marketing and tracking tags, gated and ordered by consent category           |
+| Id           | Label      | What it does                                                                                             |
+| ------------ | ---------- | -------------------------------------------------------------------------------------------------------- |
+| `forms`      | Forms      | Submissions and notification emails for the site's forms                                                 |
+| `pagination` | Pagination | Dated pages as paged lists, in four modes, at path or query-string addresses                             |
+| `embeds`     | Embeds     | YouTube and Vimeo videos that become a player when a visitor presses play                                |
+| `tags`       | Tags       | Marketing and tracking tags, gated and ordered by consent category                                       |
+| `seo`        | SEO        | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
+| `redirects`  | Redirects  | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
 
 They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
 
@@ -476,6 +482,26 @@ Tags is for the people who add tracking and marketing tags from SaaS and social 
 - The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
 
 Flagstage's own analytics beacon is not routed through Tags yet.
+
+### SEO
+
+SEO keeps search indexing intact when a site moves to Flagstage. It needs one setting to be useful: `origin`, the address of the live site, such as `https://www.example.com`. Discovery sets it from the canonical links of the imported pages, or from the address the site was imported from, and sets `productionHosts` to that host. Edit both on the plugin's page.
+
+- Sitemaps are built from the pages of each build, so a publish regenerates them. `sitemap.xml` is an index. Each collection has its own file, `sitemap-{collection}.xml`, split at 50,000 URLs. A collection is the first part of the address (`groupBy` `path`) or the page's section (`section`). A page is left out when it has `noindex` or a canonical link that names another page. The site's own `404.html` and `410.html` are left out too.
+- The news sitemap, `news-sitemap.xml`, lists NewsArticle pages dated within `newsMaxAgeDays` (default 2), in the Google News format. A page is a NewsArticle when its JSON-LD says so, or when a `schemas` rule says so.
+- `robots.txt` allows crawling, lists `disallow` paths, and names the sitemap. A site that has its own `robots.txt` keeps it.
+- A canonical link is added to a page that has none, from `origin` and the page's address.
+- JSON-LD is added when the page does not already carry that type. `schemas` maps an address pattern to `Article`, `NewsArticle`, `BlogPosting`, `Event`, or `Person`, such as `{ "match": "/events/*", "type": "Event" }`. Without a rule, a page with `og:type` article is an Article and `profile` is a Person. Article data comes from the page's title, description, image, dates, section, tags, and `article:author`. An Event needs a start date, from `event:start_time` or the page's first `<time datetime>`, and reads `event:end_time` and `event:location`. A Person reads `profile:first_name` and `profile:last_name`. BreadcrumbList is built from the page's address, so the names of folders come from the path.
+- Every host that is not the live host or in `productionHosts` sends `X-Robots-Tag: noindex, nofollow`. Until `origin` or `productionHosts` is set, every host sends it. Turn it off with `noindexOtherHosts`.
+
+### Redirects
+
+Redirects holds a site's rules in its own settings, so they travel with the site's snapshot and no site shares a limit with another. `rules` takes one rule per line: the old path, the new path, and an optional status. `/old/* /new/$1`, `/tmp /here 302`, and `/removed 410` are rules. A line can also be a CSV row, so a pasted spreadsheet works. Settings that do not parse fail to save and name the line.
+
+- The editor has tools to add a rule, remove one, or import a map. A map is JSON (a list of `{ from, to, status }`, or an object of old paths to new) or CSV. `parseRedirectMap` reads the same formats for code.
+- An import hands the importer's redirects to discovery as one page with `source.kind` `redirect-map`. The plugin turns them into rules, keeps the rules of earlier imports, points an older rule at the newest address, and drops a rule for an address a page now has. A Contentful import emits one when a slug changes, so the old address answers with a 301 after a re-import. The redirects the importer records for the host's own redirect store are unchanged.
+- When an edit moves a page, the same snapshot adds a 301 from the old address. A page counts as moved when the edit removed it and added one with the same bytes, or the same title or first heading, and each has one match. A deleted page has no redirect. `slugChanges` turns this off.
+- `404.html` and `410.html` are built unless the site has its own, so an editor can restyle them by editing those files. `notFoundTitle`, `notFoundMessage`, `goneTitle`, and `goneMessage` set the words of the built ones.
 
 ## Site-private plugins in a consuming site repo
 
@@ -537,4 +563,5 @@ COPY plugins /srv/plugins
 
 - `generate` receives `changed`, and a full build always sets `all`. The incremental build in the open pull requests for #55 does not call plugin hooks yet. When it does, it passes the narrower set.
 - Edge rules are written to `/_flagstage/edge.json` and applied by the app's preview routes and `pnpm dev:sites`. Compiling them into the CloudFront viewer-request function and the key value store is a change to the stack, and is not part of this work.
+  That includes patterns, `gone`, `response-header`, and the `404.html` and `410.html` pages. Until the stack applies them, a CloudFront host does not send the noindex header or serve the custom error pages, and does not follow the plugin's redirects.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.

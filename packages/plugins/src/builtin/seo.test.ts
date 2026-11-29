@@ -509,7 +509,7 @@ describe("structured data", () => {
 
   it("can be turned off", () => {
     const { pages } = build(
-      { origin: ORIGIN, jsonLd: false },
+      { origin: ORIGIN, structuredData: false },
       { "story/x/index.html": article("X", "2026-02-03T04:05:06Z") }
     );
     expect(ldBlocks(pages.get("story/x/index.html") ?? "")).toEqual([]);
