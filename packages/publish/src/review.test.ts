@@ -214,6 +214,43 @@ describe("reviewing a publish", () => {
     });
     expect(checks.missing).toEqual([]);
   });
+
+  it("does not read the baseline when covered.json is there", async () => {
+    const read: number[] = [];
+    for (const crawled of [1, 2000]) {
+      const store = new CountingBlobStore(new MemoryBlobStore());
+      const files = {
+        ...site0(3),
+        ".flagstage/covered.json": JSON.stringify({ paths: [] }),
+        ".flagstage/baseline.json": JSON.stringify({
+          version: 1,
+          pages: Array.from({ length: crawled }, (_, index) => ({
+            path: `p/${index}/index.html`,
+            text: [`Body of page ${index}, as it was crawled from the old site.`],
+            links: [],
+            images: [],
+            sha256: "x"
+          })),
+          covered: []
+        })
+      };
+      const before = await snapshotOf(store, "a", files);
+      const after = await snapshotOf(store, "b", {
+        ...files,
+        "p/1/index.html": page("Page 1", "Reworded body of page one.")
+      });
+      store.reset();
+      await reviewStoredPublish({
+        store,
+        storagePrefix: after,
+        previousStoragePrefix: before,
+        mode: "later"
+      });
+      read.push(store.counts.bytesRead);
+    }
+    // The source manifest lists the baseline's size, so only that number grows.
+    expect((read[1] ?? 0) - (read[0] ?? 0)).toBeLessThan(100);
+  });
 });
 
 async function database() {

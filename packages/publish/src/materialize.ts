@@ -3,6 +3,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import {
+  BASELINE_PATH,
+  COVERED_PATH,
   buildSite,
   diffManifests,
   reviewPublish,
@@ -167,7 +169,7 @@ export async function reviewStoredPublish(input: {
         input.store,
         storagePrefix,
         sourceDir,
-        (path) => isReviewSupport(path) || scope.has(path)
+        (path) => isReviewSupport(path, scope.covered) || scope.pages.has(path)
       );
       await downloadOutput(
         input.store,
@@ -191,7 +193,7 @@ export async function reviewStoredPublish(input: {
         previousDir,
         diff,
         mode: "later",
-        driftPages: scope
+        driftPages: scope.pages
       });
     }
     await downloadSource(input.store, storagePrefix, sourceDir);
@@ -225,13 +227,14 @@ export async function reviewStoredPublish(input: {
  * and pages whose source differs even when the output does not, such as an
  * include line replaced by identical inline markup. Null when the source of
  * either snapshot has no manifest, which means every page has to be read.
+ * `covered` says the snapshot has `covered.json`, so the baseline is not needed.
  */
 async function changedPages(
   store: BlobStore,
   storagePrefix: string,
   previousPrefix: string,
   diff: BuildDiff
-): Promise<Set<string> | null> {
+): Promise<{ pages: Set<string>; covered: boolean } | null> {
   const [now, before] = await Promise.all([
     readSourceManifest(store, storagePrefix),
     readSourceManifest(store, previousPrefix)
@@ -244,16 +247,20 @@ async function changedPages(
   for (const path of Object.keys(before.files)) {
     if (!now.files[path] && isHtmlKey(path)) pages.add(path);
   }
-  return pages;
+  return { pages, covered: Object.hasOwn(now.files, COVERED_PATH) };
 }
 
-/** Files every review reads, whatever changed: includes and the import's checks. */
-function isReviewSupport(path: string): boolean {
+/**
+ * Files every review reads, whatever changed: includes and the import's checks.
+ * The baseline holds the text of every crawled page, so it is read only when
+ * the short `covered.json` is missing.
+ */
+function isReviewSupport(path: string, covered: boolean): boolean {
   return (
     path.startsWith("_inc/") ||
     path === ".flagstage/drift.json" ||
-    path === ".flagstage/baseline.json" ||
-    path === ".flagstage/covered.json" ||
+    (path === BASELINE_PATH && !covered) ||
+    path === COVERED_PATH ||
     path === ".flagstage/listings.json"
   );
 }
