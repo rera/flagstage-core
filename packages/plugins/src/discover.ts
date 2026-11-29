@@ -6,14 +6,7 @@ import {
   type PluginsFile
 } from "./config";
 import { listPlugins } from "./registry";
-import type {
-  Claim,
-  DiscoverClaim,
-  DiscoverPage,
-  ImportHint,
-  Plugin,
-  Region
-} from "./types";
+import type { Claim, DiscoverClaim, DiscoverPage, ImportHint, Plugin, Region } from "./types";
 
 /** Scan every page up to this many. Past it, a sample is scanned first. */
 export const DEFAULT_FULL_SCAN_LIMIT = 2000;
@@ -186,7 +179,10 @@ export function discoverPlugins(options: DiscoveryOptions): DiscoveryResult {
     if (!plugin) continue;
     const hint = hintFor(plugin, group, options, pages, byPath);
     if (hint === "error") {
-      invalid.push({ plugin: id, message: `Plugin "${id}" could not turn its findings into settings.` });
+      invalid.push({
+        plugin: id,
+        message: `Plugin "${id}" could not turn its findings into settings.`
+      });
       dropped.add(id);
       continue;
     }
@@ -306,7 +302,13 @@ function validate(claim: DiscoverClaim, page: DiscoverPage | undefined): string 
   const region = claim.region;
   if (region?.kind === "range") {
     if (!page) return "The page is not part of this import.";
-    if (!Number.isInteger(region.start) || !Number.isInteger(region.end) || region.start < 0 || region.end <= region.start || region.end > page.html.length) {
+    if (
+      !Number.isInteger(region.start) ||
+      !Number.isInteger(region.end) ||
+      region.start < 0 ||
+      region.end <= region.start ||
+      region.end > page.html.length
+    ) {
       return "The region is outside the page.";
     }
   }
@@ -352,7 +354,9 @@ function resolveClaims(
   for (const claim of ordered) {
     const region = claim.region;
     const taken = byPage.get(claim.page) ?? [];
-    const rival = region ? taken.find((other) => other.region && overlaps(region, other.region)) : undefined;
+    const rival = region
+      ? taken.find((other) => other.region && overlaps(region, other.region))
+      : undefined;
     if (rival) {
       rejected.push({
         ...summarize(claim),
@@ -402,7 +406,10 @@ function hintFor(
   }
 }
 
-function applyReplacements(claims: readonly Claim[], pages: Map<string, DiscoverPage>): Map<string, string> {
+function applyReplacements(
+  claims: readonly Claim[],
+  pages: Map<string, DiscoverPage>
+): Map<string, string> {
   const perPage = new Map<string, Array<{ start: number; end: number; with: string }>>();
   for (const claim of claims) {
     if (claim.replacement === undefined || claim.region?.kind !== "range") continue;

@@ -78,8 +78,14 @@ describe("loadConfiguredPlugins", () => {
   it("resolves an installed package from the site repo", async () => {
     const pkg = join(dir, "node_modules", "site-plugin-pkg");
     mkdirSync(pkg, { recursive: true });
-    writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "site-plugin-pkg", type: "module", main: "index.js" }));
-    writeFileSync(join(pkg, "index.js"), `export default { id: "site-board", label: "Packaged", settings: ${settings} };`);
+    writeFileSync(
+      join(pkg, "package.json"),
+      JSON.stringify({ name: "site-plugin-pkg", type: "module", main: "index.js" })
+    );
+    writeFileSync(
+      join(pkg, "index.js"),
+      `export default { id: "site-board", label: "Packaged", settings: ${settings} };`
+    );
     expect(await loadConfiguredPlugins(config(["site-plugin-pkg"]))).toEqual(["site-board"]);
     expect(getPlugin("site-board")?.label).toBe("Packaged");
   });
@@ -90,10 +96,16 @@ describe("loadConfiguredPlugins", () => {
   });
 
   it("names the module when it is missing, is not a plugin, or needs a newer API", async () => {
-    await expect(loadConfiguredPlugins(config(["./nope.mjs"]))).rejects.toThrow(/nope\.mjs was not found/);
-    await expect(loadConfiguredPlugins(config(["not-installed-anywhere"]))).rejects.toThrow(/could not be resolved/);
+    await expect(loadConfiguredPlugins(config(["./nope.mjs"]))).rejects.toThrow(
+      /nope\.mjs was not found/
+    );
+    await expect(loadConfiguredPlugins(config(["not-installed-anywhere"]))).rejects.toThrow(
+      /could not be resolved/
+    );
     writeFileSync(join(dir, "junk.mjs"), "export default 5;");
-    await expect(loadConfiguredPlugins(config(["./junk.mjs"]))).rejects.toThrow(/junk\.mjs must export a plugin/);
+    await expect(loadConfiguredPlugins(config(["./junk.mjs"]))).rejects.toThrow(
+      /junk\.mjs must export a plugin/
+    );
     writeFileSync(
       join(dir, "future.mjs"),
       `export default { id: "site-board", label: "Future", settings: ${settings}, apiVersion: 99 };`

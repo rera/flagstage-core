@@ -12,7 +12,10 @@ const schema = z.object({
   hosts: z.array(z.string()).default([]),
   mapping: z.object({ title: z.string() }).default({ title: "headline" }),
   note: z.string().optional(),
-  required: z.string().default("x").refine((value) => value !== "bad")
+  required: z
+    .string()
+    .default("x")
+    .refine((value) => value !== "bad")
 });
 
 describe("describeSettings", () => {
@@ -20,7 +23,12 @@ describe("describeSettings", () => {
   const byName = Object.fromEntries(fields.map((field) => [field.name, field]));
 
   it("describes each key as a form field with a label, help, and default", () => {
-    expect(byName.appId).toMatchObject({ type: "string", label: "App id", help: "Your application id.", defaultValue: "" });
+    expect(byName.appId).toMatchObject({
+      type: "string",
+      label: "App id",
+      help: "Your application id.",
+      defaultValue: ""
+    });
     expect(byName.pageSize).toMatchObject({ type: "number", defaultValue: 12 });
     expect(byName.enabledFeatures).toMatchObject({ type: "boolean", defaultValue: true });
     expect(byName.mode).toMatchObject({ type: "choice", choices: ["numbered", "load-more"] });
@@ -39,7 +47,7 @@ describe("describeSettings", () => {
 describe("settingsFromForm", () => {
   const fields = describeSettings(schema);
   const form = (entries: Record<string, string>) => ({
-    get: (name: string) => (name in entries ? entries[name] ?? null : null)
+    get: (name: string) => (name in entries ? (entries[name] ?? null) : null)
   });
 
   it("reads each kind of field, and a checkbox that sends nothing is false", () => {
@@ -67,11 +75,16 @@ describe("settingsFromForm", () => {
   });
 
   it("round trips through the schema", () => {
-    const settings = settingsFromForm(fields, form({ "setting:enabledFeatures": "on", "setting:pageSize": "5" }));
+    const settings = settingsFromForm(
+      fields,
+      form({ "setting:enabledFeatures": "on", "setting:pageSize": "5" })
+    );
     expect(schema.parse(settings)).toMatchObject({ enabledFeatures: true, pageSize: 5, hosts: [] });
   });
 
   it("names the field when JSON does not parse", () => {
-    expect(() => settingsFromForm(fields, form({ "setting:mapping": "{nope" }))).toThrow(/Mapping is not valid JSON/);
+    expect(() => settingsFromForm(fields, form({ "setting:mapping": "{nope" }))).toThrow(
+      /Mapping is not valid JSON/
+    );
   });
 });

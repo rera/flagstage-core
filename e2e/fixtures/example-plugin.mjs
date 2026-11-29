@@ -14,7 +14,9 @@ export default ({ z, definePlugin }) =>
       allowedHosts: z.array(z.string()).default([]).describe("One host per line.")
     }),
     secrets: {
-      admin_key: { description: "Server-side admin key for the partner API. Never sent to a browser." }
+      admin_key: {
+        description: "Server-side admin key for the partner API. Never sent to a browser."
+      }
     },
     hooks: {
       adminPage: { description: "Connect this site to the partner service." },

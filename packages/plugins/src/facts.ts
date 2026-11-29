@@ -161,7 +161,11 @@ function metaFacts(html: string): Meta {
 
 function titleTag(html: string): string {
   const match = /<title\b[^>]*>([\s\S]*?)<\/title>/i.exec(html);
-  return match ? decodeEntities(match[1] ?? "").replace(/\s+/g, " ").trim() : "";
+  return match
+    ? decodeEntities(match[1] ?? "")
+        .replace(/\s+/g, " ")
+        .trim()
+    : "";
 }
 
 export function readAttributes(raw: string): Map<string, string> {

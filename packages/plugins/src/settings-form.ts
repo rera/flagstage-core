@@ -19,7 +19,11 @@ function humanize(name: string): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
-type Unwrapped = { schema: z.ZodTypeAny; optional: boolean; fallback: { has: boolean; value?: unknown } };
+type Unwrapped = {
+  schema: z.ZodTypeAny;
+  optional: boolean;
+  fallback: { has: boolean; value?: unknown };
+};
 
 /** Zod classes can come from another copy of zod, so match on the type name. */
 function kind(schema: z.ZodTypeAny): string {
@@ -102,13 +106,17 @@ export function settingsFromForm(
       continue;
     }
     if (text.trim() === "") {
-      if (field.required && field.type !== "list") out[field.name] = field.type === "number" ? Number.NaN : "";
+      if (field.required && field.type !== "list")
+        out[field.name] = field.type === "number" ? Number.NaN : "";
       else if (field.type === "list") out[field.name] = [];
       continue;
     }
     if (field.type === "number") out[field.name] = Number(text);
     else if (field.type === "list") {
-      out[field.name] = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      out[field.name] = text
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
     } else if (field.type === "json") {
       try {
         out[field.name] = JSON.parse(text);

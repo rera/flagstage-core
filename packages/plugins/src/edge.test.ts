@@ -9,12 +9,23 @@ describe("resolveEdge", () => {
   const rules: EdgeRule[] = [
     { kind: "redirect", from: "/old", to: "/new", status: 302 },
     { kind: "rewrite", from: "/a", to: "/b/index.html" },
-    { kind: "query-rewrite", path: "/stories/all", param: "offset", mode: "offset", size: 12, to: "/stories/all/page/{n}/" },
+    {
+      kind: "query-rewrite",
+      path: "/stories/all",
+      param: "offset",
+      mode: "offset",
+      size: 12,
+      to: "/stories/all/page/{n}/"
+    },
     { kind: "query-rewrite", path: "/blog", param: "page", mode: "page", to: "/blog/page/{n}/" }
   ];
 
   it("redirects and rewrites exact paths, with or without a trailing slash", () => {
-    expect(resolveEdge(rules, "/old/", q(""))).toEqual({ type: "redirect", to: "/new", status: 302 });
+    expect(resolveEdge(rules, "/old/", q(""))).toEqual({
+      type: "redirect",
+      to: "/new",
+      status: 302
+    });
     expect(resolveEdge(rules, "/a", q(""))).toEqual({ type: "rewrite", path: "/b/index.html" });
     expect(resolveEdge(rules, "/nothing", q(""))).toBeNull();
   });
@@ -31,7 +42,10 @@ describe("resolveEdge", () => {
   });
 
   it("maps ?page= and ignores values that are not whole numbers", () => {
-    expect(resolveEdge(rules, "/blog", q("page=4"))).toEqual({ type: "rewrite", path: "/blog/page/4/" });
+    expect(resolveEdge(rules, "/blog", q("page=4"))).toEqual({
+      type: "rewrite",
+      path: "/blog/page/4/"
+    });
     expect(resolveEdge(rules, "/blog", q("page=1"))).toBeNull();
     expect(resolveEdge(rules, "/blog", q("page=-2"))).toBeNull();
     expect(resolveEdge(rules, "/blog", q("page=2.5"))).toBeNull();

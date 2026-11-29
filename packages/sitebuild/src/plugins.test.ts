@@ -34,8 +34,7 @@ function write(root: string, rel: string, body: string) {
 const page = (title: string, extra = "") =>
   `<!doctype html><html><head><title>${title}</title></head><body>${extra}<h1>${title}</h1></body></html>`;
 
-const config = (plugins: Record<string, unknown>) =>
-  JSON.stringify({ version: 1, plugins });
+const config = (plugins: Record<string, unknown>) => JSON.stringify({ version: 1, plugins });
 
 describe("buildSite with plugins", () => {
   it("builds a site without plugin config exactly as before", () => {
@@ -79,7 +78,11 @@ describe("buildSite with plugins", () => {
     write(src, "_inc/note.html", "<i>note</i>");
     write(src, "index.html", `<!--#include virtual="/_inc/head.html" -->${page("Home")}`);
     write(src, "about/index.html", page("About"));
-    write(src, ".flagstage/plugins.json", config({ tagline: { enabled: true, settings: { text: "Hi" } }, archive: { enabled: true } }));
+    write(
+      src,
+      ".flagstage/plugins.json",
+      config({ tagline: { enabled: true, settings: { text: "Hi" } }, archive: { enabled: true } })
+    );
     const result = buildSite({ sourceDir: src, outputDir: out });
     const home = readFileSync(join(out, "index.html"), "utf8");
     expect(home).toContain("<nav>nav</nav>");
@@ -101,7 +104,16 @@ describe("buildSite with plugins", () => {
       settings: z.object({}),
       hooks: {
         client: () => [{ id: "px", source: "export default () => {}", consent: "marketing" }],
-        edge: () => [{ kind: "query-rewrite", path: "/news", param: "offset", mode: "offset", size: 10, to: "/news/page/{n}/" }]
+        edge: () => [
+          {
+            kind: "query-rewrite",
+            path: "/news",
+            param: "offset",
+            mode: "offset",
+            size: 10,
+            to: "/news/page/{n}/"
+          }
+        ]
       }
     });
     const { src, out } = workspace();
@@ -112,7 +124,9 @@ describe("buildSite with plugins", () => {
     expect(files).toContain("_flagstage/islands.js");
     expect(files).toContain("_flagstage/edge.json");
     expect(files.some((f) => /^_flagstage\/m\/pixel\/px\.[0-9a-f]{10}\.js$/.test(f))).toBe(true);
-    expect(readFileSync(join(out, "index.html"), "utf8")).toContain('<script src="/_flagstage/islands.js" defer></script>');
+    expect(readFileSync(join(out, "index.html"), "utf8")).toContain(
+      '<script src="/_flagstage/islands.js" defer></script>'
+    );
   });
 
   it("produces the same manifest on a second build, so unchanged files are not republished", () => {
@@ -139,7 +153,11 @@ describe("buildSite with plugins", () => {
     });
     const { src, out } = workspace();
     write(src, "index.html", page("Home"));
-    write(src, ".flagstage/plugins.json", config({ tagline: { enabled: true, settings: { n: "x" } } }));
+    write(
+      src,
+      ".flagstage/plugins.json",
+      config({ tagline: { enabled: true, settings: { n: "x" } } })
+    );
     const invalid = (() => {
       try {
         buildSite({ sourceDir: src, outputDir: out });

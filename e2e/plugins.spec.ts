@@ -98,7 +98,10 @@ test("the Plugins page lists every registered plugin, and a site can turn one on
   await connector.getByRole("button", { name: "Turn on" }).click();
   await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
   await expect(
-    page.getByRole("listitem").filter({ hasText: "Example connector" }).getByText("On", { exact: true })
+    page
+      .getByRole("listitem")
+      .filter({ hasText: "Example connector" })
+      .getByText("On", { exact: true })
   ).toBeVisible();
 
   await page.getByRole("link", { name: /Example connector/ }).click();
@@ -146,7 +149,9 @@ test("a server-side key is stored for the site, never shown, and a plugin route 
   await signIn(page);
 
   await page.goto(base);
-  const keys = page.locator("section").filter({ has: page.getByRole("heading", { name: "Server-side keys" }) });
+  const keys = page
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "Server-side keys" }) });
   await expect(keys.getByText("Not set")).toBeVisible();
   const missing = await request.get(route);
   expect(missing.status()).toBe(503);

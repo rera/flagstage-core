@@ -130,7 +130,7 @@ export default async function PluginPage({
                 key={field.name}
                 id={name}
                 label={field.label}
-                hint={field.type === "list" ? (field.help || "One per line.") : (field.help || "JSON.")}
+                hint={field.type === "list" ? field.help || "One per line." : field.help || "JSON."}
               >
                 <Textarea
                   id={name}

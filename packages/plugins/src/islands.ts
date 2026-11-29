@@ -200,7 +200,10 @@ function loadEsbuild(): Esbuild | null {
 }
 
 /** The loader file: the manifest, then the loader. */
-export function loaderFile(entries: readonly IslandEntry[], defaults: IslandsManifest["defaults"]): GeneratedFile {
+export function loaderFile(
+  entries: readonly IslandEntry[],
+  defaults: IslandsManifest["defaults"]
+): GeneratedFile {
   const manifest: IslandsManifest = { v: 1, defaults, modules: [...entries] };
   return {
     path: LOADER_PATH,

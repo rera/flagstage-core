@@ -136,7 +136,9 @@ export async function updatePluginConfig(input: {
   const rows = await db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
   const found = rows[0];
   if (!found) return "missing";
-  if (!can(input.principal, manageAction(plugin), { accountId: found.accountId, siteId: found.id })) {
+  if (
+    !can(input.principal, manageAction(plugin), { accountId: found.accountId, siteId: found.id })
+  ) {
     return "denied";
   }
   const store = createBlobStore(loadConfig());
@@ -149,7 +151,9 @@ export async function updatePluginConfig(input: {
     try {
       parseSettings(plugin, input.settings);
     } catch (error) {
-      return { error: error instanceof PluginConfigError ? error.message : "Those settings are not valid." };
+      return {
+        error: error instanceof PluginConfigError ? error.message : "Those settings are not valid."
+      };
     }
     settings = input.settings;
   }

@@ -83,7 +83,9 @@ export class PluginBuild {
     const active = resolvePlugins(file)
       .filter((item) => item.enabled)
       .filter((item) => BUILD_HOOKS.some((hook) => typeof item.plugin.hooks[hook] === "function"))
-      .sort((a, b) => b.plugin.priority - a.plugin.priority || a.plugin.id.localeCompare(b.plugin.id));
+      .sort(
+        (a, b) => b.plugin.priority - a.plugin.priority || a.plugin.id.localeCompare(b.plugin.id)
+      );
     if (active.length === 0) return null;
     return new PluginBuild(active, options, options.site ?? {});
   }
@@ -140,7 +142,8 @@ export class PluginBuild {
         const files = this.guard(item, () =>
           generate({ ...this.context(item), index, changed, readFile: this.options.readFile })
         );
-        for (const file of files) add(item.plugin.id, this.finishFile(item.plugin.id, file, finish));
+        for (const file of files)
+          add(item.plugin.id, this.finishFile(item.plugin.id, file, finish));
       }
       const edge = item.plugin.hooks.edge;
       if (edge) rules.push(...this.guard(item, () => edge({ ...this.context(item), index })));
@@ -203,9 +206,13 @@ function safeOutputPath(owner: string, path: string): string {
     path.includes("\\") ||
     path.includes("\0") ||
     parts.some((part) => part === "" || part === "." || part === "..");
-  if (bad) throw new PluginBuildError(`Plugin "${owner}" generated an unsafe path "${path}".`, owner);
+  if (bad)
+    throw new PluginBuildError(`Plugin "${owner}" generated an unsafe path "${path}".`, owner);
   if (PRIVATE.has(parts[0] ?? "")) {
-    throw new PluginBuildError(`Plugin "${owner}" cannot generate into ${parts[0]}/ ("${path}").`, owner);
+    throw new PluginBuildError(
+      `Plugin "${owner}" cannot generate into ${parts[0]}/ ("${path}").`,
+      owner
+    );
   }
   return path;
 }

@@ -46,7 +46,10 @@ export async function GET(
   let requestPath = path && path.length > 0 ? `/${path.join("/")}` : "/";
   const action = await edgeActionFor(store, storagePrefix, request, requestPath);
   if (action?.type === "redirect") {
-    return Response.redirect(new URL(`/sites/${siteId}/live${action.to}`, request.url), action.status);
+    return Response.redirect(
+      new URL(`/sites/${siteId}/live${action.to}`, request.url),
+      action.status
+    );
   }
   if (action?.type === "rewrite") requestPath = action.path;
   const object = await servePublicFile(store, storagePrefix, requestPath);

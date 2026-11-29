@@ -62,7 +62,11 @@ describe("one registry, every import source", () => {
       '<html><body><p>Hi</p><!--#embed provider="youtube" id="abc123" --></body></html>'
     );
     expect(result.report.accepted).toHaveLength(1);
-    expect(result.report.accepted[0]).toMatchObject({ plugin: "video", label: "youtube", region: "range" });
+    expect(result.report.accepted[0]).toMatchObject({
+      plugin: "video",
+      label: "youtube",
+      region: "range"
+    });
   });
 
   it("lets a plugin read WordPress post data next to the rendered HTML", () => {
@@ -83,8 +87,12 @@ describe("one registry, every import source", () => {
     const result = discoverPlugins({
       importer: "wordpress",
       pages: [
-        page("e/index.html", "x", { source: { kind: "wordpress.post", data: { id: 4, type: "events" } } }),
-        page("p/index.html", "y", { source: { kind: "wordpress.post", data: { id: 5, type: "pages" } } })
+        page("e/index.html", "x", {
+          source: { kind: "wordpress.post", data: { id: 4, type: "events" } }
+        }),
+        page("p/index.html", "y", {
+          source: { kind: "wordpress.post", data: { id: 5, type: "pages" } }
+        })
       ]
     });
     expect(result.report.accepted.map((claim) => claim.page)).toEqual(["e/index.html"]);
@@ -106,7 +114,12 @@ describe("one registry, every import source", () => {
           if (!Array.isArray(entry.fields.gallery)) return null;
           return {
             confidence: 0.9,
-            region: { kind: "entry", id: entry.sys.id, type: entry.sys.contentType, field: "gallery" },
+            region: {
+              kind: "entry",
+              id: entry.sys.id,
+              type: entry.sys.contentType,
+              field: "gallery"
+            },
             config: { fields: ["gallery"] }
           };
         }
@@ -130,7 +143,10 @@ describe("one registry, every import source", () => {
 
   it("includes a plugin registered later, such as a site-private plugin", () => {
     registerVideo();
-    const pages = [page("a/index.html", frame("one")), page("b/index.html", "<div class='board'></div>")];
+    const pages = [
+      page("a/index.html", frame("one")),
+      page("b/index.html", "<div class='board'></div>")
+    ];
     const before = discoverPlugins({ importer: "public", pages });
     expect(Object.keys(before.config.plugins)).toEqual(["video"]);
     registerPlugin({
@@ -139,7 +155,9 @@ describe("one registry, every import source", () => {
       settings: z.object({}),
       hooks: {
         discover: (found) =>
-          found.html.includes("class='board'") ? { confidence: 0.7, config: {}, label: "board" } : null
+          found.html.includes("class='board'")
+            ? { confidence: 0.7, config: {}, label: "board" }
+            : null
       }
     });
     const after = discoverPlugins({ importer: "public", pages });
@@ -196,9 +214,24 @@ describe("conflicts", () => {
       region: { kind: "entry", id: "e1", field },
       config: {}
     });
-    registerPlugin({ id: "one", label: "One", settings: z.object({}), hooks: { discover: () => entryClaim("body", 0.9) } });
-    registerPlugin({ id: "two", label: "Two", settings: z.object({}), hooks: { discover: () => entryClaim("body", 0.7) } });
-    registerPlugin({ id: "three", label: "Three", settings: z.object({}), hooks: { discover: () => entryClaim("hero", 0.7) } });
+    registerPlugin({
+      id: "one",
+      label: "One",
+      settings: z.object({}),
+      hooks: { discover: () => entryClaim("body", 0.9) }
+    });
+    registerPlugin({
+      id: "two",
+      label: "Two",
+      settings: z.object({}),
+      hooks: { discover: () => entryClaim("body", 0.7) }
+    });
+    registerPlugin({
+      id: "three",
+      label: "Three",
+      settings: z.object({}),
+      hooks: { discover: () => entryClaim("hero", 0.7) }
+    });
     const result = discoverPlugins({ importer: "contentful", pages: [page("p/index.html", "x")] });
     expect(result.claims.map((claim) => claim.plugin).sort()).toEqual(["one", "three"]);
   });
@@ -225,7 +258,12 @@ describe("sampling", () => {
       id: "count",
       label: "Count",
       settings: z.object({}),
-      hooks: { discover: () => { scanned += 1; return null; } }
+      hooks: {
+        discover: () => {
+          scanned += 1;
+          return null;
+        }
+      }
     });
     const result = discoverPlugins({
       importer: "public",
@@ -244,9 +282,18 @@ describe("sampling", () => {
       id: "count",
       label: "Count",
       settings: z.object({}),
-      hooks: { discover: () => { scanned += 1; return null; } }
+      hooks: {
+        discover: () => {
+          scanned += 1;
+          return null;
+        }
+      }
     });
-    discoverPlugins({ importer: "public", pages: many(50), sampling: { mode: "sample", size: 10 } });
+    discoverPlugins({
+      importer: "public",
+      pages: many(50),
+      sampling: { mode: "sample", size: 10 }
+    });
     expect(scanned).toBeLessThanOrEqual(10);
     scanned = 0;
     discoverPlugins({ importer: "public", pages: many(50), sampling: { mode: "all" } });
@@ -266,7 +313,11 @@ describe("sampling", () => {
         }
       }
     });
-    const result = discoverPlugins({ importer: "public", pages: many(100), sampling: { mode: "sample", size: 5 } });
+    const result = discoverPlugins({
+      importer: "public",
+      pages: many(100),
+      sampling: { mode: "sample", size: 5 }
+    });
     expect(result.config.plugins.cfg?.settings).toEqual({ seen: true });
     expect(scanned).toBeLessThanOrEqual(5);
   });
@@ -274,7 +325,11 @@ describe("sampling", () => {
   it("rescans every page for a plugin that replaces regions, so pages outside the sample are replaced too", () => {
     registerVideo();
     const pages = many(100, 10);
-    const result = discoverPlugins({ importer: "public", pages, sampling: { mode: "sample", size: 5 } });
+    const result = discoverPlugins({
+      importer: "public",
+      pages,
+      sampling: { mode: "sample", size: 5 }
+    });
     expect(result.report.pages).toMatchObject({ total: 100, scanned: 100, sampled: true });
     expect(result.replaced.size).toBe(10);
     for (const html of result.replaced.values()) expect(html).not.toContain("<iframe");
@@ -284,7 +339,10 @@ describe("sampling", () => {
 describe("quality gates", () => {
   it("drops claims below the minimum confidence and says why", () => {
     registerVideo({ confidence: 0.4 });
-    const result = discoverPlugins({ importer: "public", pages: [page("a/index.html", frame("x"))] });
+    const result = discoverPlugins({
+      importer: "public",
+      pages: [page("a/index.html", frame("x"))]
+    });
     expect(result.claims).toEqual([]);
     expect(result.report.rejected[0]?.reason).toMatch(/below 0.5/);
     const lowered = discoverPlugins({
@@ -320,11 +378,20 @@ describe("quality gates", () => {
       id: "boom",
       label: "Boom",
       settings: z.object({}),
-      hooks: { discover: () => { throw new Error("nope"); } }
+      hooks: {
+        discover: () => {
+          throw new Error("nope");
+        }
+      }
     });
     registerVideo();
-    const result = discoverPlugins({ importer: "public", pages: [page("a/index.html", frame("x"))] });
-    expect(result.report.failures).toEqual([{ plugin: "boom", page: "a/index.html", message: "nope" }]);
+    const result = discoverPlugins({
+      importer: "public",
+      pages: [page("a/index.html", frame("x"))]
+    });
+    expect(result.report.failures).toEqual([
+      { plugin: "boom", page: "a/index.html", message: "nope" }
+    ]);
     expect(result.claims.map((claim) => claim.plugin)).toEqual(["video"]);
   });
 
@@ -343,7 +410,10 @@ describe("quality gates", () => {
           }))
       }
     });
-    const result = discoverPlugins({ importer: "public", pages: [page("a/index.html", "<aside>hi</aside>")] });
+    const result = discoverPlugins({
+      importer: "public",
+      pages: [page("a/index.html", "<aside>hi</aside>")]
+    });
     expect(result.config.plugins.strict).toBeUndefined();
     expect(result.replaced.size).toBe(0);
     expect(result.report.invalid[0]?.plugin).toBe("strict");
@@ -356,7 +426,11 @@ describe("quality gates", () => {
       label: "Picky",
       settings: z.object({}),
       hooks: {
-        discover: () => ({ confidence: 0.9, region: { kind: "range", start: 0, end: 4 }, replacement: "" }),
+        discover: () => ({
+          confidence: 0.9,
+          region: { kind: "range", start: 0, end: 4 },
+          replacement: ""
+        }),
         importHints: (claims) => (claims.length < 2 ? null : { enabled: true })
       }
     });
@@ -442,12 +516,31 @@ describe("re-imports", () => {
     const first = discoverPlugins({ importer: "public", pages: [page("a/index.html", "x")] });
     expect(first.report.learned).toEqual(["video"]);
     registerVideo();
-    registerPlugin({ id: "newer", label: "Newer", settings: z.object({}), hooks: { discover: () => null } });
+    registerPlugin({
+      id: "newer",
+      label: "Newer",
+      settings: z.object({}),
+      hooks: { discover: () => null }
+    });
     const same: DiscoveryReport = first.report;
-    const second = discoverPlugins({ importer: "public", pages: [page("a/index.html", "x")], previous: same });
+    const second = discoverPlugins({
+      importer: "public",
+      pages: [page("a/index.html", "x")],
+      previous: same
+    });
     expect(second.report.learned).toEqual(["newer"]);
-    registerPlugin({ id: "newer", label: "Newer", version: "2", settings: z.object({}), hooks: { discover: () => null } });
-    const third = discoverPlugins({ importer: "public", pages: [page("a/index.html", "x")], previous: second.report });
+    registerPlugin({
+      id: "newer",
+      label: "Newer",
+      version: "2",
+      settings: z.object({}),
+      hooks: { discover: () => null }
+    });
+    const third = discoverPlugins({
+      importer: "public",
+      pages: [page("a/index.html", "x")],
+      previous: second.report
+    });
     expect(third.report.learned).toEqual(["newer"]);
   });
 

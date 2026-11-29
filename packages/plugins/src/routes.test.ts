@@ -54,7 +54,13 @@ describe("routeUrl", () => {
 describe("matchRoute", () => {
   const routes: PluginRoute[] = [
     proxy,
-    { kind: "handler", id: "post", path: "vote", methods: ["POST"], handle: () => new Response("ok") }
+    {
+      kind: "handler",
+      id: "post",
+      path: "vote",
+      methods: ["POST"],
+      handle: () => new Response("ok")
+    }
   ];
 
   it("matches by segments and decodes parameters", () => {
@@ -77,18 +83,28 @@ describe("validateRoutes", () => {
   it("accepts the sample proxy", () => expect(() => check(proxy)).not.toThrow());
 
   it("rejects an upstream that is not https, has credentials, or depends on the request for its host", () => {
-    expect(() => check({ ...proxy, upstream: "http://api.partner.example/x" } as PluginRoute)).toThrow(/https/);
-    expect(() => check({ ...proxy, upstream: "https://u:p@api.partner.example/x" } as PluginRoute)).toThrow(/credentials/);
-    expect(() => check({ ...proxy, upstream: "https://{event}.partner.example/x" } as PluginRoute)).toThrow(/host/);
+    expect(() =>
+      check({ ...proxy, upstream: "http://api.partner.example/x" } as PluginRoute)
+    ).toThrow(/https/);
+    expect(() =>
+      check({ ...proxy, upstream: "https://u:p@api.partner.example/x" } as PluginRoute)
+    ).toThrow(/credentials/);
+    expect(() =>
+      check({ ...proxy, upstream: "https://{event}.partner.example/x" } as PluginRoute)
+    ).toThrow(/host/);
     expect(() => check({ ...proxy, upstream: "not a url" } as PluginRoute)).toThrow(/not a URL/);
-    expect(() => check({ ...proxy, upstream: "http://localhost:9/x" } as PluginRoute)).not.toThrow();
+    expect(() =>
+      check({ ...proxy, upstream: "http://localhost:9/x" } as PluginRoute)
+    ).not.toThrow();
   });
 
   it("rejects an upstream parameter the path does not have and an undeclared secret", () => {
-    expect(() => check({ ...proxy, upstream: "https://a.example/{other}" } as PluginRoute)).toThrow(/\{other\}/);
-    expect(() =>
-      check({ ...proxy, headers: { k: { secret: "missing" } } } as PluginRoute)
-    ).toThrow(/did not declare/);
+    expect(() => check({ ...proxy, upstream: "https://a.example/{other}" } as PluginRoute)).toThrow(
+      /\{other\}/
+    );
+    expect(() => check({ ...proxy, headers: { k: { secret: "missing" } } } as PluginRoute)).toThrow(
+      /did not declare/
+    );
   });
 
   it("rejects duplicate ids, bad ids, and unsafe paths", () => {
@@ -100,8 +116,12 @@ describe("validateRoutes", () => {
 
 describe("runPluginRoute: proxy", () => {
   it("calls the fixed upstream with the server's headers, forwards only listed query parameters, and caches", async () => {
-    const upstream = vi.fn(async (_url: URL | string, _init?: RequestInit) =>
-      new Response('{"rows":[]}', { status: 200, headers: { "content-type": "application/json", "set-cookie": "a=b" } })
+    const upstream = vi.fn(
+      async (_url: URL | string, _init?: RequestInit) =>
+        new Response('{"rows":[]}', {
+          status: 200,
+          headers: { "content-type": "application/json", "set-cookie": "a=b" }
+        })
     );
     const response = await run({
       request: new Request("https://app.example.com/p/site-1/scores/boards/open?round=2&evil=1", {
@@ -181,9 +201,12 @@ describe("runPluginRoute: proxy", () => {
   });
 
   it("returns 404 for no route and 405 for the wrong method", async () => {
-    expect((await run({ request: new Request("https://a.example/x"), path: "nope" })).status).toBe(404);
+    expect((await run({ request: new Request("https://a.example/x"), path: "nope" })).status).toBe(
+      404
+    );
     expect(
-      (await run({ request: new Request("https://a.example/x", { method: "POST", body: "{}" }) })).status
+      (await run({ request: new Request("https://a.example/x", { method: "POST", body: "{}" }) }))
+        .status
     ).toBe(405);
   });
 });
@@ -198,7 +221,13 @@ describe("runPluginRoute: handler", () => {
           id: "echo",
           path: "echo/:word",
           handle: async (_request, params, ctx) => {
-            seen.push(params, ctx.settings, ctx.site, await ctx.secret("api_key"), await ctx.secret("other"));
+            seen.push(
+              params,
+              ctx.settings,
+              ctx.site,
+              await ctx.secret("api_key"),
+              await ctx.secret("other")
+            );
             return new Response("done", { status: 201 });
           }
         }

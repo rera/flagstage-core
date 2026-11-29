@@ -117,7 +117,9 @@ function schema(properties: Record<string, unknown>, required: string[] = []) {
  * The editor's tools. Pass the workspace root to include the tools of the
  * plugins that are on for the site.
  */
-export function siteEditToolSpecs(root?: string): { name: string; description: string; input: object }[] {
+export function siteEditToolSpecs(
+  root?: string
+): { name: string; description: string; input: object }[] {
   return [...coreToolSpecs(), ...pluginSiteToolSpecs(root)];
 }
 

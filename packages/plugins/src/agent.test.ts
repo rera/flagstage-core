@@ -43,7 +43,14 @@ beforeEach(() => {
         },
         { name: "fail", description: "Fails.", input: {}, run: () => ({ body: null, error: "no" }) }
       ],
-      skills: () => [{ slug: "page-tools", name: "Page tools", description: 'Uses "quotes".', body: "# Page tools\nUse it." }]
+      skills: () => [
+        {
+          slug: "page-tools",
+          name: "Page tools",
+          description: 'Uses "quotes".',
+          body: "# Page tools\nUse it."
+        }
+      ]
     }
   });
 });
@@ -90,7 +97,9 @@ describe("agent tools", () => {
     });
     const bad = runPluginTool("page_tools_set_size", { size: 0 }, io);
     expect(bad?.error).toMatch(/size/);
-    expect(parsePluginsFile(io.files.get(PLUGINS_PATH) ?? null).plugins["page-tools"]?.settings).toEqual({ size: 24 });
+    expect(
+      parsePluginsFile(io.files.get(PLUGINS_PATH) ?? null).plugins["page-tools"]?.settings
+    ).toEqual({ size: 24 });
   });
 
   it("lets a tool write site files, lists them, and refuses other .flagstage paths", () => {

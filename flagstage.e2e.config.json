@@ -11,7 +11,5 @@
     "logo": "brand/logo.svg",
     "color": "#1f4d3a"
   },
-  "plugins": [
-    "./e2e/fixtures/example-plugin.mjs"
-  ]
+  "plugins": ["./e2e/fixtures/example-plugin.mjs"]
 }

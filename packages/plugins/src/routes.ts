@@ -31,7 +31,10 @@ export function routeUrl(
 }
 
 /** Check a plugin's routes. Throws on the first problem, naming the route. */
-export function validateRoutes(plugin: Pick<Plugin, "id" | "secrets">, routes: PluginRoute[]): void {
+export function validateRoutes(
+  plugin: Pick<Plugin, "id" | "secrets">,
+  routes: PluginRoute[]
+): void {
   const ids = new Set<string>();
   for (const route of routes) {
     const where = `Plugin "${plugin.id}" route "${route.id}"`;
@@ -68,15 +71,21 @@ function validateProxy(
   if (/^[a-z]+:\/\/[^/?#]*[{}]/i.test(route.upstream)) {
     throw new PluginRouteError(`${where}: the upstream host cannot depend on the request.`);
   }
-  const names = new Set(segments.filter((part) => part.startsWith(":")).map((part) => part.slice(1)));
+  const names = new Set(
+    segments.filter((part) => part.startsWith(":")).map((part) => part.slice(1))
+  );
   for (const match of route.upstream.matchAll(/\{([a-z][a-z0-9_]*)\}/gi)) {
     if (!names.has(match[1] ?? "")) {
-      throw new PluginRouteError(`${where}: upstream uses {${match[1]}}, which the path does not have.`);
+      throw new PluginRouteError(
+        `${where}: upstream uses {${match[1]}}, which the path does not have.`
+      );
     }
   }
   for (const value of Object.values(route.headers ?? {})) {
     if (typeof value !== "string" && !(value.secret in plugin.secrets)) {
-      throw new PluginRouteError(`${where}: header uses secret "${value.secret}", which the plugin did not declare.`);
+      throw new PluginRouteError(
+        `${where}: header uses secret "${value.secret}", which the plugin did not declare.`
+      );
     }
   }
 }
@@ -217,7 +226,8 @@ async function runProxy(
       signal: controller.signal
     });
     const bytes = new Uint8Array(await response.arrayBuffer());
-    if (bytes.byteLength > MAX_BODY_BYTES) return json(502, { error: "The upstream answer was too large." });
+    if (bytes.byteLength > MAX_BODY_BYTES)
+      return json(502, { error: "The upstream answer was too large." });
     const out = new Headers();
     const type = response.headers.get("content-type");
     if (type) out.set("content-type", type);

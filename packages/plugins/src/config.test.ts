@@ -69,12 +69,16 @@ describe("resolvePlugins", () => {
   });
 
   it("does not check the settings of a plugin that is off", () => {
-    const file = parsePluginsFile('{"version":1,"plugins":{"demo":{"enabled":false,"settings":{"size":-3}}}}');
+    const file = parsePluginsFile(
+      '{"version":1,"plugins":{"demo":{"enabled":false,"settings":{"size":-3}}}}'
+    );
     expect(() => resolvePlugins(file)).not.toThrow();
   });
 
   it("throws a PluginConfigError naming the plugin and the field", () => {
-    const file = parsePluginsFile('{"version":1,"plugins":{"demo":{"enabled":true,"settings":{"size":0}}}}');
+    const file = parsePluginsFile(
+      '{"version":1,"plugins":{"demo":{"enabled":true,"settings":{"size":0}}}}'
+    );
     try {
       resolvePlugins(file);
       throw new Error("expected a throw");

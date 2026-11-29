@@ -11,12 +11,7 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
-import {
-  PLUGINS_PATH,
-  PluginBuild,
-  PluginBuildError,
-  PluginConfigError
-} from "@flagstage/plugins";
+import { PLUGINS_PATH, PluginBuild, PluginBuildError, PluginConfigError } from "@flagstage/plugins";
 
 import { SiteBuildError } from "./errors";
 import { articleFrom, fsListingsSource, renderListingsFrom, type ListingArticle } from "./listings";

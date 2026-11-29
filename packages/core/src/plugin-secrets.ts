@@ -23,9 +23,7 @@ export function pluginSecretsKey(env: {
     }
     return key;
   }
-  return Buffer.from(
-    hkdfSync("sha256", env.BETTER_AUTH_SECRET, "flagstage", "plugin-secrets", 32)
-  );
+  return Buffer.from(hkdfSync("sha256", env.BETTER_AUTH_SECRET, "flagstage", "plugin-secrets", 32));
 }
 
 function slot(siteId: string, pluginId: string, name: string): Buffer {
@@ -42,7 +40,12 @@ export function encryptSecret(
   const cipher = createCipheriv("aes-256-gcm", key, iv);
   cipher.setAAD(slot(where.siteId, where.pluginId, where.name));
   const data = Buffer.concat([cipher.update(value, "utf8"), cipher.final()]);
-  return [VERSION, iv.toString("base64"), cipher.getAuthTag().toString("base64"), data.toString("base64")].join(".");
+  return [
+    VERSION,
+    iv.toString("base64"),
+    cipher.getAuthTag().toString("base64"),
+    data.toString("base64")
+  ].join(".");
 }
 
 export function decryptSecret(
@@ -56,7 +59,9 @@ export function decryptSecret(
     const decipher = createDecipheriv("aes-256-gcm", key, Buffer.from(iv, "base64"));
     decipher.setAAD(slot(where.siteId, where.pluginId, where.name));
     decipher.setAuthTag(Buffer.from(tag, "base64"));
-    return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString("utf8");
+    return Buffer.concat([decipher.update(Buffer.from(data, "base64")), decipher.final()]).toString(
+      "utf8"
+    );
   } catch {
     return undefined;
   }
@@ -67,7 +72,8 @@ export async function setPluginSecret(
   key: Buffer,
   input: { siteId: string; pluginId: string; name: string; value: string; userId?: string }
 ): Promise<void> {
-  if (!NAME.test(input.name)) throw new Error("Secret names are lowercase letters, digits, and underscores.");
+  if (!NAME.test(input.name))
+    throw new Error("Secret names are lowercase letters, digits, and underscores.");
   if (input.value === "") throw new Error("A secret cannot be empty. Clear it instead.");
   const ciphertext = encryptSecret(input.value, key, input);
   await db

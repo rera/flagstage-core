@@ -318,7 +318,10 @@ export type ImportHint = {
 
 export type PluginHooks<S> = {
   /** Facts this plugin adds to a page's index record. Runs for each public page. */
-  index?(page: { path: string; html: string; facts: PageFacts }, ctx: HookContext<S>): Record<string, unknown> | null | undefined;
+  index?(
+    page: { path: string; html: string; facts: PageFacts },
+    ctx: HookContext<S>
+  ): Record<string, unknown> | null | undefined;
   /** Files built from the whole index. Listing pages, sitemaps, feeds, search data. */
   generate?(ctx: GenerateContext<S>): GeneratedFile[];
   /** Rewrite one page's HTML in the build output. Does not see other pages. */

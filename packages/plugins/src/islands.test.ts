@@ -25,8 +25,12 @@ describe("buildClientModules", () => {
   afterEach(() => dir && rmSync(dir, { recursive: true, force: true }));
 
   it("names a file by content hash, so a changed module has a new URL", () => {
-    const one = buildClientModules("p", [{ id: "m", source: "export default 1", consent: "analytics" }]);
-    const two = buildClientModules("p", [{ id: "m", source: "export default 2", consent: "analytics" }]);
+    const one = buildClientModules("p", [
+      { id: "m", source: "export default 1", consent: "analytics" }
+    ]);
+    const two = buildClientModules("p", [
+      { id: "m", source: "export default 2", consent: "analytics" }
+    ]);
     expect(one[0]?.file.path).not.toBe(two[0]?.file.path);
     expect(one[0]?.entry).toMatchObject({ id: "p/m", consent: "analytics", when: "load" });
   });
@@ -47,22 +51,32 @@ describe("buildClientModules", () => {
   });
 
   it("rejects a module with neither or both of source and entry, and a missing entry", () => {
-    expect(() => buildClientModules("p", [{ id: "m", consent: "necessary" }])).toThrow(/source or entry/);
+    expect(() => buildClientModules("p", [{ id: "m", consent: "necessary" }])).toThrow(
+      /source or entry/
+    );
     expect(() =>
       buildClientModules("p", [{ id: "m", source: "x", entry: "/y.js", consent: "necessary" }])
     ).toThrow(/both/);
     expect(() =>
       buildClientModules("p", [{ id: "m", entry: "/does/not/exist.js", consent: "necessary" }])
     ).toThrow(/not found/);
-    expect(() => buildClientModules("p", [{ id: "Bad Id", source: "x", consent: "necessary" }])).toThrow(/not valid/);
+    expect(() =>
+      buildClientModules("p", [{ id: "Bad Id", source: "x", consent: "necessary" }])
+    ).toThrow(/not valid/);
   });
 });
 
 type Win = Record<string, unknown> & {
-  flagstage?: { consent: { set(c: object): void; get(): Record<string, boolean>; revoke(c: string): void } };
+  flagstage?: {
+    consent: { set(c: object): void; get(): Record<string, boolean>; revoke(c: string): void };
+  };
 };
 
-function runLoader(modules: unknown[], defaults: Record<string, boolean>, stored: Record<string, boolean> = {}) {
+function runLoader(
+  modules: unknown[],
+  defaults: Record<string, boolean>,
+  stored: Record<string, boolean> = {}
+) {
   const imported: string[] = [];
   const store: Record<string, string> = Object.keys(stored).length
     ? { "flagstage:consent": JSON.stringify(stored) }
@@ -71,21 +85,36 @@ function runLoader(modules: unknown[], defaults: Record<string, boolean>, stored
   const window: Win = {
     __flagstageIslands: { v: 1, defaults, modules },
     console,
-    setTimeout: (fn: () => void) => { fn(); return 0; }
+    setTimeout: (fn: () => void) => {
+      fn();
+      return 0;
+    }
   };
   const document = {
     readyState: "complete",
     addEventListener: () => undefined,
-    dispatchEvent: (event: { type: string }) => { events.push(event.type); return true; },
+    dispatchEvent: (event: { type: string }) => {
+      events.push(event.type);
+      return true;
+    },
     querySelectorAll: () => []
   };
   const context = vm.createContext({
     window,
     document,
-    CustomEvent: class { type: string; detail: unknown; constructor(type: string, init: { detail: unknown }) { this.type = type; this.detail = init.detail; } },
+    CustomEvent: class {
+      type: string;
+      detail: unknown;
+      constructor(type: string, init: { detail: unknown }) {
+        this.type = type;
+        this.detail = init.detail;
+      }
+    },
     localStorage: {
       getItem: (key: string) => store[key] ?? null,
-      setItem: (key: string, value: string) => { store[key] = value; }
+      setItem: (key: string, value: string) => {
+        store[key] = value;
+      }
     },
     console,
     setTimeout: window.setTimeout,
@@ -110,9 +139,17 @@ const mod = (id: string, consent: string, extra: object = {}) => ({
 
 describe("the loader", () => {
   it("runs necessary modules at once and holds the rest until consent", () => {
-    const { imported, window } = runLoader([mod("a", "necessary"), mod("b", "analytics"), mod("c", "marketing")], {});
+    const { imported, window } = runLoader(
+      [mod("a", "necessary"), mod("b", "analytics"), mod("c", "marketing")],
+      {}
+    );
     expect(imported).toEqual(["/_flagstage/m/a.js"]);
-    expect(window.flagstage?.consent.get()).toEqual({ necessary: true, functional: false, analytics: false, marketing: false });
+    expect(window.flagstage?.consent.get()).toEqual({
+      necessary: true,
+      functional: false,
+      analytics: false,
+      marketing: false
+    });
   });
 
   it("starts a module when its category is granted, keeps the choice, and starts it once", () => {
@@ -140,7 +177,10 @@ describe("the loader", () => {
   });
 
   it("escapes < in the manifest so a config value cannot close the script", () => {
-    const file = loaderFile([{ id: "x/y", src: "/a.js", consent: "necessary", when: "load", config: "</script>" }], {});
+    const file = loaderFile(
+      [{ id: "x/y", src: "/a.js", consent: "necessary", when: "load", config: "</script>" }],
+      {}
+    );
     expect(String(file.body)).not.toContain("</script>");
   });
 });

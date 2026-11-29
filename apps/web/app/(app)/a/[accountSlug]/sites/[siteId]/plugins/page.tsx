@@ -25,9 +25,7 @@ export default async function SitePluginsPage({
       <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
       <PageHeader level={2} title="Plugins" description={`Installed plugins on ${found.name}.`} />
       {query.error ? <Alert variant="destructive">{query.error}</Alert> : null}
-      {query.saved ? (
-        <Alert>Saved to your draft. Go live to publish the change.</Alert>
-      ) : null}
+      {query.saved ? <Alert>Saved to your draft. Go live to publish the change.</Alert> : null}
       <ul className="grid gap-3">
         {rows.map((row) => {
           const plugin = getPlugin(row.id);

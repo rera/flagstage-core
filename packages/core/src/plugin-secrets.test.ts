@@ -33,7 +33,9 @@ async function database() {
     "0008_import_caps.sql",
     "0011_plugin_secret.sql"
   ]) {
-    for (const statement of readFileSync(join(root, file), "utf8").split("--> statement-breakpoint")) {
+    for (const statement of readFileSync(join(root, file), "utf8").split(
+      "--> statement-breakpoint"
+    )) {
       if (statement.trim()) await client.exec(statement.trim());
     }
   }
@@ -81,9 +83,9 @@ describe("plugin secret encryption", () => {
 
   it("takes a 32 byte PLUGIN_SECRETS_KEY, and refuses another length", () => {
     const explicit = Buffer.alloc(32, 7).toString("base64");
-    expect(pluginSecretsKey({ PLUGIN_SECRETS_KEY: explicit, BETTER_AUTH_SECRET: "z".repeat(40) })).toEqual(
-      Buffer.alloc(32, 7)
-    );
+    expect(
+      pluginSecretsKey({ PLUGIN_SECRETS_KEY: explicit, BETTER_AUTH_SECRET: "z".repeat(40) })
+    ).toEqual(Buffer.alloc(32, 7));
     expect(() =>
       pluginSecretsKey({ PLUGIN_SECRETS_KEY: "c2hvcnQ=", BETTER_AUTH_SECRET: "z".repeat(40) })
     ).toThrow(/32 bytes/);
@@ -135,7 +137,9 @@ describe("plugin secret storage", () => {
   it("rejects a bad name and an empty value", async () => {
     const { db, client } = await database();
     try {
-      await expect(setPluginSecret(db, key, { ...where, name: "Admin Key", value: "v" })).rejects.toThrow(/Secret names/);
+      await expect(
+        setPluginSecret(db, key, { ...where, name: "Admin Key", value: "v" })
+      ).rejects.toThrow(/Secret names/);
       await expect(setPluginSecret(db, key, { ...where, value: "" })).rejects.toThrow(/empty/);
     } finally {
       await client.close();

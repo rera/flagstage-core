@@ -36,7 +36,9 @@ export function registerPlugin<T extends z.ZodTypeAny>(definition: PluginDefinit
   }
   for (const name of Object.keys(definition.secrets ?? {})) {
     if (!SECRET_NAME.test(name)) {
-      throw new Error(`Plugin "${id}" secret "${name}" must be lowercase letters, digits, and underscores.`);
+      throw new Error(
+        `Plugin "${id}" secret "${name}" must be lowercase letters, digits, and underscores.`
+      );
     }
   }
   const defaults = definition.settings.safeParse({});

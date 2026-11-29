@@ -63,7 +63,10 @@ describe("hooks", () => {
       }
     });
     const build = PluginBuild.create({
-      configText: config({ stamp: { enabled: true, settings: { text: "yo" } }, other: { enabled: true } }),
+      configText: config({
+        stamp: { enabled: true, settings: { text: "yo" } },
+        other: { enabled: true }
+      }),
       readFile: read
     });
     const out = build?.page("news/story.html", page("Story"));
@@ -88,7 +91,10 @@ describe("hooks", () => {
         }
       }
     });
-    const build = PluginBuild.create({ configText: config({ lister: { enabled: true } }), readFile: read });
+    const build = PluginBuild.create({
+      configText: config({ lister: { enabled: true } }),
+      readFile: read
+    });
     expect(build?.page("style.css", "body{}")).toBe("body{}");
     build?.page("a.html", page("A"));
     build?.finish();
@@ -128,7 +134,10 @@ describe("hooks", () => {
     expect(() => both?.finish()).toThrow(/both generate same\.txt/);
     for (const bad of ["../x.txt", "/abs.txt", "_inc/x.html", ".flagstage/x.json", "a//b.txt"]) {
       registerPlugin({ id: "lister", label: "A", settings: z.object({}), hooks: gen(bad) });
-      const one = PluginBuild.create({ configText: config({ lister: { enabled: true } }), readFile: read });
+      const one = PluginBuild.create({
+        configText: config({ lister: { enabled: true } }),
+        readFile: read
+      });
       expect(() => one?.finish()).toThrow(PluginBuildError);
     }
   });
@@ -144,7 +153,10 @@ describe("hooks", () => {
         }
       }
     });
-    const build = PluginBuild.create({ configText: config({ boom: { enabled: true } }), readFile: read });
+    const build = PluginBuild.create({
+      configText: config({ boom: { enabled: true } }),
+      readFile: read
+    });
     expect(() => build?.page("a.html", page("A"))).toThrow(/Plugin "boom" failed. kaput/);
   });
 
@@ -172,7 +184,10 @@ describe("edge and client output", () => {
       settings: z.object({}),
       hooks: { edge: () => [{ kind: "redirect", from: "/old", to: "/new" }] }
     });
-    const build = PluginBuild.create({ configText: config({ edgy: { enabled: true } }), readFile: read });
+    const build = PluginBuild.create({
+      configText: config({ edgy: { enabled: true } }),
+      readFile: read
+    });
     const files = build?.finish() ?? [];
     expect(files.map((f) => f.path)).toEqual(["_flagstage/edge.json"]);
     expect(JSON.parse(String(files[0]?.body)).rules).toEqual([
@@ -197,7 +212,10 @@ describe("edge and client output", () => {
         consentDefaults: () => ({ marketing: false, functional: true })
       }
     });
-    const build = PluginBuild.create({ configText: config({ mod: { enabled: true } }), readFile: read });
+    const build = PluginBuild.create({
+      configText: config({ mod: { enabled: true } }),
+      readFile: read
+    });
     const out = build?.page("a.html", page("A")) ?? "";
     expect(out.match(new RegExp(LOADER_URL, "g"))).toHaveLength(1);
     expect(out.indexOf(LOADER_URL)).toBeLessThan(out.indexOf("</head>"));

@@ -64,7 +64,11 @@ describe("plugin tools in the editor", () => {
   it("runs a plugin tool, records the settings file as applied, and keeps the file valid", () => {
     write(PLUGINS_PATH, on);
     const result = runSiteTool(root, "pager_set_page_size", { size: 24 });
-    expect(result.record).toMatchObject({ tool: "pager_set_page_size", mode: "apply", files: [PLUGINS_PATH] });
+    expect(result.record).toMatchObject({
+      tool: "pager_set_page_size",
+      mode: "apply",
+      files: [PLUGINS_PATH]
+    });
     expect(JSON.parse(readFileSync(join(root, PLUGINS_PATH), "utf8")).plugins.pager).toEqual({
       enabled: true,
       settings: { pageSize: 24 },
@@ -73,7 +77,9 @@ describe("plugin tools in the editor", () => {
     const refused = runSiteTool(root, "pager_set_page_size", { size: 0 });
     expect(refused.record.mode).toBe("read");
     expect(refused.record.error).toMatch(/pageSize/);
-    expect(JSON.parse(readFileSync(join(root, PLUGINS_PATH), "utf8")).plugins.pager.settings).toEqual({ pageSize: 24 });
+    expect(
+      JSON.parse(readFileSync(join(root, PLUGINS_PATH), "utf8")).plugins.pager.settings
+    ).toEqual({ pageSize: 24 });
   });
 
   it("stays inside the site and hides .flagstage from list", () => {
@@ -85,7 +91,9 @@ describe("plugin tools in the editor", () => {
   });
 
   it("does not run a tool of a plugin that is off, or an unknown tool", () => {
-    expect(runSiteTool(root, "pager_set_page_size", { size: 3 }).record.error).toBe("Unknown tool.");
+    expect(runSiteTool(root, "pager_set_page_size", { size: 3 }).record.error).toBe(
+      "Unknown tool."
+    );
     expect(existsSync(join(root, PLUGINS_PATH))).toBe(false);
   });
 

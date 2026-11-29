@@ -53,20 +53,20 @@ Registering an id that is already present replaces the plugin. Call `registerPlu
 
 ## The hooks
 
-| Hook               | When it runs                              | What it returns                                  |
-| ------------------ | ----------------------------------------- | ------------------------------------------------ |
-| `index`            | Each public page, during a build          | Extra facts for that page's index record         |
-| `generate`         | After every page has passed               | Files built from the whole index                 |
-| `transform`        | Each public page, during a build          | The page's HTML as the output should have it     |
-| `edge`             | After `generate`                          | Redirects and rewrites for the host              |
-| `client`           | Once per build                            | Browser modules, run after consent               |
-| `consentDefaults`  | Once per build                            | Consent categories that are on before a choice   |
-| `routes`           | At request time                           | Server routes, such as a proxy                   |
-| `agentTools`       | When the editor starts                    | Tools the editor can call                        |
-| `skills`           | When a plugin is turned on                | Skill files for the site                         |
-| `adminPage`        | When the Plugins page draws               | Tabs, permissions, a description                 |
-| `discover`         | During an import                          | Whether a page, or a part of it, is this plugin's |
-| `importHints`      | After discovery, once per plugin          | The plugin's config for the site                 |
+| Hook              | When it runs                     | What it returns                                   |
+| ----------------- | -------------------------------- | ------------------------------------------------- |
+| `index`           | Each public page, during a build | Extra facts for that page's index record          |
+| `generate`        | After every page has passed      | Files built from the whole index                  |
+| `transform`       | Each public page, during a build | The page's HTML as the output should have it      |
+| `edge`            | After `generate`                 | Redirects and rewrites for the host               |
+| `client`          | Once per build                   | Browser modules, run after consent                |
+| `consentDefaults` | Once per build                   | Consent categories that are on before a choice    |
+| `routes`          | At request time                  | Server routes, such as a proxy                    |
+| `agentTools`      | When the editor starts           | Tools the editor can call                         |
+| `skills`          | When a plugin is turned on       | Skill files for the site                          |
+| `adminPage`       | When the Plugins page draws      | Tabs, permissions, a description                  |
+| `discover`        | During an import                 | Whether a page, or a part of it, is this plugin's |
+| `importHints`     | After discovery, once per plugin | The plugin's config for the site                  |
 
 Build hooks are synchronous. A build is `buildSite` in `@flagstage/sitebuild`, and it runs from publish, import, and the editor. A site with no plugin that has a build hook builds exactly as before.
 
@@ -96,14 +96,14 @@ Two plugins that generate the same path fail the build. A generated path cannot 
 
 The Plugins page is built from the registry. Each plugin has a card with an On or Off badge and a Turn on button. A plugin that has settings gets a page at `/plugins/{id}` with a form drawn from its zod schema:
 
-| Schema                      | Field                 |
-| --------------------------- | --------------------- |
-| `z.string()`                | Text                  |
-| `z.number()`                | Number                |
-| `z.boolean()`               | Checkbox              |
-| `z.enum([...])`             | Select                |
-| `z.array(z.string())`       | One entry per line    |
-| An object, or any other type | JSON                  |
+| Schema                       | Field              |
+| ---------------------------- | ------------------ |
+| `z.string()`                 | Text               |
+| `z.number()`                 | Number             |
+| `z.boolean()`                | Checkbox           |
+| `z.enum([...])`              | Select             |
+| `z.array(z.string())`        | One entry per line |
+| An object, or any other type | JSON               |
 
 `.describe("...")` becomes the help text under the field. Defaults, `.optional()`, and refinements are understood. Saving checks the values with the schema and shows its message when they are wrong.
 
@@ -149,7 +149,9 @@ A key that must stay on the server, such as an admin API key, is a secret. Decla
 
 ```ts
 secrets: {
-  admin_key: { description: "Server-side admin key for the search provider." }
+  admin_key: {
+    description: "Server-side admin key for the search provider.";
+  }
 }
 ```
 
@@ -191,7 +193,7 @@ routes: () => [
       return new Response(JSON.stringify({ ok: Boolean(key) }));
     }
   }
-]
+];
 ```
 
 A proxy is for an API that only answers one origin, or that needs a key. The server sends the headers, so the browser never sees the key and the API sees the origin it expects.
@@ -238,8 +240,15 @@ consentDefaults: () => ({ functional: true })
 edge: () => [
   { kind: "redirect", from: "/old-news", to: "/news", status: 301 },
   { kind: "rewrite", from: "/shop", to: "/store/index.html" },
-  { kind: "query-rewrite", path: "/stories", param: "offset", mode: "offset", size: 12, to: "/stories/page/{n}/" }
-]
+  {
+    kind: "query-rewrite",
+    path: "/stories",
+    param: "offset",
+    mode: "offset",
+    size: 12,
+    to: "/stories/page/{n}/"
+  }
+];
 ```
 
 A `query-rewrite` serves a numbered file for a query-string URL and leaves the visitor's URL alone. `?offset=24` with a size of 12 is page 3. Page one is the path itself.
@@ -261,7 +270,7 @@ agentTools: () => [
       return { body: { ok: true } };
     }
   }
-]
+];
 ```
 
 A tool reads and writes site files with `read`, `write`, and `list`. It cannot write under `.flagstage/`. `setSettings` is the way to change the plugin's own settings: it checks them with the schema and records them as `manual`.
@@ -296,10 +305,10 @@ This runs in `runImport` for every source. An importer has nothing to do except 
 
 ```ts
 type DiscoverPage = {
-  path: string;                                  // "news/story/index.html"
-  url?: string;                                  // where it came from
-  html: string;                                  // rendered HTML
-  source?: { kind: string; data: unknown };      // optional structured data
+  path: string; // "news/story/index.html"
+  url?: string; // where it came from
+  html: string; // rendered HTML
+  source?: { kind: string; data: unknown }; // optional structured data
 };
 ```
 
@@ -311,11 +320,11 @@ An importer that has more than HTML sets `source` on the `CapturedFile`. The Wor
 
 ```ts
 type DiscoverClaim = {
-  confidence: number;          // 0 to 1
-  region?: Region | null;      // what to replace; omit for the page or site
-  replacement?: string;        // what goes where the region was
-  config?: Record<string, unknown>;   // settings this finding implies
-  evidence?: string;           // one line for the import report
+  confidence: number; // 0 to 1
+  region?: Region | null; // what to replace; omit for the page or site
+  replacement?: string; // what goes where the region was
+  config?: Record<string, unknown>; // settings this finding implies
+  evidence?: string; // one line for the import report
   label?: string;
 };
 ```
@@ -331,18 +340,20 @@ registerPlugin({
   settings: z.object({ providers: z.array(z.string()).default([]) }),
   hooks: {
     discover(page) {
-      return findRanges(page.html, /<iframe[^>]*src="https:\/\/www\.youtube\.com\/embed\/([\w-]+)"[^>]*><\/iframe>/g).map(
-        ({ region, match }) => ({
-          confidence: 0.9,
-          region,
-          label: "youtube",
-          replacement: `<!--#embed provider="youtube" id="${match[1]}" -->`,
-          config: { providers: ["youtube"] },
-          evidence: `YouTube video ${match[1]} on ${page.path}.`
-        })
-      );
+      return findRanges(
+        page.html,
+        /<iframe[^>]*src="https:\/\/www\.youtube\.com\/embed\/([\w-]+)"[^>]*><\/iframe>/g
+      ).map(({ region, match }) => ({
+        confidence: 0.9,
+        region,
+        label: "youtube",
+        replacement: `<!--#embed provider="youtube" id="${match[1]}" -->`,
+        config: { providers: ["youtube"] },
+        evidence: `YouTube video ${match[1]} on ${page.path}.`
+      }));
     },
-    transform: (html) => html.replace(/<!--#embed provider="youtube" id="([\w-]+)" -->/g, youtubeFacade)
+    transform: (html) =>
+      html.replace(/<!--#embed provider="youtube" id="([\w-]+)" -->/g, youtubeFacade)
   }
 });
 ```
@@ -432,7 +443,7 @@ export default ({ z, definePlugin }) =>
     id: "events",
     label: "Events",
     settings: z.object({ feedUrl: z.string().default("") }),
-    hooks: { /* ... */ }
+    hooks: {/* ... */}
   });
 ```
 

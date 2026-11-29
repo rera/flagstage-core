@@ -98,7 +98,9 @@ async function database(siteId: string, options?: unknown) {
     "0007_snapshot_bytes.sql",
     "0008_import_caps.sql"
   ]) {
-    for (const statement of readFileSync(join(root, file), "utf8").split("--> statement-breakpoint")) {
+    for (const statement of readFileSync(join(root, file), "utf8").split(
+      "--> statement-breakpoint"
+    )) {
       if (statement.trim()) await client.exec(statement.trim());
     }
   }
@@ -122,7 +124,12 @@ async function database(siteId: string, options?: unknown) {
   return { db, client };
 }
 
-function source(store: ReturnType<typeof memoryStore>, snapshotId: string, siteId: string, path: string) {
+function source(
+  store: ReturnType<typeof memoryStore>,
+  snapshotId: string,
+  siteId: string,
+  path: string
+) {
   const object = store.files.get(`snapshots/${siteId}/${snapshotId}/src/${path}`);
   return object ? TEXT.decode(object.body) : null;
 }
@@ -136,7 +143,8 @@ function stored(store: ReturnType<typeof memoryStore>, snapshotId: string, siteI
   };
 }
 
-const page = (body: string) => `<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`;
+const page = (body: string) =>
+  `<!doctype html><html><head><title>t</title></head><body>${body}</body></html>`;
 
 describe("importer to plugin wiring", () => {
   it("hands a WordPress site's widgets to a plugin, with the post data for each page", async () => {
@@ -205,7 +213,8 @@ describe("importer to plugin wiring", () => {
         kind: "wordpress.post"
       });
       const row = (await db.select().from(importRun).where(eq(importRun.id, "run")))[0];
-      const claims = (row?.fidelityReport as { pluginClaims?: Array<{ plugin: string }> }).pluginClaims;
+      const claims = (row?.fidelityReport as { pluginClaims?: Array<{ plugin: string }> })
+        .pluginClaims;
       expect(claims?.every((claim) => claim.plugin === "video")).toBe(true);
       expect(claims?.length).toBeGreaterThanOrEqual(2);
     } finally {
@@ -326,7 +335,9 @@ describe("importer to plugin wiring", () => {
       const pages = Object.fromEntries(
         Array.from({ length: 8 }, (_, i) => [`/p${i}`, page(`<p>${i}</p>${frame(`v${i}`)}`)])
       );
-      const links = Object.keys(pages).map((path) => `<a href="${path}">x</a>`).join("");
+      const links = Object.keys(pages)
+        .map((path) => `<a href="${path}">x</a>`)
+        .join("");
       const answers: Record<string, string> = {
         "/robots.txt": "User-agent: *\nAllow: /",
         "/": page(links),

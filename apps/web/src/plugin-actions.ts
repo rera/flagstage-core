@@ -50,7 +50,13 @@ export async function setPluginEnabledAction(formData: FormData) {
     enabled: formData.get("enabled") === "on"
   });
   if (result === "ok") redirect(withNotice(back, "saved", "1"));
-  redirect(withNotice(back, "error", typeof result === "string" ? "That plugin could not be changed." : result.error));
+  redirect(
+    withNotice(
+      back,
+      "error",
+      typeof result === "string" ? "That plugin could not be changed." : result.error
+    )
+  );
 }
 
 export async function savePluginSettingsAction(formData: FormData) {
@@ -62,7 +68,9 @@ export async function savePluginSettingsAction(formData: FormData) {
   try {
     settings = settingsFromForm(describeSettings(plugin.settings), formData);
   } catch (error) {
-    redirect(withNotice(back, "error", error instanceof Error ? error.message : "Check the settings."));
+    redirect(
+      withNotice(back, "error", error instanceof Error ? error.message : "Check the settings.")
+    );
   }
   const result = await updatePluginConfig({
     principal,
@@ -72,7 +80,13 @@ export async function savePluginSettingsAction(formData: FormData) {
     settings
   });
   if (result === "ok") redirect(withNotice(back, "saved", "1"));
-  redirect(withNotice(back, "error", typeof result === "string" ? "That plugin could not be changed." : result.error));
+  redirect(
+    withNotice(
+      back,
+      "error",
+      typeof result === "string" ? "That plugin could not be changed." : result.error
+    )
+  );
 }
 
 async function secretTarget(formData: FormData) {
@@ -80,8 +94,14 @@ async function secretTarget(formData: FormData) {
   await ensurePlugins();
   const plugin = getPlugin(pluginId);
   const name = String(formData.get("name") ?? "");
-  if (!plugin || !(name in plugin.secrets)) redirect(withNotice(back, "error", "That secret is not part of this plugin."));
-  if (!can(principal as Principal, manageAction(plugin), { accountId: found.accountId, siteId: found.id })) {
+  if (!plugin || !(name in plugin.secrets))
+    redirect(withNotice(back, "error", "That secret is not part of this plugin."));
+  if (
+    !can(principal as Principal, manageAction(plugin), {
+      accountId: found.accountId,
+      siteId: found.id
+    })
+  ) {
     redirect(withNotice(back, "error", "You cannot change this plugin."));
   }
   return { principal, found, pluginId, name, back };

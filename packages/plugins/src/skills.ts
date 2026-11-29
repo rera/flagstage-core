@@ -20,7 +20,10 @@ function skillMarkdown(skill: PluginSkill): string {
  * the editor reads it with the other skills. A caller writes a file only when
  * the site does not have it yet, so edits a person made are kept.
  */
-export function pluginSkillFiles(configText: string | null, site: SiteInfo = {}): Map<string, string> {
+export function pluginSkillFiles(
+  configText: string | null,
+  site: SiteInfo = {}
+): Map<string, string> {
   const files = new Map<string, string>();
   for (const item of resolvePlugins(parsePluginsFile(configText))) {
     if (!item.enabled || !item.entry) continue;

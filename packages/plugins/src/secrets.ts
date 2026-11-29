@@ -10,8 +10,6 @@ export type SecretResolver = (
 ) => Promise<string | undefined> | string | undefined;
 
 /** A resolver over a fixed set of values. For tests and local tools. */
-export function staticSecrets(
-  values: Record<string, Record<string, string>>
-): SecretResolver {
+export function staticSecrets(values: Record<string, Record<string, string>>): SecretResolver {
   return (_siteId, pluginId, name) => values[pluginId]?.[name];
 }

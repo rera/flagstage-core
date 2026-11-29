@@ -114,7 +114,8 @@ async function discoveryOptions(db: Database, importRunId: string): Promise<Disc
       return {};
     }
   }
-  const raw = (options as { discovery?: { sample?: unknown; minConfidence?: unknown } } | null)?.discovery;
+  const raw = (options as { discovery?: { sample?: unknown; minConfidence?: unknown } } | null)
+    ?.discovery;
   if (!raw || typeof raw !== "object") return {};
   const out: DiscoveryRunOptions = {};
   if (typeof raw.sample === "number" && raw.sample > 0) {

@@ -38,7 +38,10 @@ function isPage(path: string): boolean {
 }
 
 /** The source-agnostic page shape discovery reads. */
-export function discoverPagesFrom(files: readonly CapturedFile[], sourceUrl?: string): DiscoverPage[] {
+export function discoverPagesFrom(
+  files: readonly CapturedFile[],
+  sourceUrl?: string
+): DiscoverPage[] {
   const pages: DiscoverPage[] = [];
   for (const file of files) {
     if (!isPage(file.path)) continue;
@@ -56,7 +59,12 @@ export function discoverPagesFrom(files: readonly CapturedFile[], sourceUrl?: st
         url = undefined;
       }
     }
-    pages.push({ path: file.path, html, ...(url ? { url } : {}), ...(file.source ? { source: file.source } : {}) });
+    pages.push({
+      path: file.path,
+      html,
+      ...(url ? { url } : {}),
+      ...(file.source ? { source: file.source } : {})
+    });
   }
   return pages;
 }
@@ -101,7 +109,9 @@ export function discoverForImport(
   const hasConfig = Object.keys(found.config.plugins).length > 0;
   const configText = hasConfig ? serializePluginsFile(found.config) : null;
   if (configText) extra.push(file(PLUGINS_PATH, configText, "application/json"));
-  extra.push(file(DISCOVERY_PATH, `${JSON.stringify(found.report, null, 2)}\n`, "application/json"));
+  extra.push(
+    file(DISCOVERY_PATH, `${JSON.stringify(found.report, null, 2)}\n`, "application/json")
+  );
   if (configText) {
     const have = new Set(pages.map((page) => page.path));
     for (const [path, text] of pluginSkillFiles(configText, { siteId: options.siteId })) {
