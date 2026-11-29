@@ -1,4 +1,9 @@
-import { PLUGINS_PATH, type GeneratedFile } from "@flagstage/plugins";
+import {
+  COLLECTIONS_PATH,
+  PLUGINS_PATH,
+  type GeneratedFile,
+  type PageFacts
+} from "@flagstage/plugins";
 
 import { SiteBuildError } from "./errors";
 import {
@@ -15,6 +20,7 @@ import { PRIVATE_DIRECTORIES, pluginBuildFor, withPlugins } from "./build";
 const INCLUDE_MARK = "<!--#include";
 const LISTINGS_PATH = ".flagstage/listings.json";
 const DEFAULT_TEMPLATE = "_templates/listing.html";
+const TEMPLATES = "_templates/";
 const PRIVATE = new Set<string>(PRIVATE_DIRECTORIES);
 
 export interface IncrementalOptions {
@@ -86,6 +92,8 @@ export async function buildIncremental(
   const held = (path: string): string | null | undefined =>
     known.has(path) ? known.get(path) : isFragment(path) ? fragments.get(`/${path}`) : undefined;
   const configBytes = paths.has(PLUGINS_PATH) ? await readBytes(PLUGINS_PATH) : null;
+  const collectionsBytes = paths.has(COLLECTIONS_PATH) ? await readBytes(COLLECTIONS_PATH) : null;
+  if (collectionsBytes) known.set(COLLECTIONS_PATH, collectionsBytes.toString("utf8"));
   const plugins = pluginBuildFor(
     configBytes?.toString("utf8") ?? null,
     options.plugins?.site,
@@ -187,6 +195,16 @@ export async function buildIncremental(
 
   for (const rel of [...pages].sort()) await rebuild(rel);
 
+  if (plugins) {
+    const rules = [...options.changed, ...options.removed].some(
+      (path) => path === COLLECTIONS_PATH || path.startsWith(TEMPLATES)
+    );
+    if (rules || indexChanged(plugins.indexed(), previous.index, options.removed)) {
+      for (const rel of previous.index.collectionPages ?? [])
+        if (!pages.has(rel)) await rebuild(rel);
+    }
+  }
+
   const listed = new Map<string, Buffer>();
   if (wantsListings) {
     const source = await listingsSource(paths, readBytes);
@@ -219,6 +237,7 @@ export async function buildIncremental(
     files[key] = sha256(out);
   }
 
+  const blocks = new Set(plugins?.collectionPages() ?? []);
   const manifest = manifestFrom(new Map(Object.entries(files)));
   const diff = diffManifests(previous.manifest, manifest);
   const outputs = new Map<string, Buffer>();
@@ -232,8 +251,20 @@ export async function buildIncremental(
     includes,
     nested,
     ...(wantsListings ? { articles } : {}),
-    listings: [...listed.keys()].sort(),
-    ...(plugins ? { plugins: { fingerprint: plugins.fingerprint, pages: plugins.indexed() } } : {})
+    listings: [...listed.keys()].filter((key) => !blocks.has(key)).sort(),
+    ...(plugins
+      ? {
+          plugins: { fingerprint: plugins.fingerprint, pages: plugins.indexed() },
+          collectionPages: [
+            ...new Set([
+              ...(previous.index.collectionPages ?? []).filter(
+                (rel) => paths.has(rel) && !rebuilt.has(rel)
+              ),
+              ...blocks
+            ])
+          ].sort()
+        }
+      : {})
   };
   return { manifest, diff, index, outputs, reads };
 
@@ -272,6 +303,18 @@ export async function buildIncremental(
       wanted.clear();
     }
   }
+}
+
+/** True when a page was added or removed, or a page's record is not what the previous build kept. */
+function indexChanged(
+  now: readonly PageFacts[],
+  previous: BuildIndex,
+  removed: readonly string[]
+): boolean {
+  const before = new Map((previous.plugins?.pages ?? []).map((page) => [page.path, page]));
+  if (removed.some((path) => before.has(path))) return true;
+  if (now.length !== before.size) return true;
+  return now.some((page) => JSON.stringify(before.get(page.path)) !== JSON.stringify(page));
 }
 
 function isFragment(path: string): boolean {

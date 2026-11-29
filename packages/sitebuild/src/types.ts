@@ -21,6 +21,8 @@ export interface BuildIndex {
    * must be JSON, since this is stored between builds.
    */
   plugins?: { fingerprint: string; pages: PageFacts[] };
+  /** Source paths of the pages that have collection blocks. Absent when no plugin run took part. */
+  collectionPages?: string[];
 }
 
 /**

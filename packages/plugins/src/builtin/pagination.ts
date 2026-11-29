@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { findAreas } from "../areas";
 import { decodeEntities, escapeHtml, extractPageFacts, publicUrl } from "../facts";
+import { factsContext, renderFields } from "../fields";
 import { registerPlugin } from "../registry";
 import type {
   ClientModule,
@@ -313,6 +314,15 @@ function fill(template: string, values: Record<string, string>): string {
   return template.replace(/\{\{([a-zA-Z]+)\}\}/g, (whole, key: string) => values[key] ?? whole);
 }
 
+/**
+ * An item row can use the field-aware syntax too: `{{#if image}}`, `{{author}}`,
+ * `{{image.alt}}`. `{{title}}` and `{{path}}` keep meaning the list's title and address.
+ */
+function fieldRow(inner: string, item: Item): string {
+  const { title: _title, path: _path, ...context } = factsContext(item);
+  return renderFields(inner, context, { lenient: true });
+}
+
 function itemValues(item: Item): Record<string, string> {
   const headline = escapeHtml(item.title);
   const description = escapeHtml(item.description);
@@ -410,7 +420,9 @@ function render(input: RenderInput): string {
     next: escapeHtml(input.next)
   };
   let html = replaceBlock(input.template, "item", (inner) => {
-    const rows = input.items.map((item) => fill(inner, { ...shell, ...itemValues(item) })).join("");
+    const rows = input.items
+      .map((item) => fill(fieldRow(inner, item), { ...shell, ...itemValues(item) }))
+      .join("");
     return input.more ? `${rows}<template data-listing-end></template>` : rows;
   });
   const hasPrevNext = /<!--#listing\s+(prev|next)\s*-->/.test(html);
@@ -568,7 +580,11 @@ function rowsOnly(template: string, items: Item[], title: string, base: string):
   const inner = match?.[1] ?? "";
   return items
     .map((item) =>
-      fill(inner, { ...itemValues(item), title: escapeHtml(title), path: escapeHtml(base) })
+      fill(fieldRow(inner, item), {
+        ...itemValues(item),
+        title: escapeHtml(title),
+        path: escapeHtml(base)
+      })
     )
     .join("");
 }

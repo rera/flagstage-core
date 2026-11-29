@@ -6,6 +6,7 @@ A plugin adds one capability to a site: a pager, an embed, a tag manager, a sear
 
 - [Anatomy](#anatomy)
 - [The hooks](#the-hooks)
+- [Content index and collections](#content-index-and-collections)
 - [Settings and the admin page](#settings-and-the-admin-page)
 - [Per-site config](#per-site-config)
 - [Secrets](#secrets)
@@ -58,6 +59,7 @@ Registering an id that is already present replaces the plugin. Call `registerPlu
 | ----------------- | -------------------------------- | ------------------------------------------------- |
 | `index`           | Each public page, during a build | Extra facts for that page's index record          |
 | `generate`        | After every page has passed      | Files built from the whole index                  |
+| `collections`     | After every page has passed      | Item sources for collection blocks                |
 | `transform`       | Each public page, during a build | The page's HTML as the output should have it      |
 | `edge`            | After `generate`                 | Redirects and rewrites for the host               |
 | `client`          | Once per build                   | Browser modules, run after consent                |
@@ -75,7 +77,7 @@ Build hooks are synchronous. A build is `buildSite` in `@flagstage/sitebuild`, a
 
 ### `index` and `generate`
 
-Core reads every public page once and builds an index record: path, URL, title, description, date, section, tags, and image. It uses JSON-LD (`Article`, `NewsArticle`, `BlogPosting`) first and Open Graph and `article:*` meta tags second. `index` adds facts of your own, which land in `fields[pluginId]`.
+Core reads every public page once and builds an index record for it. [The content index](#content-index-and-collections) lists what a record holds. `index` adds facts of your own, which land in `fields[pluginId]`.
 
 `generate` gets the whole index and writes files. It also gets `changed`: `{ all, paths }`. A full build sets `all` to true and lists every page. A build that only touched some pages will pass the narrower set. Write `generate` so that it is correct when `all` is true, and use `changed` only to skip work.
 
@@ -92,6 +94,142 @@ Two plugins that generate the same path fail the build. A generated path cannot 
 ### `transform`
 
 `transform(html, page, ctx)` returns the page's HTML for the output. The source in the editor keeps the original. `transform` does not see other pages. Use `generate` for anything that needs the index.
+
+## Content index and collections
+
+Templates get structured data, not only HTML. Core keeps one record for every public page, and a page can show lists of those records.
+
+### The index record
+
+```ts
+type PageFacts = {
+  id: string; // what other records refer to
+  type: string; // "article", "page", "video"
+  path: string; // "news/story/index.html"
+  url: string; // "/news/story/"
+  title: string;
+  description: string;
+  date: string; // as the page declared it, or ""
+  author: string; // names joined with a comma, or ""
+  section: string; // the first category
+  tags: string[];
+  taxonomy: Record<string, string[]>; // category, series, tags, and any named taxonomy
+  refs: string[]; // other records this page points at, by id or URL path
+  image: string;
+  imageAlt: string;
+  imageWidth: number; // 0 when the page does not say
+  imageHeight: number;
+  fields: Record<string, unknown>; // what plugins add, keyed by plugin id
+};
+```
+
+A record is made from the page, the same way for every import source:
+
+| Field               | From                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `id`                | `<meta name="flagstage:id">`, then JSON-LD `identifier`, then the file path                                                          |
+| `type`              | `<meta name="flagstage:type">`, then `article` for a JSON-LD `Article`, `NewsArticle`, or `BlogPosting`, then `og:type`, then `page` |
+| `title`, `date`     | JSON-LD `headline` and `datePublished`, then `og:title`, `article:published_time`, and the `<title>`                                 |
+| `author`            | JSON-LD `author` (a name, a person, or a list of them), then `<meta name="author">`                                                  |
+| `taxonomy.category` | JSON-LD `articleSection`, then `article:section`                                                                                     |
+| `taxonomy.series`   | JSON-LD `isPartOf` of type `CreativeWorkSeries`, then `<meta name="flagstage:taxonomy:series">`                                      |
+| `taxonomy.tags`     | JSON-LD `keywords`, then `article:tag`                                                                                               |
+| `taxonomy.{name}`   | `<meta name="flagstage:taxonomy:{name}" content="Term">`, once for each term                                                         |
+| `refs`              | `<meta name="flagstage:ref" content="/news/other">`, once for each, and JSON-LD `relatedLink`                                        |
+| `image*`            | JSON-LD `image` (a URL, or an `ImageObject` with `caption`, `width`, `height`), then `og:image` and its `:alt`, `:width`, `:height`  |
+
+An importer that has structured data writes it into the page this way, and every plugin reads it the same way. Nothing in a record names a site or a source.
+
+The index is written on import and on publish, into the snapshot's build index, next to the include index. It is kept for a site that has `.flagstage/collections.json` or a plugin with a build hook turned on. A build after an edit starts from it, and replaces only the records of the pages that changed. Pages with collection blocks are rendered again when a record, `collections.json`, or a template changes, and left as they are otherwise.
+
+### Field-aware templates
+
+Collection items, archive pages, and Pagination list items use one small template syntax:
+
+```html
+<h3><a href="{{url}}">{{title}}</a></h3>
+{{#if image}}<img
+  src="{{image}}"
+  alt="{{image.alt}}"
+  width="{{image.width}}"
+  height="{{image.height}}"
+/>{{/if}} {{#if author}}
+<p>By {{author}}</p>
+{{else}}
+<p>Staff</p>
+{{/if}}
+<p>{{category}}{{#if series}}, part of {{series}}{{/if}}</p>
+<ul>
+  {{#each tags}}
+  <li>{{this}}</li>
+  {{/each}}
+</ul>
+```
+
+- `{{name}}` is HTML-escaped. A name is a field of the record, or a dotted path such as `image.alt` or `taxonomy.category`. A list prints its entries joined with a comma.
+- Fields: `id`, `type`, `path`, `url`, `title` (also `headline`), `description`, `date`, `author`, `section`, `category` and `categories`, `series`, `tags`, `taxonomy.{name}`, `image`, `image.alt`, `image.width`, `image.height`, and `fields`.
+- `{{#if x}}` is true for text, a number above zero, and a list with entries. `{{#unless x}}` is its opposite, and `{{else}}` is allowed in both.
+- `{{#each list}}` repeats its body with `{{this}}`, `{{@index}}`, `{{@first}}`, and `{{@last}}`.
+- A collection item also has `position`, `count`, `collection`, and `slot` (and `slot.lead`, `slot.top`, and so on, true for the slot the item is in).
+- A template with a block that is not closed fails the build with the name of the template.
+
+In a Pagination list item the older placeholders keep their meaning, so `{{title}}` and `{{path}}` are still the list's title and address. The field-aware names, and the blocks, work beside them.
+
+### Collection blocks
+
+A collection block puts a list of indexed pages inside any page. A home page or a hub can have several, each with its own filter and item template.
+
+```html
+<!--#collection name="latest" -->
+<li><a href="{{url}}">{{title}}</a> {{date}}</li>
+<!--#collection /-->
+
+<!--#collection where="type=article,category=news" sort="-date" limit="3"
+                template="_templates/card.html" /-->
+```
+
+A block with a body uses it as the template for one item. Without a body, `template` names a file under `_templates/`. Without either, a plain list is written. A block with no items writes nothing.
+
+| Attribute | Meaning                                                                                                             |
+| --------- | ------------------------------------------------------------------------------------------------------------------- |
+| `name`    | A collection in `.flagstage/collections.json`. Its attributes are the block's starting point                        |
+| `source`  | `index` (default), or an item source a plugin provides, such as `related`, `curated`, or `archive`                  |
+| `where`   | `key=value` pairs, joined by commas. `a\|b` means either. A key is `type`, `author`, `section`, `id`, or a taxonomy |
+| `type`    | A shorter `where="type=..."`                                                                                        |
+| `sort`    | `-date` (default), `date`, `title`, `path`. A page with no date goes last                                           |
+| `limit`   | Items to show. 10 by default, 500 at most                                                                           |
+| `exclude` | `self` leaves out the page the block is on                                                                          |
+
+Other attributes go to a plugin's source. Values compare as slugs, so `category=News` matches a page in "news".
+
+`.flagstage/collections.json` names collections so a block does not repeat them:
+
+```json
+{
+  "version": 1,
+  "collections": {
+    "latest": { "where": "type=article", "limit": 6 },
+    "tips": { "where": "category=tips", "template": "_templates/card.html" }
+  }
+}
+```
+
+A site with this file gets the index even with no plugin on. A block that names a collection that is not there, a source no plugin provides, a template that is not under `_templates/`, or a bad `limit` fails the build, and the message says which page.
+
+A plugin provides a source with the `collections` hook:
+
+```ts
+collections: ({ settings }) => ({
+  picks: ({ page, index, args }) =>
+    index.pages
+      .filter((candidate) => candidate.taxonomy.tags?.includes(args.tag ?? ""))
+      .map((candidate) => ({ page: candidate, slot: "pick" }))
+});
+```
+
+A source gets the page the block is on (or null), the whole index, and the block's attributes. It returns records, in order, and may give each a `slot`. The block's `limit` and template apply to what it returns. Two plugins cannot provide the same source name.
+
+Pages that have blocks are held until every page is indexed, then written with the blocks filled. Blocks in a page a plugin generates are filled too. The older listing engine's pages (`.flagstage/listings.json`) do not fill blocks.
 
 ## Settings and the admin page
 
@@ -450,17 +588,20 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 
 ## Plugins that ship with Core
 
-| Id              | Label         | What it does                                                                                             |
-| --------------- | ------------- | -------------------------------------------------------------------------------------------------------- |
-| `forms`         | Forms         | Submissions and notification emails for the site's forms                                                 |
-| `pagination`    | Pagination    | Dated pages as paged lists, in four modes, at path or query-string addresses                             |
-| `embeds`        | Embeds        | YouTube and Vimeo videos that become a player when a visitor presses play                                |
-| `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category                                       |
-| `feeds`         | Feeds         | `chrome.json` and per-type JSON feeds for an outside front end                                           |
-| `seo`           | SEO           | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
-| `redirects`     | Redirects     | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
-| `live`          | Live feed     | Newest-first feed and poller for posts that publish often, like a live blog                              |
-| `origin-routes` | Origin routes | Selected paths, such as `/app/*`, that stay on an existing app origin                                    |
+| Id              | Label               | What it does                                                                                             |
+| --------------- | ------------------- | -------------------------------------------------------------------------------------------------------- |
+| `forms`         | Forms               | Submissions and notification emails for the site's forms                                                 |
+| `pagination`    | Pagination          | Dated pages as paged lists, in four modes, at path or query-string addresses                             |
+| `embeds`        | Embeds              | YouTube and Vimeo videos that become a player when a visitor presses play                                |
+| `tags`          | Tags                | Marketing and tracking tags, gated and ordered by consent category                                       |
+| `feeds`         | Feeds               | `chrome.json` and per-type JSON feeds for an outside front end                                           |
+| `seo`           | SEO                 | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
+| `redirects`     | Redirects           | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
+| `related`       | Related content     | Related and recommended pages, from references first, then shared terms                                  |
+| `curated`       | Curated collections | Lists an editor pins by hand: a lead and top items                                                       |
+| `archives`      | Taxonomy archives   | A page for every term of a taxonomy, for the collections that opt in                                     |
+| `live`          | Live feed           | Newest-first feed and poller for posts that publish often, like a live blog                              |
+| `origin-routes` | Origin routes       | Selected paths, such as `/app/*`, that stay on an existing app origin                                    |
 
 They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
 
@@ -513,6 +654,52 @@ Tags is for the people who add tracking and marketing tags from SaaS and social 
 - The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
 
 Flagstage's own analytics beacon is not routed through Tags yet.
+
+### Related content
+
+Related adds the `related` collection source: `<!--#collection source="related" limit="4" -->`. For the page the block is on, it lists the pages that page points at first (`refs`, and a block's `refs="/a,/b"`), then pages that share terms with it. A shared series counts three, a shared category two, and any other shared term one. A tie goes to the newer page. The page itself is never listed.
+
+| Setting      | Values                     | Meaning                                              |
+| ------------ | -------------------------- | ---------------------------------------------------- |
+| `limit`      | 1 to 50, default 4         | Items in a block, unless the block sets `limit`      |
+| `mode`       | both, references, taxonomy | Where items come from. A block can set `mode` too    |
+| `taxonomies` | list, default all          | Which taxonomies' shared terms count                 |
+| `sameType`   | true by default            | Only suggest pages of the same type for shared terms |
+
+Items have a `slot` of `recommended` (a reference) or `related` (a shared term). Discovery finds a list of internal links in an area that is marked as related: a class or id with `related` or `recommended` in it, or a heading such as "Related stories", "More stories", "Read next", or "You may also like". It keeps the list's own tags and the markup of its first item, and replaces the items with a block that has the links as `refs`. It turns the plugin on when two or more pages have such a list.
+
+Related builds one term-to-page index per build. Each term contributes its first 1,000 pages, ordered by date and then path, to the candidates for a page. Every candidate keeps the same weighted score described above. This bound affects only a page whose best match shares nothing but a very common term and falls after those 1,000 pages; explicit references are never limited.
+
+### Curated collections
+
+Curated adds the `curated` source: `<!--#collection source="curated" list="home" -->`. A list has a `lead`, one pinned page, and `top`, more pages after it. A pin is a site path such as `/news/story/` or a record id. Items have a `slot` of `lead` or `top`, so a template can style the lead: `{{#if slot.lead}}`. A pin that is not in the site is skipped, so a page that was unpublished does not stop a build. The same page pinned twice shows once. A block that names a list that is not there fails the build.
+
+The lists are the plugin's `lists` setting, so they are edited on its page in the admin, and a person or the editor can change them with the `pin` tool: "put the new report first on the home page". Each list is part of a draft and goes live with Go live.
+
+Discovery finds a hand-picked list on a page, such as a "Featured" or "Top stories" area, and makes it a list named for the page (`home`). It keeps a list only when the pages it points at are in the import, and turns the plugin on only then.
+
+### Taxonomy archives
+
+Archives writes a page for every term of a taxonomy, such as `/category/news/`. It is opt-in for each collection and each taxonomy: nothing is generated until `archives` has an entry, and a site that has no archive pages never gets any.
+
+| Setting (per entry) | Meaning                                                                                     |
+| ------------------- | ------------------------------------------------------------------------------------------- |
+| `collection`        | A collection in `.flagstage/collections.json` whose pages get archives. Empty is every page |
+| `taxonomy`          | `category`, `series`, `tags`, or a taxonomy a page names                                    |
+| `base`              | Where the pages live, with `{term}`, such as `/category/{term}`                             |
+| `title`             | The page title. `{term}` and `{taxonomy}` fill in                                           |
+| `template`          | A file under `_templates/`. Empty uses `_templates/archive.html`, then a plain page         |
+
+An archive page is a template with a block of the `archive` source. A template of your own can use `{{archive.title}}`, `{{archive.term}}`, `{{archive.slug}}`, `{{archive.taxonomy}}`, `{{archive.collection}}`, and `{{archive.count}}`, and writes the block itself:
+
+```html
+<h1>{{archive.title}} ({{archive.count}})</h1>
+<!--#collection source="archive" collection="{{archive.collection}}" taxonomy="{{archive.taxonomy}}" term="{{archive.slug}}" -->
+<li><a href="{{url}}">{{title}}</a></li>
+<!--#collection /-->
+```
+
+An archive is one page, up to 500 items. A page of the site at an archive's address is replaced, and the publish check counts it as replaced. Discovery turns archives on when an import has pages for two or more terms under `category` or `series`, each linking to several pages.
 
 ### Feeds
 
@@ -636,5 +823,6 @@ COPY plugins /srv/plugins
 ## What is not wired yet
 
 - `generate` receives `changed`. A full build sets `all`. The incremental build used by publish runs plugin hooks too and passes the pages it rebuilt or removed, with `all` false. It still calls `generate` with the whole index and writes every file, and only the files whose bytes differ are published, so a plugin that uses `changed` may skip work but must not leave a file out. A plugin that reads a file in `generate` gets the current source. The incremental build is used only while the plugin config and each plugin's `version` are the same as in the last build, so bump `version` when `index` or `transform` change. Facts a plugin adds with `index` are kept between builds as JSON.
+- Importers do not write `article:tag`, `flagstage:taxonomy:*`, or `flagstage:ref` into the pages they build from structured entries yet, so a Contentful page has taxonomy only where its template already carried JSON-LD or meta tags. Related blocks it discovers still work, from their references.
 - On CloudFront, publish compiles exact `redirect` and `rewrite` rules, `query-rewrite`, and `origin` rules. Patterns, a `?name=value` condition on `from`, `keepQuery`, `gone`, `response-header`, and the `404.html` and `410.html` pages are applied by the app's preview routes and `pnpm dev:sites` only. Until the stack applies them, a CloudFront host does not send the noindex header, serve the custom error pages, or follow the plugin's wildcard redirects.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.

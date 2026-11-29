@@ -11,7 +11,13 @@ import {
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from "node:path";
 
-import { PLUGINS_PATH, PluginBuild, PluginBuildError, PluginConfigError } from "@flagstage/plugins";
+import {
+  CollectionsError,
+  PLUGINS_PATH,
+  PluginBuild,
+  PluginBuildError,
+  PluginConfigError
+} from "@flagstage/plugins";
 
 import { SiteBuildError } from "./errors";
 import { articleFrom, fsListingsSource, renderListingsFrom, type ListingArticle } from "./listings";
@@ -121,6 +127,7 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
       }
     }
     const generatedKeys: string[] = [];
+    const held = new Set(plugins?.collectionPages() ?? []);
     if (plugins) {
       const generated = withPlugins(() =>
         plugins.finish({
@@ -141,7 +148,7 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
         const outputBody = Buffer.from(file.body);
         writeOutput(temp, file.path, outputBody, made);
         hashes.set(file.path, sha256(outputBody));
-        generatedKeys.push(file.path);
+        if (!held.has(file.path)) generatedKeys.push(file.path);
       }
     }
     const manifest = manifestFrom(hashes);
@@ -152,7 +159,10 @@ export function buildSite(options: BuildSiteOptions): BuildResult {
       ...(wantsListings ? { articles } : {}),
       listings: [...new Set([...listingKeys, ...generatedKeys])].sort(),
       ...(plugins
-        ? { plugins: { fingerprint: plugins.fingerprint, pages: plugins.indexed() } }
+        ? {
+            plugins: { fingerprint: plugins.fingerprint, pages: plugins.indexed() },
+            collectionPages: plugins.collectionPages()
+          }
         : {})
     };
     const diff: BuildDiff = options.previous
@@ -234,6 +244,8 @@ export function withPlugins<T>(run: () => T): T {
   try {
     return run();
   } catch (error) {
+    if (error instanceof CollectionsError)
+      throw new SiteBuildError("bad-collections", error.message);
     if (error instanceof PluginConfigError || error instanceof PluginBuildError) {
       throw new SiteBuildError("bad-plugins", `${error.message} (${PLUGINS_PATH})`);
     }

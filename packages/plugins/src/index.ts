@@ -29,6 +29,20 @@ export {
   readAttributes
 } from "./facts";
 export {
+  COLLECTIONS_PATH,
+  CollectionsError,
+  hasCollections,
+  parseCollectionsFile,
+  renderCollections,
+  selectFromIndex,
+  serializeCollectionsFile,
+  slugify,
+  type CollectionDefinition,
+  type CollectionsFile,
+  type RenderCollectionsOptions
+} from "./collections";
+export { TemplateError, factsContext, renderFields, type FieldContext } from "./fields";
+export {
   PluginBuild,
   PluginBuildError,
   type FinishOptions,
@@ -105,6 +119,10 @@ export * from "./types";
 export { z } from "zod";
 export { EMBEDS_PLUGIN_ID, embedDirective, embedsPlugin, renderEmbed } from "./builtin/embeds";
 export { TAGS_PLUGIN_ID, tagModules, tagsPlugin } from "./builtin/tags";
+export { ARCHIVES_PLUGIN_ID, archivesPlugin } from "./builtin/archives";
+export { CURATED_PLUGIN_ID, curatedItems, curatedPlugin } from "./builtin/curated";
+export { RELATED_PLUGIN_ID, relatedPages, relatedPlugin } from "./builtin/related";
+export { refKey, resolveRef } from "./builtin/refs";
 export {
   FEEDS_PLUGIN_ID,
   FEEDS_ROOT,
