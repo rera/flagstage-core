@@ -7,30 +7,29 @@
 //   node script/verify-packages.mjs   # writes .packs/
 //   node script/check-consumer.mjs
 //
-// Two consumer paths:
+// Consumer paths:
 //   examples/site-consumer      depends on the separate @flagstage/* packages
 //   examples/umbrella-consumer  depends only on the `flagstage` umbrella package
+//   examples/site-repo          the umbrella package plus a site-private plugin loaded
+//                               from flagstage.config.json, with its own tests
 //
 // Each copy lives in the OS temp directory so Node cannot resolve a missing
 // dependency from this repository's node_modules.
 
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { UMBRELLA, publishedPackages, root, tarballName } from "./lib/workspace.mjs";
+import {
+  UMBRELLA,
+  filesNamingScopedPackages,
+  publishedPackages,
+  root,
+  tarballName
+} from "./lib/workspace.mjs";
 
-const examples = ["site-consumer", "umbrella-consumer"];
+const examples = ["site-consumer", "umbrella-consumer", "site-repo"];
 
 const packs = join(root, ".packs");
 if (!existsSync(packs)) {
@@ -47,13 +46,6 @@ for (const { manifest } of published) {
     process.exit(1);
   }
   tarballs[manifest.name] = `file:${file}`;
-}
-
-function sourceFiles(dir) {
-  return readdirSync(dir).flatMap((entry) => {
-    const path = join(dir, entry);
-    return statSync(path).isDirectory() ? sourceFiles(path) : [path];
-  });
 }
 
 /** `@flagstage/core` + `./skill-document` becomes `@flagstage/core/skill-document`. */
@@ -81,9 +73,7 @@ function checkExample(example) {
   if (umbrellaOnly) {
     const scoped = direct.filter((name) => name.startsWith("@flagstage/"));
     if (scoped.length > 0) throw new Error(`${example} must not depend on ${scoped.join(", ")}`);
-    const leaks = sourceFiles(join(stage, "src")).filter((file) =>
-      readFileSync(file, "utf8").includes("@flagstage/")
-    );
+    const leaks = filesNamingScopedPackages(stage);
     if (leaks.length > 0) throw new Error(`${example} names @flagstage/* in ${leaks.join(", ")}`);
   }
 
@@ -140,10 +130,11 @@ function checkExample(example) {
     checkOwnDeclarations();
     run("node", ["--input-type=module", "-e", importAll]);
     run("npm", ["start"]);
+    if (consumer.scripts?.test) run("npm", ["test"]);
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
 }
 
 for (const example of examples) checkExample(example);
-console.log("\nboth consumer examples installed from tarballs, type-checked, and ran");
+console.log("\nevery consumer example installed from tarballs, type-checked, and ran");

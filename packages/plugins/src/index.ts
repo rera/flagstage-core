@@ -114,3 +114,4 @@ export { ARCHIVES_PLUGIN_ID, archivesPlugin } from "./builtin/archives";
 export { CURATED_PLUGIN_ID, curatedItems, curatedPlugin } from "./builtin/curated";
 export { RELATED_PLUGIN_ID, relatedPages, relatedPlugin } from "./builtin/related";
 export { refKey, resolveRef } from "./builtin/refs";
+export { LIVE_PLUGIN_ID, feedFiles, livePlugin } from "./builtin/live";
