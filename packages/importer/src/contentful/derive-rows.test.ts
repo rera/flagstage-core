@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Candidate, DataObject } from "./data";
 import { deriveTemplate, type Sample } from "./derive";
+import { renderTemplate } from "./template";
 
 const options = {
   bodyPath: undefined,
@@ -22,6 +23,31 @@ const text = (path: string, value: string, item?: Candidate["item"]): Candidate 
 });
 
 describe("rows of a list", () => {
+  it("reads a row's address through the href filter, so an entry's own url field cannot run script", () => {
+    const html = `<html><body><main><h1>Partners</h1><ul class="partners"><li><a href="/go/first-partner">First partner name</a></li><li><a href="/go/second-partner">Second partner name</a></li></ul></main></body></html>`;
+    const rows = [
+      { title: "First partner name", url: "/go/first-partner" },
+      { title: "Second partner name", url: "/go/second-partner" }
+    ];
+    const derived = deriveTemplate(
+      [
+        sample(html, { title: "Partners", partners: rows }, [
+          text("title", "Partners"),
+          ...rows.flatMap((row, index) => [
+            text("item.title", row.title, { list: "partners", index }),
+            text("item.url", row.url, { list: "partners", index })
+          ])
+        ])
+      ],
+      options
+    );
+    const out = renderTemplate(derived?.html ?? "", {
+      title: "Partners",
+      partners: [{ title: "Bad", url: "javascript:alert(1)" }]
+    });
+    expect(out).toContain('<a href="#">Bad</a>');
+  });
+
   it("makes a block of sections that differ in markup, and keeps the markup of each", () => {
     const html = `<html><body><main><h1>Page title</h1><section class="cta"><h2>Join the club</h2><p>Sign up now</p></section><figure class="quote"><blockquote>Great place to play</blockquote><figcaption>Sam Reed</figcaption></figure><div class="faq"><h2>Questions about us</h2></div></main></body></html>`;
     const derived = deriveTemplate(

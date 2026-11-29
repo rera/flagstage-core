@@ -783,7 +783,7 @@ function listUnit(
         !kept.some((other) => overlaps({ start: href.start, end: href.end }, other.edit))
       ) {
         kept.push({
-          edit: { start: href.start, end: href.end, text: "{{cf.item.url}}" },
+          edit: { start: href.start, end: href.end, text: "{{cf.item.url|href}}" },
           where: `${path4(el)}@href`
         });
       }
