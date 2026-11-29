@@ -80,3 +80,58 @@ describe("the embed step", () => {
     expect(inner(run(inner(once)))).toBe(inner(once));
   });
 });
+
+describe("the embed step after shared blocks are extracted", () => {
+  const withFragment = (embeds: object | null = { enabled: true }) => {
+    const pages = [
+      file(
+        "a/index.html",
+        '<!doctype html><html><body><!--#include virtual="/_inc/footer.html" --><main>A</main></body></html>'
+      ),
+      file(
+        "b/index.html",
+        '<html><body><!--#include virtual="/_inc/footer.html" --></body></html>'
+      ),
+      file("_inc/footer.html", `<footer>${YOUTUBE}</footer>`),
+      ...(embeds ? [file(PLUGINS_PATH, JSON.stringify({ version: 1, plugins: { embeds } }))] : [])
+    ];
+    const result: ImportResult = {
+      pages,
+      assets: [],
+      redirects: [],
+      forms: [],
+      report: { forms: [], plugins: [], missingAssets: [], cssBackgrounds: [], uncertain: [] },
+      stats: { pages: pages.length, assets: 0 }
+    };
+    const out = runHtmlSteps(
+      result,
+      { sourceUrl: "https://old.example", assets: emptyAssetMap(), canMakeVariants: false },
+      IMPORT_HTML_STEPS
+    );
+    const text = (path: string) => dec.decode(out.pages.find((item) => item.path === path)?.body);
+    return { out, text, pages };
+  };
+
+  it("converts an iframe inside a shared fragment once, and leaves the pages that include it as they were", () => {
+    const { out, text, pages } = withFragment();
+    expect(text("_inc/footer.html")).toBe(
+      '<footer><!--#embed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" title="Venue tour" --></footer>'
+    );
+    for (const path of ["a/index.html", "b/index.html"]) {
+      expect(out.pages.find((item) => item.path === path)).toBe(
+        pages.find((item) => item.path === path)
+      );
+    }
+  });
+
+  it("writes the same markup in a block on every page, so a shared block stays shared", () => {
+    const one = run(`<footer>${YOUTUBE}</footer>`);
+    const two = run(`<p>Other page</p><footer>${YOUTUBE}</footer>`);
+    const footer = (html: string) => /<footer>[\s\S]*<\/footer>/.exec(html)?.[0];
+    expect(footer(one)).toBe(footer(two));
+  });
+
+  it("does nothing to a fragment when the site's Embeds plugin is off", () => {
+    expect(withFragment(null).text("_inc/footer.html")).toContain("<iframe");
+  });
+});

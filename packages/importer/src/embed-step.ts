@@ -11,6 +11,11 @@ import type { HtmlStep } from "./html-steps";
  * It converts only for a site whose Embeds plugin is on, and only for
  * services the site's settings allow. Any other iframe, such as a map, is left
  * as it was. The step does no network work: it rewrites one page's markup.
+ *
+ * Steps run after shared blocks move into `_inc/`, and each fragment is a page
+ * of its own, so an iframe in a shared footer is converted once in the
+ * fragment and the pages that include it are untouched. The directive for an
+ * iframe depends only on the iframe, so a block stays identical on every page.
  */
 export const embedStep: HtmlStep = {
   id: "embeds",

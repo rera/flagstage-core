@@ -245,6 +245,23 @@ describe("publish resolves embeds through oEmbed", () => {
     expect(await second.text("index.html")).toContain('data-embed="facade"');
   });
 
+  it("resolves an embed that lives in a shared include fragment, on every page that includes it", async () => {
+    mockNetwork();
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const out = await publish(store, "a", {
+      [PLUGINS_PATH]: embedsOn,
+      "_inc/footer.html": `<footer><!--#embed url="${YOUTUBE}" --></footer>`,
+      "index.html": page('<!--#include virtual="/_inc/footer.html" -->'),
+      "about/index.html": page('<p>About</p><!--#include virtual="/_inc/footer.html" -->')
+    });
+    for (const path of ["index.html", "about/index.html"]) {
+      const html = await out.text(path);
+      expect(html).toContain('<footer><div class="fs-embed" data-embed="facade"');
+      expect(html).not.toContain("<!--#include");
+    }
+    expect(requests.filter((url) => url.includes("/oembed"))).toHaveLength(1);
+  });
+
   it("does nothing for a site that has not turned Embeds on, and asks nobody", async () => {
     mockNetwork();
     const store = new CountingBlobStore(new MemoryBlobStore());
