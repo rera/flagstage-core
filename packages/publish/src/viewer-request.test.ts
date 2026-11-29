@@ -47,8 +47,8 @@ function request(uri: string, query: Record<string, string> = {}, host = "www.ex
   return { request: { headers: { host: { value: host } }, uri, querystring } };
 }
 
-function viewerSource(template: string): string {
-  const from = template.indexOf('Name: !Sub "${Name}-viewer-request"');
+function viewerSource(template: string, name = "viewer-request"): string {
+  const from = template.indexOf(`Name: !Sub "\${Name}-${name}"`);
   const code = template.indexOf("FunctionCode: |", from);
   const lines = template.slice(code).split("\n").slice(1);
   const body: string[] = [];
@@ -93,5 +93,15 @@ describe("viewer-request redirects", () => {
     const file = readFileSync(sourcePath, "utf8");
     const template = readFileSync(templatePath, "utf8");
     expect(viewerSource(template)).toBe(file.endsWith("\n") ? file : `${file}\n`);
+  });
+
+  it("embeds the origin route copy as the same source with routing turned on", () => {
+    const file = readFileSync(sourcePath, "utf8");
+    const template = readFileSync(templatePath, "utf8");
+    expect(file.split("var ROUTE_ORIGINS = false;")).toHaveLength(2);
+    const routed = file.replace("var ROUTE_ORIGINS = false;", "var ROUTE_ORIGINS = true;");
+    expect(viewerSource(template, "origin-route")).toBe(
+      routed.endsWith("\n") ? routed : `${routed}\n`
+    );
   });
 });

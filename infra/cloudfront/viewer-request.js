@@ -1,8 +1,18 @@
 // Ported from rera/flagstage infrastructure/026-custom-domains/template.yaml @ 27a19bd0c040d40ce2356d6758bb7127657ab782
 // Hostname keys have no slash. Redirect keys are the hostname plus the path.
 // A query string is part of the key, sorted and encoded, so /?p=ID matches.
+// Plugin edge rules are keys that start with "@" and carry the hostname:
+// "@e:host" lists the kinds present, "@r:host/path" is a redirect "status target",
+// "@w:host/path" a rewrite, "@q:host/path" JSON query-string rewrites, and
+// "@o:host" JSON origin routes. An origin route passes the request to another
+// origin and wins over every other rule. It matches the URI as sent, not decoded,
+// as the stack's CloudFront path patterns do.
+// ROUTE_ORIGINS is true only in the copy on the stack's uncached origin route
+// behaviors. A cached behavior keys on the URI alone, and a routed request keeps
+// its URI, so routing there could fill another site's cache entry.
 import cf from "cloudfront";
 var kvsHandle = cf.kvs();
+var ROUTE_ORIGINS = false;
 
 function notFound() {
   return {
@@ -25,9 +35,9 @@ function moved(target) {
   };
 }
 
-function canonicalQuery(qs) {
-  if (!qs) return "";
+function queryPairs(qs) {
   var pairs = [];
+  if (!qs) return pairs;
   var names = Object.keys(qs);
   for (var i = 0; i < names.length; i++) {
     var name = names[i];
@@ -42,6 +52,20 @@ function canonicalQuery(qs) {
       pairs.push([name, entry.value != null ? String(entry.value) : ""]);
     }
   }
+  return pairs;
+}
+
+function encodePairs(pairs) {
+  var parts = [];
+  for (var k = 0; k < pairs.length; k++) {
+    parts.push(encodeURIComponent(pairs[k][0]) + "=" + encodeURIComponent(pairs[k][1]));
+  }
+  return parts.join("&");
+}
+
+function canonicalQuery(qs) {
+  var pairs = queryPairs(qs);
+  if (!pairs.length) return "";
   pairs.sort(function (left, right) {
     if (left[0] < right[0]) return -1;
     if (left[0] > right[0]) return 1;
@@ -49,11 +73,7 @@ function canonicalQuery(qs) {
     if (left[1] > right[1]) return 1;
     return 0;
   });
-  var parts = [];
-  for (var k = 0; k < pairs.length; k++) {
-    parts.push(encodeURIComponent(pairs[k][0]) + "=" + encodeURIComponent(pairs[k][1]));
-  }
-  return parts.join("&");
+  return encodePairs(pairs);
 }
 
 async function redirectTarget(host, path, qs) {
@@ -71,6 +91,135 @@ async function redirectTarget(host, path, qs) {
   } catch (err) {
     return "";
   }
+}
+
+async function kvGet(key) {
+  try {
+    return (await kvsHandle.get(key)) || "";
+  } catch (err) {
+    return "";
+  }
+}
+
+function trimSlash(path) {
+  return path.length > 1 ? path.replace(/\/+$/, "") : path;
+}
+
+function parseList(raw) {
+  try {
+    var list = JSON.parse(raw);
+    return Array.isArray(list) ? list : [];
+  } catch (err) {
+    return [];
+  }
+}
+
+function matchesOrigin(pattern, path) {
+  if (pattern.length > 2 && pattern.substring(pattern.length - 2) === "/*") {
+    return path.indexOf(pattern.substring(0, pattern.length - 1)) === 0;
+  }
+  return path === pattern;
+}
+
+async function routeToOrigin(request, host, path) {
+  var routes = parseList(await kvGet("@o:" + host));
+  for (var i = 0; i < routes.length; i++) {
+    var route = routes[i];
+    if (!route || typeof route.p !== "string" || typeof route.d !== "string") continue;
+    if (!matchesOrigin(route.p, path)) continue;
+    cf.updateRequestOrigin({
+      domainName: route.d,
+      originAccessControlConfig: { enabled: false },
+      customOriginConfig: {
+        port: route.n || 443,
+        protocol: "https",
+        sslProtocols: ["TLSv1.2"]
+      }
+    });
+    return request;
+  }
+  return null;
+}
+
+function firstValue(pairs, name) {
+  for (var i = 0; i < pairs.length; i++) {
+    if (pairs[i][0] === name) return pairs[i][1];
+  }
+  return null;
+}
+
+function withParam(pairs, name, value) {
+  var next = [];
+  var placed = false;
+  for (var i = 0; i < pairs.length; i++) {
+    if (pairs[i][0] !== name) {
+      next.push(pairs[i]);
+    } else if (value !== null && !placed) {
+      next.push([name, value]);
+      placed = true;
+    }
+  }
+  return next;
+}
+
+var STATUS_TEXT = {
+  301: "Moved Permanently",
+  302: "Found",
+  307: "Temporary Redirect",
+  308: "Permanent Redirect"
+};
+
+function redirectTo(status, target) {
+  return {
+    statusCode: status,
+    statusDescription: STATUS_TEXT[status] || "Found",
+    headers: {
+      location: { value: target }
+    }
+  };
+}
+
+// Returns a response for a redirect, a path to serve instead, or null.
+async function applyEdge(flags, host, path, qs) {
+  var trimmed = trimSlash(path);
+  var raw;
+  if (flags.indexOf("r") !== -1) {
+    raw = await kvGet("@r:" + host + trimmed);
+    var space = raw.indexOf(" ");
+    if (space > 0)
+      return { response: redirectTo(Number(raw.substring(0, space)), raw.substring(space + 1)) };
+  }
+  if (flags.indexOf("w") !== -1) {
+    raw = await kvGet("@w:" + host + trimmed);
+    if (raw) return { uri: raw };
+  }
+  if (flags.indexOf("q") === -1) return null;
+  var rules = parseList(await kvGet("@q:" + host + trimmed));
+  var pairs = queryPairs(qs);
+  for (var i = 0; i < rules.length; i++) {
+    var rule = rules[i];
+    if (!rule || typeof rule.p !== "string" || typeof rule.t !== "string") continue;
+    var given = firstValue(pairs, rule.p);
+    if (given === null || !/^\d{1,9}$/.test(given)) continue;
+    var value = parseInt(given, 10);
+    var page;
+    if (rule.m === "p") {
+      page = value;
+    } else {
+      var size = rule.s;
+      if (!(size >= 1) || Math.floor(size) !== size) continue;
+      if (value % size !== 0) {
+        var aligned = Math.floor(value / size) * size;
+        var kept = withParam(pairs, rule.p, aligned === 0 ? null : String(aligned));
+        var search = encodePairs(kept);
+        return { response: redirectTo(301, search ? path + "?" + search : path) };
+      }
+      page = Math.floor(value / size) + 1;
+    }
+    if (page <= 1) continue;
+    return { uri: rule.t.split("{n}").join(String(page)) };
+  }
+  return null;
 }
 
 async function handler(event) {
@@ -113,8 +262,20 @@ async function handler(event) {
   }
   var path = uri || "/";
   if (path.charAt(0) !== "/") path = "/" + path;
+  var flags = await kvGet("@e:" + host);
+  if (ROUTE_ORIGINS && flags.indexOf("o") !== -1) {
+    var routed = await routeToOrigin(request, host, request.uri);
+    if (routed) return routed;
+  }
   var target = await redirectTarget(host, path, request.querystring);
   if (target) return moved(target);
+  if (flags) {
+    var edge = await applyEdge(flags, host, path, request.querystring);
+    if (edge && edge.response) return edge.response;
+    if (edge && edge.uri) {
+      uri = edge.uri.charAt(0) === "/" ? edge.uri : "/" + edge.uri;
+    }
+  }
   if (uri === "/" || uri === "") {
     request.uri = "/" + prefix + "index.html";
     return request;

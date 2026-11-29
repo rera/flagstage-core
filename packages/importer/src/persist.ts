@@ -132,6 +132,8 @@ export async function approveImport(input: {
   hostMapPath?: string;
   /** The CDN invalidation for what the live sync changed. See `syncLive`. */
   invalidate?: (sync: LiveSync) => Promise<void>;
+  /** Runs once the snapshot's output is built and before the site goes live. A throw keeps the old live tree. */
+  beforeLive?: (storagePrefix: string) => Promise<void>;
 }): Promise<{ ok: boolean; publicPrefix: string; live?: LiveSync; checks: PublishChecks }> {
   const snaps = await input.db
     .select()
@@ -163,6 +165,7 @@ export async function approveImport(input: {
     await writeLegacyForms(input.db, input.siteId, legacy);
     return { ok: false, publicPrefix: livePrefix(input.siteId), checks };
   }
+  await input.beforeLive?.(storagePrefix);
   await input.db
     .update(site)
     .set({ currentSnapshotId: input.snapshotId, status: "live" })
