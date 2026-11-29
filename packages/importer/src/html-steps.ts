@@ -1,5 +1,6 @@
 import { PLUGINS_PATH, isHtmlPath, publicUrl, type AssetMap } from "@flagstage/plugins";
 
+import { embedStep } from "./embed-step";
 import { imageStep } from "./image-step";
 import type { CapturedFile, ImportResult } from "./types";
 
@@ -38,7 +39,7 @@ export type HtmlStep = {
 };
 
 /** Steps in the order they run. Each sees the output of the one before. */
-export const IMPORT_HTML_STEPS: readonly HtmlStep[] = [imageStep];
+export const IMPORT_HTML_STEPS: readonly HtmlStep[] = [imageStep, embedStep];
 
 function isStepPage(file: CapturedFile): boolean {
   return isHtmlPath(file.path) && !file.path.startsWith(".flagstage/");
