@@ -180,7 +180,7 @@ The templates are meant to work for the groups of pages a site is made of, not o
 | -------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | Articles and stories | Article, hub               | Hero, byline, author block, taxonomy link, tags, rich text with every embedded type, related and recommended lists, JSON-LD, a hub's curated lead | A hub's newest-first list. The Pagination plugin builds its pages. |
 | Landing and custom   | Section page, home page    | Sub-navigation, quick links, and CTA, testimonial, FAQ, card, and tab sections in the site's markup, curated strips of stories                    | A collection block and the newest list on the home page            |
-| Events and live      | Event, series              | Series link, venue, dates, related stories, partner cards with their logos and links                                                              | A third-party results widget, and a live collection                |
+| Events               | Event, series              | Series link, venue, dates, related stories, partner cards with their logos and links                                                              | A third-party results widget                                       |
 | Long-form landings   | Long page, partner landing | Timeline, FAQ, a form that posts to the site's form endpoint, a promo, and partner cards                                                          | Nothing. Forms are the Forms plugin's.                             |
 
 `groups.test.ts` imports the fixtures and checks, for every group, that each page renders with no placeholder left, that the fidelity report names no placeholder a page has no value for (`unbound-placeholder`), and what is specific to the group. `e2e/template-groups.spec.ts` draws the sampled page and the imported page in Chromium at 1100 pixels, counts the pixels that differ, and attaches both screenshots and a diff. Plugin areas and third-party widgets are hidden on both sides, because they are not part of a template. `SHOTS_DIR=/tmp/shots pnpm e2e` also writes the images to a folder.
@@ -193,8 +193,8 @@ Measured on the fixtures:
 | Articles and stories | A hub                   | 0.0%               |
 | Landing and custom   | A section page          | 0.0%               |
 | Landing and custom   | The home page           | 0.0%               |
-| Events and live      | An event                | 0.0%               |
-| Events and live      | A series                | 0.0%               |
+| Events               | An event                | 0.0%               |
+| Events               | A series                | 0.0%               |
 | Long-form landings   | A long page with a form | 3.4%               |
 | Long-form landings   | A partner landing       | 0.0%               |
 
