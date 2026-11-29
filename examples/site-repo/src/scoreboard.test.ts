@@ -94,6 +94,30 @@ describe("the scoreboard plugin", () => {
     assert.match(readFileSync(join(outputDir, "index.html"), "utf8"), /class="scoreboard"/);
   });
 
+  it("leaves a scoreboard element alone in the browser when the build did not expand it", async () => {
+    await registerSitePlugins();
+    const [module] = scoreboard().hooks.client?.({ settings: {}, site }) ?? [];
+    assert.ok(module?.source);
+    const calls: string[] = [];
+    const realFetch = globalThis.fetch;
+    const raw = { dataset: { event: "club-open" }, querySelector: () => null };
+    Object.assign(globalThis, { document: { querySelectorAll: () => [raw] } });
+    globalThis.fetch = (async (input: string) => {
+      calls.push(input);
+      return new Response(JSON.stringify({ results: [] }));
+    }) as typeof fetch;
+    try {
+      const run = (await import(`data:text/javascript,${encodeURIComponent(module.source)}`))
+        .default as (config: unknown) => void;
+      run(module.config);
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      globalThis.fetch = realFetch;
+      Reflect.deleteProperty(globalThis, "document");
+    }
+    assert.deepEqual(calls, []);
+  });
+
   describe("route", () => {
     async function run(url: string, secrets = staticSecrets({ scoreboard: { api_key: "k-1" } })) {
       await registerSitePlugins();

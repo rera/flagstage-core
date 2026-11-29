@@ -23,6 +23,7 @@ const CLIENT_SOURCE = `export default function (config) {
   document.querySelectorAll(".scoreboard").forEach(async (board) => {
     const rows = board.querySelector(".scoreboard-rows");
     const status = board.querySelector(".scoreboard-status");
+    if (!rows || !status) return;
     const url = config.endpoint + encodeURIComponent(board.dataset.event) +
       "?limit=" + encodeURIComponent(board.dataset.limit);
     try {
