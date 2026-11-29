@@ -151,7 +151,7 @@ export function formKeyOf(entry: Resolved): string {
   return `entry-${entry.id}`.replace(/[^A-Za-z0-9._~-]/g, "-");
 }
 
-function form(entry: Resolved, shape: Shape, env: RenderEnv): string | null {
+function form(entry: Resolved, shape: Shape, env: RenderEnv, withHeading = true): string | null {
   const sink = env.forms;
   if (!sink) return null;
   const key = formKeyOf(entry);
@@ -185,7 +185,7 @@ function form(entry: Resolved, shape: Shape, env: RenderEnv): string | null {
     if (text !== null) own[key] = text;
   }
   const button = pick(own, ["submittext", "buttontext", "submitlabel", "cta"]);
-  return `<form method="post" action="${escapeAttr(sink.action(key))}" class="cf-form" data-flagstage-form="${escapeAttr(key)}">${heading(entry, env)}${fields}<input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-10000px">${richOf(entry, env)}<button type="submit">${escapeHtml(button || "Send")}</button></form>`;
+  return `<form method="post" action="${escapeAttr(sink.action(key))}" class="cf-form" data-flagstage-form="${escapeAttr(key)}">${withHeading ? heading(entry, env) : ""}${fields}<input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-10000px">${richOf(entry, env)}<button type="submit">${escapeHtml(button || "Send")}</button></form>`;
 }
 
 function nestedEntries(entry: Resolved, env: RenderEnv): Resolved[] {
@@ -239,6 +239,12 @@ function collection(entry: Resolved, env: RenderEnv): string {
     `${title || entry.type} asks for a list of entries, which the importer does not build.`,
     title ? `<h2>${escapeHtml(title)}</h2>` : ""
   );
+}
+
+/** The generated form for an entry that describes one, or null. A template keeps its own wrapper and shows this inside it. */
+export function renderForm(entry: Resolved, env: RenderEnv): string | null {
+  const shape = shapeOf(entry);
+  return shape?.kind === "form" ? form(entry, shape, env, false) : null;
 }
 
 /** Returns null when the entry is not a section this module knows. The caller falls back to its card or area. */

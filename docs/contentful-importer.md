@@ -126,8 +126,10 @@ An entry link becomes a link to its page, or to the live site if it was not impo
 An embedded entry becomes what its fields show, in three tiers:
 
 1. A renderer registered for the content type with `registerEmbedRenderer(typeId, fn)`. Return `null` to fall through.
-2. Static content the model makes obvious: a table (an Object field of rows), a pull quote, a card (a title with a summary, text, an image, and a link), a list of links to pages from a many-reference field, and a page type entry shown as a link card. Nested entries (the cards in a section) are rendered inside.
-3. Anything that looks like a widget is not rebuilt. It is written as an element with `data-flagstage-area`, `data-flagstage-kind`, and `data-flagstage-config` attributes, and recorded in `.flagstage/contentful/areas.json`. That covers a video provider with an ID, raw embed markup (kept inside the element), a form, and an entry that is only an ID, such as a coach promo. The next section says why.
+2. Static content the model makes obvious: a table (an Object field of rows), a pull quote, a card (a title with a summary, text, an image, and a link), a list of links to pages from a many-reference field, and a page type entry shown as a link card. Nested entries (the cards in a section) are rendered inside. Sections made of small objects are recognised by shape and name: a list of links with labels (quick links, sub-navigation), questions and answers in an accordion or FAQ, steps with a year in a timeline, entries shown as tabs or as a grid of cards, and a form described by its field rows. A form posts to the site's form endpoint under the key `entry-<entry id>`, with the honeypot field, and is recorded for the Forms plugin. An entry that asks for a collection (a type or field named like a collection, listing, or feed) is written as a `listing` area, because the importer does not build lists.
+3. Anything that looks like a widget is not rebuilt. It is written as an element with `data-flagstage-area`, `data-flagstage-kind`, and `data-flagstage-config` attributes, and recorded in `.flagstage/contentful/areas.json`. That covers a video provider with an ID, raw embed markup (kept inside the element), a form with no field rows, and an entry that is only an ID, such as a coach promo. The next section says why.
+
+A type that has a template of its own (see [Templates](#templates)) is rendered from it before any of these.
 
 An embedded asset becomes `<figure><img>` (with the asset's description as alt text and its width and height), `<video>`, `<audio>`, or a download link.
 
@@ -139,10 +141,12 @@ Contentful stores content. The layout lives in the site's front end. So each pag
 
 1. For each page type, up to `templateSamples` imported entries are chosen, spread across the imported set. Each one's public URL is the type's pattern on `publicOrigin`. The existing public-site crawl (`crawlSite`, with an explicit URL list) fetches them. That brings along the pages' stylesheets, scripts, fonts, and images, honors `robots.txt`, paces itself per host, and maps forms to lead forms.
 2. Each sampled page is paired with its entry. Every value of the entry is searched for in the page: text nodes, attribute values (meta tags, `alt`, `datetime`), JSON-LD, dates in a few formats, and asset URLs by asset ID. A match is replaced by a placeholder by splicing the original markup, so everything else stays byte for byte. The rich text field is found as the smallest element that contains the start and the end of the body text.
-3. Linked entries are searched too (`author.name`). A list of linked entries (tags, authors, related pages, sections) that appears as a run of sibling rows becomes one repeated row. A list of different kinds of rows (page sections) becomes a single `{{{cf.<field>Html}}}` block that renders each linked entry. A tag link's address is bound from the tag label when the address ends in its slug.
+3. Linked entries are searched too (`author.name`). A list of linked entries (tags, authors, related pages, sections) that appears as a run of sibling rows becomes one repeated row. A list of different kinds of rows (page sections), or of rows that hold rows of their own (a strip of stories), becomes a single `{{{cf.<field>Html}}}` block that renders each linked entry. When the same text sits in a menu, a byline, and the list, the rows are the matches that share a shape. The same entries listed twice, such as tabs and their panels, become two repeated rows when the second list covers every entry and nothing else. A tag link's address is bound from the tag label when the address ends in its slug.
 4. The values found in the sampled pages are compared. A binding stays only if the same value is found in the same place in enough pages: one page is enough for a long value, two are needed for a short one. That is what keeps a tag called "Golf" from binding to a menu item called "Golf".
 5. Things that change from page to page and are not an entry value are not copied. An embedded player that differs between pages, and a list of three or more links to other pages that the entry does not reference, are replaced by an element with `data-flagstage-area` and recorded as an area. A "More stories" list that is the entry's own reference field is bound as a repeated row instead.
-6. The result is saved as `_templates/cf-<type id>.html`. If nothing could be sampled (no public page, a page that did not load, a sign-in form, or `templateSamples: 0`), a plain template is generated from the content model instead and the report says so.
+6. Finishing passes cover what a page shows in its markup and not its text. A link whose address is one of the entry's fields, or a linked page's address, reads that field (`{{cf.lead.url|href}}`). A taxonomy link whose text is a bound field keeps its slug in step (`/topics/{{cf.section|slug}}`). An image address in JSON-LD reads the entry's image. An element that holds only one field is dropped when the field is empty, and so is a list with its heading, so an entry with no related stories shows no empty "Related stories" block. The page's own address is not bound here. Canonical links and sitemaps belong to the SEO work.
+7. The result is saved as `_templates/cf-<type id>.html`. If nothing could be sampled (no public page, a page that did not load, a sign-in form, or `templateSamples: 0`), a plain template is generated from the content model instead and the report says so. The plain template shows the title, date, summary, image, body, the other plain fields, and every reference (a list of links for pages, the entry's own markup for the rest).
+8. A block of page sections keeps the site's markup for each section. Each row of a block is paired with the entry it shows, and the rows of one content type are derived in the same way as a page: the type gets `_templates/cf-embed-<type id>.html`, and an embedded entry of that type is rendered from it, in a section block or inside rich text. A type with no sampled row, or a row that could not be derived, keeps the generic markup of [the embed tiers](#rich-text-embeds-and-assets). A form row keeps the site's wrapper, and the form inside it is generated, so submissions reach the Forms plugin. A person's edits to an embed template are kept in a later import, like those to a page template.
 
 The template language:
 
@@ -152,15 +156,57 @@ The template language:
 {{cf.date|date:long}}       date: iso, ymd, long, medium, short
 {{cf.title|json}}           for application/ld+json
 {{cf.tag.label|slug}}       a slug
-<!--cf:if image-->…<!--cf:end-->
+{{cf.lead.url|href}}        a link address: http, https, mailto, tel, or a site path, else #
+<!--cf:if image-->…<!--cf:else-->…<!--cf:end-->     the value exists, else the other part
+<!--cf:unless image-->…<!--cf:end-->                 the value does not exist
 <!--cf:each tags-->…{{cf.item.label}}…<!--cf:end-->
+<!--cf:each tags as tag limit=3-->…{{cf.tag.label}}…<!--cf:else-->none<!--cf:end-->
+{{cf.loop.index}}           in a row: index (from 1), count, first, last
 ```
+
+`else` also works in `each`, where it is the empty list. `as` names the item, so a nested row can reach its parent's, and `limit` keeps the first rows. `loop.first` and `loop.last` are true or false, for `if` and `unless`. A stray `else` or `end`, and a block that is never closed, are left as text.
 
 A path is a field ID, a field of a linked entry, or an alias: `title`, `summary`, `body`, `image`, `date`, `url`, whichever the type has. A page type linked from another page exposes only its alias fields and URL, so one page's tags or source line do not show up inside another.
 
 A sampled page from a Next.js or Nuxt site carries that page's data for the site's client runtime (`__NEXT_DATA__`, `self.__next_f`, `window.__NUXT__`). Copied into a template, it would make the client redraw every page with the sample's content. Those scripts, and the framework's own `_next/static` and `_nuxt` bundles, are removed from the template and from the copied files, and the report says so. Imported pages are static. Stylesheets, fonts, and the site's own scripts are kept.
 
 Templates are plain HTML. The importer's shared block pass runs afterward, so the header and footer that every page shares become `_inc/` includes. A later import reuses the saved template, including a person's edits to it, unless `refreshTemplates` is set. Editing `_templates/cf-<type>.html` changes every page of that type on the next import.
+
+## Page template groups
+
+The templates are meant to work for the groups of pages a site is made of, not only for the types the fixtures started with. The fixtures in `packages/importer/src/contentful/fixtures/groups.ts` stand in for four groups. Each has a published front end of its own, with its own class names and one stylesheet, and the import is run against it.
+
+| Group                | Pages                      | What the template binds                                                                                                                           | Left to a plugin                                                   |
+| -------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Articles and stories | Article, hub               | Hero, byline, author block, taxonomy link, tags, rich text with every embedded type, related and recommended lists, JSON-LD, a hub's curated lead | A hub's newest-first list. The Pagination plugin builds its pages. |
+| Landing and custom   | Section page, home page    | Sub-navigation, quick links, and CTA, testimonial, FAQ, card, and tab sections in the site's markup, curated strips of stories                    | A collection block and the newest list on the home page            |
+| Events and live      | Event, tour                | Tour link, venue, dates, related stories, partner cards with their logos and links                                                                | A third-party scoreboard, and a live collection                    |
+| Long-form landings   | Long page, partner landing | Timeline, FAQ, a form that posts to the site's form endpoint, a promo, and partner cards                                                          | Nothing. Forms are the Forms plugin's.                             |
+
+`groups.test.ts` imports the fixtures and checks, for every group, that each page renders with no placeholder left, that the fidelity report names no placeholder a page has no value for (`unbound-placeholder`), and what is specific to the group. `e2e/template-groups.spec.ts` draws the sampled page and the imported page in Chromium at 1100 pixels, counts the pixels that differ, and attaches both screenshots and a diff. Plugin areas and third-party widgets are hidden on both sides, because they are not part of a template. `SHOTS_DIR=/tmp/shots pnpm e2e` also writes the images to a folder.
+
+Measured on the fixtures:
+
+| Group                | Page                    | Pixels that differ |
+| -------------------- | ----------------------- | ------------------ |
+| Articles and stories | An article              | 1.5%               |
+| Articles and stories | A hub                   | 0.0%               |
+| Landing and custom   | A section page          | 0.0%               |
+| Landing and custom   | The home page           | 0.0%               |
+| Events and live      | An event                | 0.0%               |
+| Events and live      | A tour                  | 0.0%               |
+| Long-form landings   | A long page with a form | 3.4%               |
+| Long-form landings   | A partner landing       | 0.0%               |
+
+The article differs where a card in the body is the importer's generic card and not the site's, and in the missing card image. The long page differs by the height of the generated form: its button has no class from the site. These fixtures are a stand-in written for this, not a copy of any site. The comparison against a real site's pages is a Wave 3 step. See [When the token arrives](#when-the-token-arrives).
+
+What a template cannot do, and what to do about it:
+
+- **A block that only one sampled page has** stays as the sample's markup, because one page cannot be cross-checked and a coincidence (a headline that is also in a list) would bind wrongly. A sub-navigation or a quick links block that every page of a type has is bound. Sample more pages with `templateSamples`, or edit the template.
+- **A list of one row** has no repeated structure to read, so only the text is bound.
+- **Tabs** bind the tab names and the panels. The fragment each tab links to (`#tab-1`) is the sample's, because an entry has no number to build it from.
+- **An embedded entry in rich text** uses the site's markup only if its type is also used as a section in a sampled page. Other types, such as a card or a promo, use the importer's generic markup.
+- **A collection or a "latest" list** is an area. The Pagination plugin builds numbered lists of dated pages from the imported ones.
 
 ## Areas left for plugins
 

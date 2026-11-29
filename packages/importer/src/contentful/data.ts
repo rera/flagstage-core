@@ -3,6 +3,7 @@ import { absoluteFileUrl } from "./assets";
 import type { RenderEnv } from "./env";
 import { isLink, type Resolved } from "./locale";
 import { renderEmbeddedEntry } from "./embeds";
+import { decodeEntities } from "./html";
 import { isRichText, renderRichText, richTextToText } from "./richtext";
 
 /**
@@ -13,7 +14,11 @@ import { isRichText, renderRichText, richTextToText } from "./richtext";
  */
 
 export type DateValue = { iso: string };
-export type HtmlValue = { html: string; text: string };
+/**
+ * Rendered HTML and its plain text. `text` is the rich text's own words. `full` is everything the
+ * rendered HTML says, embedded entries included, which is what a sampled page shows.
+ */
+export type HtmlValue = { html: string; text: string; full?: string };
 export type AssetValue = {
   src: string;
   alt: string;
@@ -120,7 +125,8 @@ function convert(
   if (typeof value === "number" || typeof value === "boolean") return value;
   if (isRichText(value)) {
     if (depth > 0) return { html: "", text: richTextToText(value) };
-    return { html: renderRichText(value, env), text: richTextToText(value) };
+    const html = renderRichText(value, env);
+    return { html, text: richTextToText(value), full: textOfHtml(html) };
   }
   if (isLink(value)) return link(value, env, fieldTypes, depth);
   if (Array.isArray(value)) {
@@ -184,6 +190,14 @@ function link(
   return out;
 }
 
+function textOfHtml(html: string): string {
+  return decodeEntities(
+    html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/<[^>]*>/g, " ")
+  )
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 /** Looks up a dotted path such as `author.name`. A list yields its items joined with a comma. */
 export function lookup(data: DataObject | undefined, path: string): DataValue | undefined {
   if (!data) return undefined;
@@ -209,6 +223,8 @@ export type Candidate = {
   path: string;
   kind: "text" | "date" | "asset" | "html";
   text: string;
+  /** For html: everything the rendered HTML says, embedded entries included. Its length bounds how much of a page can be the block. */
+  full?: string;
   iso?: string;
   assetId?: string;
   remote?: string;
@@ -248,7 +264,12 @@ export function candidatesOf(data: DataObject): Candidate[] {
     } else if (isDate(value)) {
       out.push({ path, kind: "date", text: value.iso, iso: value.iso, ...(item ? { item } : {}) });
     } else if (isHtml(value)) {
-      out.push({ path, kind: "html", text: value.text });
+      out.push({
+        path,
+        kind: "html",
+        text: value.text,
+        ...(value.full ? { full: value.full } : {})
+      });
     } else if (isAssetValue(value)) {
       out.push({
         path,

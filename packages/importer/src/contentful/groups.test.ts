@@ -112,6 +112,7 @@ describe("template groups", () => {
     });
 
     it("renders every embedded entry type in a body, from the site's own markup where it has one", () => {
+      expect(page("_templates/cf-article.html")).toContain("{{{cf.body}}}");
       const html = page("articles/the-short-game-drill/index.html");
       expect(html).toContain("<blockquote><p>You never really master the short game");
       expect(html).toContain("<table>");

@@ -703,8 +703,13 @@ ${inner}
   const richText = (node: RichTextNode): string => {
     const kids = (node.content ?? []).map(richText).join("");
     switch (node.nodeType) {
-      case "text":
-        return esc(node.value ?? "");
+      case "text": {
+        const marks = (node.marks ?? []).map((mark) => mark.type);
+        let out = esc(node.value ?? "");
+        if (marks.includes("bold")) out = `<strong>${out}</strong>`;
+        if (marks.includes("italic")) out = `<em>${out}</em>`;
+        return out;
+      }
       case "paragraph":
         return `<p>${kids}</p>`;
       case "heading-2":
@@ -716,19 +721,42 @@ ${inner}
       case "blockquote":
         return `<blockquote>${kids}</blockquote>`;
       case "hyperlink":
+        return `<a href="${esc(String(node.data?.uri ?? "#"))}">${kids}</a>`;
       case "entry-hyperlink":
         return `<a href="#">${kids}</a>`;
       case "embedded-asset-block": {
         const id = (node.data?.target as Link | undefined)?.sys.id ?? "";
         const asset = assets.get(id);
         const file = (asset?.fields.file?.[DEFAULT_LOCALE] ?? { url: "" }) as { url: string };
-        return `<figure><img src="https:${file.url}?w=800" alt=""></figure>`;
+        const description = asset?.fields.description?.[DEFAULT_LOCALE] ?? "";
+        return `<figure><img src="https:${file.url}?w=800" alt="${esc(description)}" width="1600" height="900" loading="lazy"></figure>`;
       }
-      case "embedded-entry-block":
       case "embedded-entry-inline": {
         const target = entries.get((node.data?.target as Link | undefined)?.sys.id ?? "");
-        const label = str(target, "quote") || str(target, "headline") || str(target, "title") || "";
-        return `<div class="embed">${esc(label)}</div>`;
+        return `<a href="${target ? hrefOf(target) : "#"}">${esc(str(target, "title"))}</a>`;
+      }
+      case "embedded-entry-block": {
+        const target = entries.get((node.data?.target as Link | undefined)?.sys.id ?? "");
+        const kind = target?.sys.contentType?.sys.id;
+        if (!target) return "";
+        if (kind === "pullQuote") {
+          return `<blockquote><p>${esc(str(target, "quote"))}</p><footer>${esc(str(target, "attribution"))}</footer></blockquote>`;
+        }
+        if (kind === "table") {
+          const rows = value<{ tableData: string[][] }>(target, "tableData")?.tableData ?? [];
+          const [head = [], ...rest] = rows;
+          return `<table><thead><tr>${head.map((cell) => `<th>${esc(cell)}</th>`).join("")}</tr></thead><tbody>${rest
+            .map((row) => `<tr>${row.map((cell) => `<td>${esc(cell)}</td>`).join("")}</tr>`)
+            .join("")}</tbody></table>`;
+        }
+        if (kind === "accordion") return sectionHtml(target);
+        if (kind === "card") {
+          return `<aside class="cf-card"><h3>${esc(str(target, "title"))}</h3><p>${esc(str(target, "description"))}</p><p><a href="${esc(str(target, "externalLink"))}">${esc(str(target, "linkText"))}</a></p></aside>`;
+        }
+        if (kind === "contentPromoBlock") {
+          return `<aside class="cf-card"><h3>${esc(str(target, "headline"))}</h3><p>${esc(str(target, "subtitle"))}</p><p><a href="${esc(str(target, "externalLink"))}">${esc(str(target, "linkText"))}</a></p></aside>`;
+        }
+        return "<div></div>";
       }
       default:
         return kids;

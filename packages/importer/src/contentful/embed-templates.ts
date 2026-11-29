@@ -5,6 +5,7 @@ import type { ContentGraph } from "./graph";
 import { isLink, type Resolved } from "./locale";
 import type { ModelAnalysis } from "./model";
 import { refineTemplate } from "./refine";
+import { renderForm } from "./sections";
 import { renderTemplate } from "./template";
 
 /**
@@ -61,13 +62,13 @@ export function deriveEmbedTemplates(input: {
       .filter((item) => item.sys.linkType === "Entry" && input.graph.entry(item.sys.id));
     for (const row of block.rows) {
       const target = input.graph.entry(links[row.index]?.sys.id ?? "");
-      // A form keeps its generated markup: its fields, and the key its submissions are stored under, are per entry.
       if (!target || input.skip.has(target.type) || seen.has(target.id)) continue;
-      if (/<form[\s>]/i.test(row.html)) continue;
       seen.add(target.id);
       const data = buildData(target, input.envFor(target), input.fieldTypes);
       const list = byType.get(target.type) ?? [];
-      list.push({ url: page.url, html: row.html, data, candidates: candidatesOf(data) });
+      // A form keeps its generated markup: its fields, and the key its submissions are stored under, are per entry.
+      const html = row.html.replace(/<form[\s>][\s\S]*?<\/form>/i, "{{{cf.formHtml}}}");
+      list.push({ url: page.url, html, data, candidates: candidatesOf(data) });
       byType.set(target.type, list);
     }
   }
@@ -99,6 +100,9 @@ export function embedRenderer(
   return (entry, env) => {
     const html = templates.get(entry.type);
     if (html === undefined) return null;
-    return renderTemplate(html, buildData(entry, env, fieldTypes));
+    const data = buildData(entry, env, fieldTypes);
+    const form = html.includes("{{{cf.formHtml}}}") ? renderForm(entry, env) : null;
+    if (form) data.formHtml = { html: form, text: "" };
+    return renderTemplate(html, data);
   };
 }

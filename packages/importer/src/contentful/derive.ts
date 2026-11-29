@@ -355,7 +355,8 @@ function bodyUnit(els: ElementNode[], candidate: Candidate): Unit | null {
   ) {
     best = best.parent;
   }
-  if (textFor(best).length > target.length * 1.6 + 200) return null;
+  const extent = Math.max(target.length, compact(normalizeText(candidate.full ?? "")).length);
+  if (textFor(best).length > extent * 1.6 + 200) return null;
   return {
     key: `body|${path4(best)}`,
     path: candidate.path,

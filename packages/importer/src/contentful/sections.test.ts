@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import type { Entry } from "../types";
+import type { Entry } from "./types";
 import { groupHarness } from "./fixtures";
 import { textOf } from "./fixtures/harness";
 
