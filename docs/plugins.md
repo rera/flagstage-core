@@ -411,7 +411,7 @@ discover(page) {
 }
 ```
 
-The kinds are a contract between an importer and the plugins. The Contentful importer uses `video` (config `provider` and `id`), `embed`, `consent-script`, `form`, `promo`, and `related`. Embeds takes `video`, Forms takes `form`, and Pagination takes `related`, `listing`, and `pagination`.
+The kinds are a contract between an importer and the plugins. The Contentful importer uses `video`, `embed`, `consent-script`, `form`, `promo`, and `related`. An entry-level `video` area carries `provider` and `id`; for a config-free video marker found while deriving a template, Embeds uses the page's structured source only when it contains one supported provider and ID. Embeds takes those resolved `video` areas, Forms takes `form`, and Pagination takes `related`, `listing`, and `pagination`.
 
 A marker that no accepted claim overlaps is not lost. `runImport` adds a row for it to the import's fidelity report, so the report names what no plugin took. A claim that does not replace the region leaves the marker in the page.
 

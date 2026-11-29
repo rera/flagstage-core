@@ -168,12 +168,12 @@ A pager, a related-content list, a video player, a form, and a third-party embed
 
 `runImport` hands the pages to plugin discovery, as it does for every importer (see [Import discovery](plugins.md#import-discovery)). Each rendered page goes in as `{ path, html, source: { kind: "contentful.entry", data: { sys: { id, contentType }, fields } } }`, so a plugin can read the entry as well as the HTML. A plugin claims the markers it handles with `findAreas`:
 
-| Area kind                                | Plugin       | What it does                                                                                                |
-| ---------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------- |
-| `video` (config has `provider` and `id`) | Embeds       | Replaces the marker with an embed directive when the provider is YouTube or Vimeo.                          |
-| `embed`, `consent-script`                | Embeds, Tags | Their usual discovery claims the iframes and known tag snippets inside the markup. The rest is not claimed. |
-| `form`                                   | Forms        | Claims the marker, turns Forms on, and leaves the marker in place.                                          |
-| `related`, `listing`, `pagination`       | Pagination   | Claims a list of links once the site has two or more dated pages. The marker or list stays in place.        |
+| Area kind                          | Plugin       | What it does                                                                                                                                                                 |
+| ---------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `video`                            | Embeds       | Replaces an entry marker whose config has `provider` and `id`. A config-free template marker is replaced only when the page source has one YouTube or Vimeo provider and ID. |
+| `embed`, `consent-script`          | Embeds, Tags | Their usual discovery claims the iframes and known tag snippets inside the markup. The rest is not claimed.                                                                  |
+| `form`                             | Forms        | Claims the marker, turns Forms on, and leaves the marker in place.                                                                                                           |
+| `related`, `listing`, `pagination` | Pagination   | Claims a list of links once the site has two or more dated pages. The marker or list stays in place.                                                                         |
 
 A site-private plugin can claim any of these kinds the same way. The importer has no list of plugins and no detection that a plugin already does: a `video` area only carries the provider and ID the entry names.
 

@@ -13,8 +13,9 @@
  * links, Tags takes the scripts inside embedded markup). A marker no plugin
  * claims stays in the page and is listed in the import's fidelity report.
  *
- * The kinds are a contract with those plugins: a `video` area's config carries
- * `provider` and `id`.
+ * The kinds are a contract with those plugins: an entry-level `video` area's
+ * config carries `provider` and `id`. A video found while deriving a template
+ * is resolved from the rendered page's structured source.
  */
 
 import type { CapturedFile, SourceData } from "../types";
