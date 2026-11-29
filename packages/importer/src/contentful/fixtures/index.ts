@@ -11,3 +11,12 @@ export {
   type FixtureSpace,
   type SpaceOptions
 } from "./space";
+export {
+  buildGroupSpace,
+  createGroupSite,
+  GROUP_CONTENT_TYPES,
+  TEMPLATE_GROUPS,
+  type GroupSiteOptions,
+  type TemplateGroup
+} from "./groups";
+export { groupHarness } from "./groups-harness";
