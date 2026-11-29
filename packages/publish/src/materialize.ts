@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 
 import { createHash } from "node:crypto";
 
+import { PLUGINS_PATH, parsePluginsFile, resolvePlugins } from "@flagstage/plugins";
 import {
   BASELINE_PATH,
   COVERED_PATH,
@@ -38,6 +39,8 @@ import {
 export { ensureSourceLayout };
 
 const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+const PLUGIN_BUILD_HOOKS = ["index", "generate", "transform", "edge", "client"] as const;
 
 /** How many snapshot objects a publish reads from storage at once. */
 export const SNAPSHOT_DOWNLOAD_CONCURRENCY = 8;
@@ -77,7 +80,6 @@ export async function materializeOutput(input: {
 }): Promise<{ manifest: BuildManifest; diff: BuildDiff; incremental: boolean }> {
   await ensurePlugins();
   const storagePrefix = normalize(input.storagePrefix);
-  await ensureSourceLayout(input.store, storagePrefix);
   const pool = blobPrefix(input.siteId);
   const previousPrefix = input.previousStoragePrefix
     ? normalize(input.previousStoragePrefix)
@@ -94,13 +96,15 @@ export async function materializeOutput(input: {
     for (const hash of Object.values(known.files)) stored.add(hash);
   }
 
-  const next = await incrementalBuild({
-    store: input.store,
-    pool,
-    previous,
-    previousPrefix,
-    source: sourceManifest
-  });
+  const next = (await hasPluginBuildHooks(input.store, sourceManifest))
+    ? null
+    : await incrementalBuild({
+        store: input.store,
+        pool,
+        previous,
+        previousPrefix,
+        source: sourceManifest
+      });
   if (next) {
     await mapLimit(
       [...next.outputs].filter(([, body]) => !stored.has(sha256(body))),
@@ -250,6 +254,20 @@ async function incrementalBuild(input: {
       return object ? Buffer.from(object.body) : null;
     }
   });
+}
+
+async function hasPluginBuildHooks(
+  store: BlobStore,
+  source: SourceManifest | null
+): Promise<boolean> {
+  if (!source) return false;
+  const object = await sourceFromManifest(store, source).get(PLUGINS_PATH);
+  const config = parsePluginsFile(object ? decoder.decode(object.body) : null);
+  return resolvePlugins(config).some(
+    (item) =>
+      item.enabled &&
+      PLUGIN_BUILD_HOOKS.some((hook) => typeof item.plugin.hooks[hook] === "function")
+  );
 }
 
 /**
@@ -462,9 +480,4 @@ async function downloadOutput(
       writeFileSync(abs, object.body);
     }
   );
-}
-
-function siteIdOf(storagePrefix: string): string | undefined {
-  const match = /^snapshots\/([^/]+)\//.exec(storagePrefix);
-  return match?.[1];
 }

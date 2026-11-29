@@ -21,7 +21,7 @@ import {
   type DiscoveryReport,
   type PluginsFile
 } from "@flagstage/plugins";
-import type { BlobStore, StoredObject } from "@flagstage/storage";
+import { openSource, type BlobStore, type StoredObject } from "@flagstage/storage";
 
 import { registerImporter, runImport, rediscoverFiles, type ImportResult } from "./index";
 
@@ -124,19 +124,19 @@ async function database(siteId: string, options?: unknown) {
   return { db, client };
 }
 
-function source(
+async function source(
   store: ReturnType<typeof memoryStore>,
   snapshotId: string,
   siteId: string,
   path: string
 ) {
-  const object = store.files.get(`snapshots/${siteId}/${snapshotId}/src/${path}`);
+  const object = await (await openSource(store, `snapshots/${siteId}/${snapshotId}/`)).get(path);
   return object ? TEXT.decode(object.body) : null;
 }
 
-function stored(store: ReturnType<typeof memoryStore>, snapshotId: string, siteId: string) {
-  const plugins = source(store, snapshotId, siteId, PLUGINS_PATH);
-  const discovery = source(store, snapshotId, siteId, DISCOVERY_PATH);
+async function stored(store: ReturnType<typeof memoryStore>, snapshotId: string, siteId: string) {
+  const plugins = await source(store, snapshotId, siteId, PLUGINS_PATH);
+  const discovery = await source(store, snapshotId, siteId, DISCOVERY_PATH);
   return {
     plugins: plugins ? parsePluginsFile(plugins) : null,
     discovery: discovery ? (JSON.parse(discovery) as DiscoveryReport) : null
@@ -196,11 +196,11 @@ describe("importer to plugin wiring", () => {
       });
       expect(result.snapshotId).toBeTruthy();
       const id = result.snapshotId ?? "";
-      expect(source(store, id, "wp", "hello/index.html")).toContain(
+      expect(await source(store, id, "wp", "hello/index.html")).toContain(
         '<!--#embed provider="youtube" id="wp-video" -->'
       );
-      expect(source(store, id, "wp", "index.html")).not.toContain("<iframe");
-      const { plugins, discovery } = stored(store, id, "wp");
+      expect(await source(store, id, "wp", "index.html")).not.toContain("<iframe");
+      const { plugins, discovery } = await stored(store, id, "wp");
       expect(plugins?.plugins.video).toEqual({
         enabled: true,
         settings: { providers: ["youtube"] },
@@ -250,8 +250,8 @@ describe("importer to plugin wiring", () => {
         }
       });
       const id = result.snapshotId ?? "";
-      expect(source(store, id, "pub", "watch/index.html")).toContain('id="pub-video" -->');
-      expect(stored(store, id, "pub").plugins?.plugins.video?.source).toBe("import");
+      expect(await source(store, id, "pub", "watch/index.html")).toContain('id="pub-video" -->');
+      expect((await stored(store, id, "pub")).plugins?.plugins.video?.source).toBe("import");
       expect(seen.every((entry) => entry.importer === "public")).toBe(true);
       expect(seen.every((entry) => entry.kind === undefined)).toBe(true);
     } finally {
@@ -315,8 +315,8 @@ describe("importer to plugin wiring", () => {
         source: "contentful-fixture"
       });
       const id = run.snapshotId ?? "";
-      expect(source(store, id, "cf", "story/one/index.html")).toContain('id="cf-video" -->');
-      const { plugins, discovery } = stored(store, id, "cf");
+      expect(await source(store, id, "cf", "story/one/index.html")).toContain('id="cf-video" -->');
+      const { plugins, discovery } = await stored(store, id, "cf");
       expect(plugins?.plugins.late?.settings).toEqual({ types: ["story"] });
       expect(discovery?.accepted.find((claim) => claim.plugin === "late")).toMatchObject({
         region: "entry",
@@ -360,11 +360,11 @@ describe("importer to plugin wiring", () => {
         }
       });
       const id = run.snapshotId ?? "";
-      const { discovery } = stored(store, id, "sample");
+      const { discovery } = await stored(store, id, "sample");
       expect(discovery?.pages.sampled).toBe(true);
       expect(discovery?.pages.scanned).toBe(9);
       for (let i = 0; i < 8; i += 1) {
-        expect(source(store, id, "sample", `p${i}/index.html`)).toContain(`id="v${i}" -->`);
+        expect(await source(store, id, "sample", `p${i}/index.html`)).toContain(`id="v${i}" -->`);
       }
     } finally {
       await client.close();
@@ -416,10 +416,10 @@ describe("importer to plugin wiring", () => {
         source: "again-source"
       });
       const id = run.snapshotId ?? "";
-      const { plugins, discovery } = stored(store, id, "again");
+      const { plugins, discovery } = await stored(store, id, "again");
       expect(plugins?.plugins.video?.settings).toEqual({ providers: ["vimeo"] });
       expect(discovery?.keptManual).toEqual(["video"]);
-      expect(source(store, id, "again", "index.html")).toContain('id="again-video" -->');
+      expect(await source(store, id, "again", "index.html")).toContain('id="again-video" -->');
     } finally {
       await client.close();
     }
