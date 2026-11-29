@@ -24,6 +24,7 @@ import {
 import { buildData, candidatesOf, fieldTypesOf, type FieldTypes } from "./data";
 import { deriveTemplate, type Derived } from "./derive";
 import { renderEmbeddedEntry } from "./embeds";
+import { isFrameworkBundlePath, stripClientRuntime } from "./runtime";
 import type { RenderEnv, RenderNote } from "./env";
 import type { ContentGraph } from "./graph";
 import { kebab, analyzeModel, type ModelAnalysis } from "./model";
@@ -535,7 +536,15 @@ async function resolveTemplates(input: {
     }
     crawl = { ...crawl, assets: [...carried, ...crawl.assets] };
   }
-  const crawled = new Map(crawl.pages.map((file) => [file.path, TEXT.decode(file.body)]));
+  crawl = { ...crawl, assets: crawl.assets.filter((file) => !isFrameworkBundlePath(file.path)) };
+  let runtimeRemoved = 0;
+  const crawled = new Map(
+    crawl.pages.map((file) => {
+      const stripped = stripClientRuntime(TEXT.decode(file.body));
+      runtimeRemoved += stripped.removed;
+      return [file.path, stripped.html];
+    })
+  );
 
   for (const item of wanted) {
     const analysis = model.types.get(item.typeId);
@@ -595,6 +604,22 @@ async function resolveTemplates(input: {
       });
       saved[item.typeId] = template;
     }
+  }
+  if (runtimeRemoved > 0) {
+    crawl = {
+      ...crawl,
+      report: {
+        ...crawl.report,
+        plugins: [
+          ...crawl.report.plugins,
+          {
+            page: "(every sampled page)",
+            kind: "client-runtime",
+            detail: `${runtimeRemoved} script${runtimeRemoved === 1 ? "" : "s"} that carry one page's data for the site's client runtime (Next.js or Nuxt) were removed, so imported pages are static.`
+          }
+        ]
+      }
+    };
   }
   return { sources, saved, crawl };
 }

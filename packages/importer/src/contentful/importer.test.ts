@@ -288,10 +288,25 @@ describe("templates from public pages", () => {
     const result = await run();
     const assets = result.assets.map((file) => file.path);
     expect(assets).toContain("_next/static/css/app.css");
-    expect(assets).toContain("_next/static/app.js");
+    expect(assets).toContain("site.js");
     expect(textOf(result, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html")).toContain(
       '<link rel="stylesheet" href="/_next/static/css/app.css">'
     );
+  });
+
+  it("leaves out the client runtime of a Next.js page, which would redraw the wrong content", async () => {
+    const { run } = harness({ space: { stories: 4 }, site: { next: true } });
+    const result = await run();
+    const template = textOf(result, "_templates/cf-story.html");
+    expect(template).not.toContain("__NEXT_DATA__");
+    expect(template).not.toContain("/_next/static/chunks/");
+    expect(template).toContain('<script src="/site.js"></script>');
+    expect(result.assets.some((file) => file.path.startsWith("_next/static/chunks/"))).toBe(false);
+    expect(result.assets.map((file) => file.path)).toContain("_next/static/css/app.css");
+    for (const file of result.pages.filter((item) => item.path.startsWith("story/"))) {
+      expect(new TextDecoder().decode(file.body)).not.toContain("__NEXT_DATA__");
+    }
+    expect(result.report.plugins.some((item) => item.kind === "client-runtime")).toBe(true);
   });
 });
 

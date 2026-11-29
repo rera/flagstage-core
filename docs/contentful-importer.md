@@ -158,6 +158,8 @@ The template language:
 
 A path is a field ID, a field of a linked entry, or an alias: `title`, `summary`, `body`, `image`, `date`, `url`, whichever the type has. A page type linked from another page exposes only its alias fields and URL, so one page's tags or source line do not show up inside another.
 
+A sampled page from a Next.js or Nuxt site carries that page's data for the site's client runtime (`__NEXT_DATA__`, `self.__next_f`, `window.__NUXT__`). Copied into a template, it would make the client redraw every page with the sample's content. Those scripts, and the framework's own `_next/static` and `_nuxt` bundles, are removed from the template and from the copied files, and the report says so. Imported pages are static. Stylesheets, fonts, and the site's own scripts are kept.
+
 Templates are plain HTML. The importer's shared block pass runs afterward, so the header and footer that every page shares become `_inc/` includes. A later import reuses the saved template, including a person's edits to it, unless `refreshTemplates` is set. Editing `_templates/cf-<type>.html` changes every page of that type on the next import.
 
 ## Areas left for plugins

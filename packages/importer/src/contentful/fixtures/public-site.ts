@@ -47,6 +47,8 @@ export type PublicSiteOptions = {
    * does not reference. `referenced` lists the entry's own recommended stories.
    */
   more?: "computed" | "referenced";
+  /** Add the Next.js data script and client bundles a real Next.js page carries. */
+  next?: boolean;
   /** Paths that answer 404, such as pages behind a login. */
   missing?: string[];
   /** Paths that answer with a sign-in form. */
@@ -95,7 +97,8 @@ ${inner}
 <form action="/newsletter" method="post" class="newsletter"><label>Email <input type="email" name="email"></label><button type="submit">Subscribe</button></form>
 <p>Copyright PGA of America</p>
 </footer>
-<script src="/_next/static/app.js"></script>
+${options.next ? `<script id="__NEXT_DATA__" type="application/json">{"props":{"pageProps":{"title":"${esc(head.slice(0, 60).replace(/\s+/g, " "))}"}}}</script><script src="/_next/static/chunks/main-abc123.js" defer></script>` : ""}
+<script src="/site.js"></script>
 </body>
 </html>
 `;
@@ -309,7 +312,14 @@ ${sections.join("\n")}
         contentType: "text/css"
       };
     }
-    if (path === "/_next/static/app.js") {
+    if (path.startsWith("/_next/static/chunks/")) {
+      return {
+        status: 200,
+        body: encoder.encode("window.__next=1;"),
+        contentType: "text/javascript"
+      };
+    }
+    if (path === "/site.js") {
       return {
         status: 200,
         body: encoder.encode("console.log('app');"),
