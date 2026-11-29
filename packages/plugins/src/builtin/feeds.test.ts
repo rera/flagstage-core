@@ -172,9 +172,9 @@ describe("navigation and footer from an include", () => {
       '<template><nav><a href="/template">Template</a></nav></template>',
       '<noscript><nav><a href="/noscript">No script</a></nav></noscript>'
     ].join("");
-    expect(
-      navigationFrom(`${hidden}<header><nav><a href="/real">Real</a></nav></header>`)
-    ).toEqual([{ label: "Real", href: "/real" }]);
+    expect(navigationFrom(`${hidden}<header><nav><a href="/real">Real</a></nav></header>`)).toEqual(
+      [{ label: "Real", href: "/real" }]
+    );
   });
 
   it("keeps a parent that is only a label, and drops placeholders and script links", () => {
@@ -412,9 +412,9 @@ describe("the Feeds plugin", () => {
 
   it("only reads chrome from public include files", () => {
     const schema = getPlugin("feeds")?.settings;
-    expect(
-      schema?.safeParse({ header: "/_inc/navigation/main.html", footer: "" }).success
-    ).toBe(true);
+    expect(schema?.safeParse({ header: "/_inc/navigation/main.html", footer: "" }).success).toBe(
+      true
+    );
     for (const path of [
       ".flagstage/plugins.json",
       "_templates/page.html",
