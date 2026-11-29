@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { EDGE_FILE, serializeEdgeRules } from "./edge";
 import { extractPageFacts, isHtmlPath, publicUrl } from "./facts";
 import {
@@ -53,6 +55,11 @@ export type FinishOptions = {
  * and transformed as it passes, so memory does not grow with the site.
  */
 export class PluginBuild {
+  /**
+   * Names the config and the plugins this build ran. Pages indexed and
+   * transformed under one fingerprint are still right under the same one.
+   */
+  readonly fingerprint: string;
   private readonly facts: PageFacts[] = [];
   private readonly clientEntries: IslandEntry[];
   private readonly clientFiles: GeneratedFile[];
@@ -72,6 +79,15 @@ export class PluginBuild {
         files.push(built.file);
       }
     }
+    this.fingerprint = createHash("sha256")
+      .update(
+        JSON.stringify([
+          options.configText,
+          site,
+          active.map((item) => [item.plugin.id, item.plugin.version, item.plugin.priority])
+        ])
+      )
+      .digest("hex");
     this.clientEntries = entries;
     this.clientFiles = files;
     this.consent = this.consentDefaults();
@@ -104,6 +120,20 @@ export class PluginBuild {
     return this.transform(path, html);
   }
 
+  /**
+   * Add pages indexed by an earlier build under the same fingerprint, without
+   * reading them again. A page indexed here must not be passed to
+   * {@link PluginBuild.page}.
+   */
+  seed(pages: readonly PageFacts[]): void {
+    this.facts.push(...pages);
+  }
+
+  /** The index records of every page so far, in path order. */
+  indexed(): PageFacts[] {
+    return [...this.facts].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  }
+
   /** Run `transform` on a page that is not indexed, such as a generated listing. */
   transform(path: string, html: string): string {
     let out = html;
@@ -117,7 +147,7 @@ export class PluginBuild {
 
   /** Run `generate`, `edge`, and write the client loader. */
   finish(finish: FinishOptions = {}): GeneratedFile[] {
-    const pages = [...this.facts].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+    const pages = this.indexed();
     const index: SiteIndex = { pages };
     const changed: ChangedSet = finish.changed ?? {
       all: true,
