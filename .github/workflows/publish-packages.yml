@@ -1,0 +1,126 @@
+name: publish-packages
+
+# Publishes the `@flagstage/*` packages that are not `private`. It never runs on a
+# push to a branch or on a pull request. It runs on:
+#   - a pushed `v*` tag: publishes for real, to the registry in the PACKAGE_REGISTRY
+#     repository variable (`npm` or `github`, default `npm`);
+#   - a manual dispatch: dry run by default. A real publish from a dispatch needs the
+#     run to be started on a `v*` tag.
+#
+# Setup the repository owner does once, outside this file:
+#   - npm: an npm organization named `flagstage` and a repository secret NPM_TOKEN
+#     (automation token scoped to that organization).
+#   - GitHub Packages: the package scope must equal the repository owner. This
+#     repository is owned by `rera`, so `@flagstage/*` cannot publish there until the
+#     repository moves to a `flagstage` organization. The workflow stops with that
+#     message instead of failing halfway through.
+#   - A `release` environment with required reviewers, so a tag push waits for approval.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      registry:
+        description: Registry to publish to
+        type: choice
+        options: [npm, github]
+        default: npm
+      dry-run:
+        description: Pack and check everything, publish nothing
+        type: boolean
+        default: true
+      dist-tag:
+        description: npm dist-tag. Empty means "latest", or "next" for a prerelease version.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-packages
+  cancel-in-progress: false
+
+env:
+  REGISTRY: ${{ inputs.registry || vars.PACKAGE_REGISTRY || 'npm' }}
+  DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || 'false' }}
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: release
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Resolve registry and refuse an unsafe run
+        id: target
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          OWNER: ${{ github.repository_owner }}
+          DIST_TAG_INPUT: ${{ inputs.dist-tag }}
+        run: |
+          set -euo pipefail
+          case "$REGISTRY" in
+            npm) url="https://registry.npmjs.org" ;;
+            github) url="https://npm.pkg.github.com" ;;
+            *) echo "::error::PACKAGE_REGISTRY must be 'npm' or 'github', got '$REGISTRY'"; exit 1 ;;
+          esac
+
+          if [ "$DRY_RUN" != "true" ] && { [ "$REF_TYPE" != "tag" ] || [[ "$REF_NAME" != v* ]]; }; then
+            echo "::error::A real publish must run on a v* tag. This run is on $REF_TYPE '$REF_NAME'."
+            exit 1
+          fi
+
+          if [ "$REGISTRY" = "github" ] && [ "$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')" != "flagstage" ]; then
+            echo "::error::GitHub Packages only accepts the scope of the repository owner. Packages are @flagstage/*, but this repository is owned by '$OWNER'."
+            exit 1
+          fi
+
+          version="$(node -p "require('./packages/core/package.json').version")"
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $REF_NAME does not match the package version v$version. Run 'changeset version' and tag that commit."
+            exit 1
+          fi
+
+          if [ -n "$DIST_TAG_INPUT" ]; then dist_tag="$DIST_TAG_INPUT"
+          elif [[ "$version" == *-* ]]; then dist_tag="next"
+          else dist_tag="latest"; fi
+
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "dist_tag=$dist_tag" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "Registry: $REGISTRY ($url), version $version, dist-tag $dist_tag, dry run: $DRY_RUN"
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          registry-url: ${{ steps.target.outputs.url }}
+          scope: "@flagstage"
+
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - name: Build, pack, and inspect every published package
+        run: node script/verify-packages.mjs
+      - name: Install the tarballs into the example site and run it
+        run: node script/check-consumer.mjs
+
+      - name: Publish
+        env:
+          NODE_AUTH_TOKEN: ${{ env.REGISTRY == 'github' && secrets.GITHUB_TOKEN || secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: ${{ env.REGISTRY == 'npm' && 'true' || 'false' }}
+          DIST_TAG: ${{ steps.target.outputs.dist_tag }}
+        run: |
+          set -euo pipefail
+          flags=(--no-git-checks --access public --tag "$DIST_TAG")
+          if [ "$DRY_RUN" = "true" ]; then flags+=(--dry-run); fi
+          pnpm -r publish "${flags[@]}"
