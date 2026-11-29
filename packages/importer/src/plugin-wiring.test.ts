@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { account, importRun, site, type Database } from "@flagstage/db";
+import { account, importRun, site, snapshot, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 import {
   PLUGINS_PATH,
@@ -385,6 +385,12 @@ describe("importer to plugin wiring", () => {
         ENC.encode(`${JSON.stringify(existing)}\n`),
         "application/json"
       );
+      await db.insert(snapshot).values({
+        id: "prior",
+        siteId: "again",
+        kind: "import",
+        storagePrefix: "snapshots/again/prior/"
+      });
       await db.update(site).set({ draftSnapshotId: "prior" }).where(eq(site.id, "again"));
       registerImporter({
         id: "again-source",
