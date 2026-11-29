@@ -458,7 +458,7 @@ Pagination builds lists of dated pages: a News list, a list per section, a list 
 - The template uses the listing syntax: `<!--#listing item -->` repeats an item, and `<!--#listing pager -->` is where the pager goes. A template with `prev` and `next` blocks and no pager marker keeps those blocks.
 - Pages with no date are left out. A site that has `.flagstage/listings.json` is served by the older engine, and Pagination stands down.
 
-Discovery turns Pagination on when a site has two or more dated pages. It reads crawled pagers for the mode, the address style, and the page size from the smallest `?offset=`. The importer measures nothing else about pagers.
+Discovery turns Pagination on when a site has two or more dated pages. It reads crawled pagers for the mode and address style. With at least two distinct `?offset=` boundaries, it infers page size from their common interval; one offset alone does not provide enough evidence to guess. The importer measures nothing else about pagers.
 
 ### Embeds
 
