@@ -59,7 +59,16 @@ const settingsSchema = z
         "Public origin, such as https://www.example.com. Canonical and prev/next links use it when set."
       ),
     template: z.string().default("_templates/listing.html"),
-    groups: z.array(group).default([{ id: "news", title: "News", match: "all", base: "/news" }])
+    groups: z.array(group).default([
+      { id: "news", title: "News", match: "all", base: "/news" },
+      {
+        id: "section",
+        title: "{section}",
+        match: "section",
+        base: "/sections/{section}"
+      },
+      { id: "tag", title: "{tag}", match: "tag", base: "/tags/{tag}" }
+    ])
   })
   .superRefine((value, ctx) => {
     if (value.numbering === "stable" && value.urlScheme !== "path") {
@@ -84,6 +93,7 @@ const settingsSchema = z
       });
     }
     const seen = new Set<string>();
+    const bases = new Set<string>();
     for (const [index, entry] of value.groups.entries()) {
       if (seen.has(entry.id)) {
         ctx.addIssue({
@@ -93,6 +103,14 @@ const settingsSchema = z
         });
       }
       seen.add(entry.id);
+      if (bases.has(entry.base)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["groups", index, "base"],
+          message: "Duplicate list base path."
+        });
+      }
+      bases.add(entry.base);
       const token = entry.match === "section" ? "{section}" : entry.match === "tag" ? "{tag}" : "";
       if (token && !entry.base.includes(token)) {
         ctx.addIssue({
@@ -157,8 +175,9 @@ function bucketsFor(entry: Group, items: Item[]): Bucket[] {
       const key = slugify(label);
       if (!key) continue;
       const found = map.get(key);
-      if (found) found.items.push(item);
-      else map.set(key, { label, base: entry.base.replaceAll(token, key), items: [item] });
+      if (found) {
+        if (!found.items.includes(item)) found.items.push(item);
+      } else map.set(key, { label, base: entry.base.replaceAll(token, key), items: [item] });
     }
   }
   return [...map.entries()].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([, bucket]) => bucket);
@@ -401,6 +420,14 @@ function absolute(origin: string, href: string): string {
   return origin ? `${origin}${href.startsWith("/") ? href : `/${href}`}` : href;
 }
 
+function withoutPaginationLinks(html: string): string {
+  return html.replace(/<link\b[^>]*>/gi, (tag) => {
+    const match = /\brel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+    const rel = match?.[1] ?? match?.[2] ?? match?.[3] ?? "";
+    return rel.split(/\s+/).some((value) => /^(?:canonical|prev|next)$/i.test(value)) ? "" : tag;
+  });
+}
+
 function generateFiles(
   settings: Settings,
   index: SiteIndex,
@@ -416,6 +443,7 @@ function generateFiles(
       readFile("_inc/footer.html") !== null
     );
   }
+  const pageTemplate = withoutPaginationLinks(template);
   const files: GeneratedFile[] = [];
   const claimed = new Map<string, string>();
   const put = (path: string, body: string, owner: string) => {
@@ -469,7 +497,7 @@ function generateFiles(
           head.push(`<link rel="next" href="${escapeHtml(absolute(settings.origin, nextHref))}">`);
         const shown = page.number === 0 ? 1 : page.number;
         const html = render({
-          template,
+          template: pageTemplate,
           title,
           pageTitle: shown > 1 ? `${title}, page ${shown}` : title,
           active: bucket.base,
@@ -479,9 +507,7 @@ function generateFiles(
           next: nextHref ?? "",
           items: page.items,
           pager: pagerHtml(model, settings.numbering),
-          head: /rel=["']canonical["']/i.test(template)
-            ? head.slice(1).join("\n")
-            : head.join("\n"),
+          head: head.join("\n"),
           more
         });
         put(pageFile(settings, bucket.base, page.number), html, `${entry.id} page ${shown}`);
@@ -762,12 +788,21 @@ export const paginationPlugin = registerPlugin({
         }
       }
       const used = new Set<string>();
-      const lists = [...groups.values()].map((entry) => {
+      const lists: Group[] = [...groups.values()].map((entry) => {
         let id = entry.id;
         for (let n = 2; used.has(id); n += 1) id = `${entry.id}-${n}`;
         used.add(id);
         return { ...entry, id };
       });
+      if (lists.length > 0) {
+        const bases = new Set(lists.map((entry) => entry.base));
+        for (const entry of settingsSchema.parse({}).groups) {
+          if (entry.match === "all" || bases.has(entry.base) || used.has(entry.id)) continue;
+          lists.push(entry);
+          bases.add(entry.base);
+          used.add(entry.id);
+        }
+      }
       return {
         enabled: true,
         settings: {

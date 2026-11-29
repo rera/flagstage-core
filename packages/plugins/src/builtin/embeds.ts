@@ -28,7 +28,7 @@ const settingsSchema = z.object({
     .boolean()
     .default(true)
     .describe(
-      "Show a link until a visitor presses play, so nothing loads from the video service before then. Off puts the player on the page."
+      "Show a link until a visitor presses play. Off puts the player on the page as soon as the visitor grants consent."
     ),
   consent: z
     .enum(["functional", "marketing"])
@@ -64,18 +64,17 @@ export function renderEmbed(attrs: string, settings: Settings): string {
   const read = readAttributes(attrs);
   const provider = read.get("provider") as Provider | undefined;
   const id = read.get("id") ?? "";
-  if (!provider || !PROVIDERS.includes(provider) || !settings.providers.includes(provider))
-    return "";
+  if (!provider || !PROVIDERS.includes(provider)) return "";
   if (!ID[provider].test(id)) return "";
   const title = (read.get("title") ?? "").trim();
   const label = title || `${provider === "youtube" ? "YouTube" : "Vimeo"} video`;
-  if (!settings.facade) {
-    return `<iframe class="fs-embed-frame" src="${playerUrl(provider, id, settings.privacy, false)}" title="${escapeHtml(label)}" loading="lazy" allowfullscreen></iframe>`;
+  if (!settings.providers.includes(provider)) {
+    return `<a class="fs-embed-link" href="${watchUrl(provider, id)}">Watch: ${escapeHtml(label)}</a>`;
   }
   return `<div class="fs-embed" data-provider="${provider}" data-id="${id}" data-title="${escapeHtml(label)}"><a class="fs-embed-link" href="${watchUrl(provider, id)}">Watch: ${escapeHtml(label)}</a></div>`;
 }
 
-const PLAY_MODULE = `export default function (config) {
+const PLAY_MODULE = `export default function (config, ctx) {
   var boxes = document.querySelectorAll(".fs-embed[data-provider]");
   Array.prototype.forEach.call(boxes, function (box) {
     if (box.getAttribute("data-ready")) return;
@@ -84,11 +83,8 @@ const PLAY_MODULE = `export default function (config) {
     if (!template || !id) return;
     box.setAttribute("data-ready", "1");
     var link = box.querySelector("a");
-    var button = document.createElement("button");
-    button.type = "button";
-    button.className = "fs-embed-play";
-    button.textContent = "Play: " + (box.getAttribute("data-title") || "video");
-    button.addEventListener("click", function () {
+    function showPlayer() {
+      if (!ctx.consent.has(config.consent)) return;
       var frame = document.createElement("iframe");
       frame.src = template.replace("{id}", encodeURIComponent(id));
       frame.title = box.getAttribute("data-title") || "Video";
@@ -97,7 +93,13 @@ const PLAY_MODULE = `export default function (config) {
       frame.className = "fs-embed-frame";
       box.textContent = "";
       box.appendChild(frame);
-    });
+    }
+    if (!config.facade) { showPlayer(); return; }
+    var button = document.createElement("button");
+    button.type = "button";
+    button.className = "fs-embed-play";
+    button.textContent = "Play: " + (box.getAttribute("data-title") || "video");
+    button.addEventListener("click", showPlayer);
     if (link) {
       link.parentNode.insertBefore(button, link);
       link.hidden = true;
@@ -128,7 +130,6 @@ export const embedsPlugin = registerPlugin({
     },
     client: ({ settings }): ClientModule[] => {
       const value = settings as Settings;
-      if (!value.facade) return [];
       return [
         {
           id: "play",
@@ -136,10 +137,12 @@ export const embedsPlugin = registerPlugin({
           consent: value.consent,
           when: "load",
           config: {
+            facade: value.facade,
+            consent: value.consent,
             players: Object.fromEntries(
               value.providers.map((provider) => [
                 provider,
-                playerUrl(provider, "{id}", value.privacy, true)
+                playerUrl(provider, "{id}", value.privacy, value.facade)
               ])
             )
           }

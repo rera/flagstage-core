@@ -250,6 +250,22 @@ describe("discovery", () => {
     expect(plain.replaced.size).toBe(0);
   });
 
+  it("keeps conflicting tag snippets instead of silently choosing one id and deleting both", () => {
+    const conflicting = discoverPlugins({
+      importer: "public",
+      only: ["tags"],
+      pages: [
+        {
+          path: "a.html",
+          html: `<script src="https://www.googletagmanager.com/gtm.js?id=GTM-AAAA1111"></script><script src="https://www.googletagmanager.com/gtm.js?id=GTM-BBBB2222"></script>`
+        }
+      ]
+    });
+    expect(conflicting.config.plugins.tags).toBeUndefined();
+    expect(conflicting.replaced.has("a.html")).toBe(false);
+    expect(conflicting.report.rejected.every((claim) => /declined/.test(claim.reason))).toBe(true);
+  });
+
   it("round trips: the discovered config builds to the same tags the page had", () => {
     const pb = PluginBuild.create({
       configText: JSON.stringify(result.config),

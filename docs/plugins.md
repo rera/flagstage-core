@@ -462,7 +462,7 @@ Discovery turns Pagination on when a site has two or more dated pages. It reads 
 
 ### Embeds
 
-Embeds takes YouTube and Vimeo iframes. Discovery replaces each with `<!--#embed provider="youtube" id="..." title="..." -->`, and `transform` turns that into a link to the video. The link stays in the page and in the publish check. After the visitor has granted the plugin's consent category (`functional` by default, or `marketing`), a play button appears, and pressing it swaps in the player. Nothing loads from the video service before that. Turning `facade` off puts the player on the page. `privacy` uses `youtube-nocookie.com`.
+Embeds takes YouTube and Vimeo iframes. Discovery replaces each with `<!--#embed provider="youtube" id="..." title="..." -->`, and `transform` turns that into a link to the video. The link stays in the page and in the publish check. After the visitor has granted the plugin's consent category (`functional` by default, or `marketing`), a play button appears, and pressing it swaps in the player. Nothing loads from the video service before that. Turning `facade` off puts the player on the page after consent without waiting for a click. `privacy` uses `youtube-nocookie.com`.
 
 ### Tags
 

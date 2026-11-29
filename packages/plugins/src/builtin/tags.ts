@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { findRanges } from "../discover";
 import { registerPlugin } from "../registry";
-import type { ClientModule, ConsentCategory } from "../types";
+import type { Claim, ClientModule, ConsentCategory } from "../types";
 
 export const TAGS_PLUGIN_ID = "tags";
 
@@ -291,6 +291,17 @@ export const tagsPlugin = registerPlugin({
         }
       }
       return claims;
+    },
+    importHints(claims: Claim[]) {
+      const settings: Record<string, string> = {};
+      for (const claim of claims) {
+        for (const [key, value] of Object.entries(claim.config ?? {})) {
+          if (typeof value !== "string") continue;
+          if (settings[key] !== undefined && settings[key] !== value) return null;
+          settings[key] = value;
+        }
+      }
+      return { enabled: true, settings };
     },
     agentTools: () => [
       {

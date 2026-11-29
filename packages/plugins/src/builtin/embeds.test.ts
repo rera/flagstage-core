@@ -1,3 +1,5 @@
+import vm from "node:vm";
+
 import { describe, expect, it } from "vitest";
 
 import { PluginBuild } from "../build";
@@ -34,36 +36,41 @@ describe("rendering", () => {
     expect(out).not.toContain("<!--#embed");
   });
 
-  it("puts the player on the page when the facade is off, using the privacy address by default", () => {
+  it("keeps a facade-off player behind consent instead of putting a provider iframe in the page", () => {
     const { out, files } = build(
-      { facade: false },
+      { facade: false, consent: "marketing" },
       page('<!--#embed provider="youtube" id="dQw4w9WgXcQ" -->')
     );
-    expect(out).toContain('src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ"');
-    expect(out).toContain('loading="lazy"');
-    expect([...files.keys()].some((path) => path.startsWith("_flagstage/m/embeds"))).toBe(false);
+    expect(out).not.toContain("<iframe");
+    const loader = files.get("_flagstage/islands.js") ?? "";
+    expect(loader).toContain('"consent":"marketing"');
+    expect(loader).toContain("https://www.youtube-nocookie.com/embed/{id}");
   });
 
   it("uses youtube.com when privacy is off, and the Vimeo player address", () => {
+    const source = (settings: Record<string, unknown>, directive: string) =>
+      build(settings, page(directive)).files.get("_flagstage/islands.js") ?? "";
     expect(
-      build(
+      source(
         { facade: false, privacy: false },
-        page('<!--#embed provider="youtube" id="abcdefghijk" -->')
-      ).out
-    ).toContain("https://www.youtube.com/embed/abcdefghijk");
-    expect(
-      build({ facade: false }, page('<!--#embed provider="vimeo" id="123456789" -->')).out
-    ).toContain("https://player.vimeo.com/video/123456789");
+        '<!--#embed provider="youtube" id="abcdefghijk" -->'
+      )
+    ).toContain("https://www.youtube.com/embed/{id}");
+    expect(source({ facade: false }, '<!--#embed provider="vimeo" id="123456789" -->')).toContain(
+      "https://player.vimeo.com/video/{id}"
+    );
   });
 
-  it("escapes the title, and drops a bad id, an unknown provider, or one the site did not allow", () => {
+  it("escapes the title, drops malformed directives, and keeps a safe link for a provider the site did not allow", () => {
     const settings = { providers: ["youtube"] };
     const parse = getPlugin("embeds")!.settings.parse(settings) as never;
     expect(renderEmbed('provider="youtube" id="abcdefghijk" title=\'a "b" <c>\'', parse)).toContain(
       "a &quot;b&quot; &lt;c&gt;"
     );
     expect(renderEmbed('provider="youtube" id="../x"', parse)).toBe("");
-    expect(renderEmbed('provider="vimeo" id="123456"', parse)).toBe("");
+    expect(renderEmbed('provider="vimeo" id="123456"', parse)).toContain(
+      'href="https://vimeo.com/123456"'
+    );
     expect(renderEmbed('provider="myspace" id="123456"', parse)).toBe("");
   });
 
@@ -77,6 +84,61 @@ describe("rendering", () => {
     expect(loader).toContain("https://www.youtube-nocookie.com/embed/{id}?autoplay=1");
     expect(loader).not.toContain("vimeo");
     expect(out).toContain("/_flagstage/islands.js");
+  });
+
+  it("does not create a player after the visitor revokes consent", () => {
+    const { files } = build(
+      { consent: "marketing", providers: ["youtube"] },
+      page('<!--#embed provider="youtube" id="dQw4w9WgXcQ" -->')
+    );
+    const source = [...files].find(([path]) => path.startsWith("_flagstage/m/embeds"))?.[1] ?? "";
+    let click: (() => void) | undefined;
+    const frames: Array<{ src?: string }> = [];
+    const link = {
+      hidden: false,
+      parentNode: { insertBefore: () => undefined }
+    };
+    const box = {
+      textContent: "",
+      getAttribute: (name: string) =>
+        ({ "data-provider": "youtube", "data-id": "dQw4w9WgXcQ", "data-title": "Tour" })[name],
+      setAttribute: () => undefined,
+      querySelector: () => link,
+      appendChild: (node: { src?: string }) => void frames.push(node)
+    };
+    const context = vm.createContext({
+      document: {
+        querySelectorAll: () => [box],
+        createElement: (name: string) =>
+          name === "button"
+            ? {
+                addEventListener: (_event: string, handler: () => void) => {
+                  click = handler;
+                }
+              }
+            : { setAttribute: () => undefined }
+      },
+      Array,
+      encodeURIComponent
+    });
+    const run = vm.runInContext(`(${source.replace("export default", "")})`, context) as (
+      config: object,
+      context: object
+    ) => void;
+    let granted = true;
+    run(
+      {
+        facade: true,
+        consent: "marketing",
+        players: {
+          youtube: "https://www.youtube-nocookie.com/embed/{id}?autoplay=1"
+        }
+      },
+      { consent: { has: () => granted } }
+    );
+    granted = false;
+    click?.();
+    expect(frames).toEqual([]);
   });
 });
 

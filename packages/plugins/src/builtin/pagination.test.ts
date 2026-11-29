@@ -138,6 +138,21 @@ describe("generated pages", () => {
     expect(base).toContain('<link rel="canonical" href="/news/">');
   });
 
+  it("replaces stale canonical and prev/next links from the listing template", () => {
+    const template = `<html><head><link rel="canonical" href="/news/"><link rel="prev" href="/old/"><link rel="next" href="/news/page/2/"></head><body><!--#listing item -->{{headline}}<!--#listing /item --></body></html>`;
+    const page2 =
+      build({ pageSize: 4 }, days(10), { "_templates/listing.html": template }).get(
+        "news/page/2/index.html"
+      ) ?? "";
+    expect(page2.match(/rel="canonical"/g)).toHaveLength(1);
+    expect(page2).toContain('<link rel="canonical" href="/news/page/2/">');
+    expect(page2.match(/<link rel="prev"/g)).toHaveLength(1);
+    expect(page2).toContain('<link rel="prev" href="/news/">');
+    expect(page2.match(/<link rel="next"/g)).toHaveLength(1);
+    expect(page2).toContain('<link rel="next" href="/news/page/3/">');
+    expect(page2).not.toContain('href="/old/"');
+  });
+
   it("uses ?offset= addresses with a matching edge rule, and files stay under /page/n/", () => {
     const config = JSON.stringify({
       version: 1,
@@ -195,6 +210,29 @@ describe("generated pages", () => {
       "sections/golf-tips/page/2/index.html"
     ]);
     expect(out.get("sections/golf-tips/index.html")).toContain("<h1>Golf Tips</h1>");
+  });
+
+  it("keeps the starter news, section, and tag listings by default", () => {
+    const out = build({ pageSize: 2 }, days(4), {}, (day) => ({
+      section: day % 2 ? "Golf Tips" : "Events",
+      tags: ["Featured"]
+    }));
+    expect(out.has("news/index.html")).toBe(true);
+    expect(out.has("sections/events/index.html")).toBe(true);
+    expect(out.has("sections/golf-tips/index.html")).toBe(true);
+    expect(out.has("tags/featured/index.html")).toBe(true);
+  });
+
+  it("lists a tagged article once when its metadata repeats the same tag", () => {
+    const out = build(
+      {
+        groups: [{ id: "tags", title: "{tag}", match: "tag", base: "/tags/{tag}" }]
+      },
+      [1],
+      {},
+      () => ({ tags: ["Golf", "Golf"] })
+    );
+    expect(out.get("tags/golf/index.html")?.match(/<li>/g)).toHaveLength(1);
   });
 
   it("uses the site's listing template when it has item markers, with a {{pageTitle}} placeholder", () => {
@@ -274,7 +312,12 @@ describe("settings", () => {
       pageSize: 24,
       order: "newest-first",
       numbering: "fresh",
-      urlScheme: "path"
+      urlScheme: "path",
+      groups: [
+        { id: "news", match: "all", base: "/news" },
+        { id: "section", match: "section", base: "/sections/{section}" },
+        { id: "tag", match: "tag", base: "/tags/{tag}" }
+      ]
     });
     const fields = describeSettings(schema()!);
     expect(fields.find((field) => field.name === "mode")).toMatchObject({
@@ -303,6 +346,14 @@ describe("settings", () => {
         groups: [
           { id: "x", base: "/a" },
           { id: "x", base: "/b" }
+        ]
+      })?.success
+    ).toBe(false);
+    expect(
+      check({
+        groups: [
+          { id: "one", base: "/news" },
+          { id: "two", base: "/news" }
         ]
       })?.success
     ).toBe(false);
@@ -357,7 +408,16 @@ describe("discovery", () => {
         mode: "numbered",
         urlScheme: "offset",
         pageSize: 12,
-        groups: [{ id: "news", title: "", match: "all", base: "/news" }]
+        groups: [
+          { id: "news", title: "", match: "all", base: "/news" },
+          {
+            id: "section",
+            title: "{section}",
+            match: "section",
+            base: "/sections/{section}"
+          },
+          { id: "tag", title: "{tag}", match: "tag", base: "/tags/{tag}" }
+        ]
       },
       source: "import"
     });
@@ -468,7 +528,9 @@ describe("the list a pager belongs to", () => {
     ).groups;
     expect(groups.map((entry) => [entry.id, entry.title, entry.base])).toEqual([
       ["events", "Events & news", "/events"],
-      ["stories-all", "All stories", "/stories/all"]
+      ["stories-all", "All stories", "/stories/all"],
+      ["section", "{section}", "/sections/{section}"],
+      ["tag", "{tag}", "/tags/{tag}"]
     ]);
     expect(getPlugin("pagination")?.settings.safeParse({ groups }).success).toBe(true);
   });
