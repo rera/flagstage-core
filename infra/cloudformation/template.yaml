@@ -353,13 +353,11 @@ Resources:
           // A query string is part of the key, sorted and encoded, so /?p=ID matches.
           // Plugin edge rules are keys that start with "@" and carry the hostname:
           // "@e:host" lists the kinds present, "@r:host/path" is a redirect "status target"
-          // (a "q" after the status, as in "301q", keeps the visitor's query string),
-          // "@p:host/prefix/" the same for a pattern with one trailing "*" where $1 in the
-          // target is the rest of the path, "@w:host/path" a rewrite, "@q:host/path" JSON
-          // query-string rewrites, and
-          // "@o:host" JSON origin routes. An origin route passes the request to another
-          // origin and wins over every other rule. It matches the URI as sent, not decoded,
-          // as the stack's CloudFront path patterns do.
+          // ("301q" keeps the query string), "@p:host/dir/" one for "/dir/*" with $1 the
+          // rest of the path, "@w:host/path" a rewrite, "@q:host/path" JSON query-string
+          // rewrites, and "@o:host" JSON origin routes. An origin route passes the request
+          // to another origin and wins over every other rule. It matches the URI as sent,
+          // not decoded, as the stack's CloudFront path patterns do.
           // ROUTE_ORIGINS is true only in the copy on the stack's uncached origin route
           // behaviors. A cached behavior keys on the URI alone, and a routed request keeps
           // its URI, so routing there could fill another site's cache entry.
@@ -553,18 +551,17 @@ Resources:
             return redirectTo(status, target);
           }
 
-          // A pattern with one trailing "*" is stored under the path before it. Look up
-          // each directory the request path sits in, longest first, as the build orders them.
-          async function prefixRedirect(host, rawPath, qs) {
-            var at = rawPath.lastIndexOf("/");
-            for (var tries = 0; at !== -1 && tries < 6; tries++) {
-              var prefix = rawPath.substring(0, at + 1);
+          // Look up each directory of the path, longest first, from the deepest stored
+          // prefix, whose slash count follows the letters in "@e:host".
+          async function prefixRedirect(host, rawPath, qs, deepest) {
+            var parts = rawPath.split("/");
+            for (var n = Math.min(parts.length - 1, deepest); n > 0; n--) {
+              var prefix = parts.slice(0, n).join("/") + "/";
               var raw = await kvGet("@p:" + host + prefix);
               if (raw) {
                 var response = storedRedirect(raw, rawPath.substring(prefix.length), qs);
                 if (response) return response;
               }
-              at = at === 0 ? -1 : rawPath.lastIndexOf("/", at - 1);
             }
             return null;
           }
@@ -578,7 +575,7 @@ Resources:
               if (exact) return { response: exact };
             }
             if (flags.indexOf("p") !== -1) {
-              var pattern = await prefixRedirect(host, rawPath, qs);
+              var pattern = await prefixRedirect(host, rawPath, qs, parseInt(flags.replace(/\D/g, ""), 10));
               if (pattern) return { response: pattern };
             }
             if (flags.indexOf("w") !== -1) {
@@ -705,13 +702,11 @@ Resources:
           // A query string is part of the key, sorted and encoded, so /?p=ID matches.
           // Plugin edge rules are keys that start with "@" and carry the hostname:
           // "@e:host" lists the kinds present, "@r:host/path" is a redirect "status target"
-          // (a "q" after the status, as in "301q", keeps the visitor's query string),
-          // "@p:host/prefix/" the same for a pattern with one trailing "*" where $1 in the
-          // target is the rest of the path, "@w:host/path" a rewrite, "@q:host/path" JSON
-          // query-string rewrites, and
-          // "@o:host" JSON origin routes. An origin route passes the request to another
-          // origin and wins over every other rule. It matches the URI as sent, not decoded,
-          // as the stack's CloudFront path patterns do.
+          // ("301q" keeps the query string), "@p:host/dir/" one for "/dir/*" with $1 the
+          // rest of the path, "@w:host/path" a rewrite, "@q:host/path" JSON query-string
+          // rewrites, and "@o:host" JSON origin routes. An origin route passes the request
+          // to another origin and wins over every other rule. It matches the URI as sent,
+          // not decoded, as the stack's CloudFront path patterns do.
           // ROUTE_ORIGINS is true only in the copy on the stack's uncached origin route
           // behaviors. A cached behavior keys on the URI alone, and a routed request keeps
           // its URI, so routing there could fill another site's cache entry.
@@ -905,18 +900,17 @@ Resources:
             return redirectTo(status, target);
           }
 
-          // A pattern with one trailing "*" is stored under the path before it. Look up
-          // each directory the request path sits in, longest first, as the build orders them.
-          async function prefixRedirect(host, rawPath, qs) {
-            var at = rawPath.lastIndexOf("/");
-            for (var tries = 0; at !== -1 && tries < 6; tries++) {
-              var prefix = rawPath.substring(0, at + 1);
+          // Look up each directory of the path, longest first, from the deepest stored
+          // prefix, whose slash count follows the letters in "@e:host".
+          async function prefixRedirect(host, rawPath, qs, deepest) {
+            var parts = rawPath.split("/");
+            for (var n = Math.min(parts.length - 1, deepest); n > 0; n--) {
+              var prefix = parts.slice(0, n).join("/") + "/";
               var raw = await kvGet("@p:" + host + prefix);
               if (raw) {
                 var response = storedRedirect(raw, rawPath.substring(prefix.length), qs);
                 if (response) return response;
               }
-              at = at === 0 ? -1 : rawPath.lastIndexOf("/", at - 1);
             }
             return null;
           }
@@ -930,7 +924,7 @@ Resources:
               if (exact) return { response: exact };
             }
             if (flags.indexOf("p") !== -1) {
-              var pattern = await prefixRedirect(host, rawPath, qs);
+              var pattern = await prefixRedirect(host, rawPath, qs, parseInt(flags.replace(/\D/g, ""), 10));
               if (pattern) return { response: pattern };
             }
             if (flags.indexOf("w") !== -1) {

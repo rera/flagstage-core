@@ -84,7 +84,7 @@ describe("planEdgeKeys", () => {
       "@p:a.example.com/old/": "301q /new/$1",
       "@p:a.example.com/docs/guide/": "302 https://docs.example.org/$1",
       "@r:a.example.com/exact": "308q /there",
-      "@e:a.example.com": "pr"
+      "@e:a.example.com": "pr3"
     });
   });
 

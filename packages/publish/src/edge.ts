@@ -17,7 +17,9 @@ import { KVS_LIMITS, RedirectMapError, siteHosts, type RedirectLimits } from "./
  * rules cannot reach another site on the same distribution. Each key starts
  * with `@`, which no hostname or redirect key does.
  *
- * - `@e:{host}`: which kinds the host has, as letters from `rpwqo`.
+ * - `@e:{host}`: which kinds the host has, as letters from `rpwqo`. With `p`,
+ *   the letters are followed by the slash count of the deepest prefix, which
+ *   is where the function starts looking prefixes up.
  * - `@r:{host}{path}`: `{status} {target}`. A `q` after the status, as in
  *   `301q`, passes the visitor's query string on to the target.
  * - `@p:{host}{prefix}`: the same for a pattern with one `*` at the end. The
@@ -75,6 +77,7 @@ export function planEdgeKeys(
     const flags = new Set<EdgeFlags>();
     const queries = new Map<string, QueryEntry[]>();
     const origins: OriginEntry[] = [];
+    let deepest = 0;
     const put = (key: string, value: string) => {
       if (desired.has(key)) return;
       if (bytes(key) > limits.maxKeyBytes) {
@@ -111,6 +114,7 @@ export function planEdgeKeys(
         const prefix = edgePrefix(rule.from);
         if (prefix !== null) {
           flags.add("p");
+          deepest = Math.max(deepest, prefix.split("/").length - 1);
           put(`${EDGE_KEY_PREFIX.prefix}${host}${prefix}`, value);
         } else {
           flags.add("r");
@@ -145,7 +149,9 @@ export function planEdgeKeys(
       put(`${EDGE_KEY_PREFIX.query}${host}${path}`, JSON.stringify(list));
     }
     if (origins.length > 0) put(`${EDGE_KEY_PREFIX.origin}${host}`, JSON.stringify(origins));
-    if (flags.size > 0) put(`${EDGE_KEY_PREFIX.flags}${host}`, [...flags].sort().join(""));
+    if (flags.size > 0) {
+      put(`${EDGE_KEY_PREFIX.flags}${host}`, `${[...flags].sort().join("")}${deepest || ""}`);
+    }
   }
   let total = 0;
   for (const [key, value] of desired) total += bytes(key) + bytes(value);

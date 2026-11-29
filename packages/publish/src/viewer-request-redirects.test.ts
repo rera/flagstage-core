@@ -158,6 +158,19 @@ describe("viewer-request wildcard redirects", () => {
     }
   });
 
+  it("matches a pattern however deep the path under it goes", async () => {
+    const deep = "/a/b/c/d/e/f/g/h/i";
+    for (const rules of [["/* https://new.example.org/$1"], ["/old/* /new/$1"]]) {
+      const edge = edgeFor(rules, false);
+      publish(edge);
+      const path = rules[0]?.startsWith("/old/") ? `/old${deep}` : deep;
+      const action = resolveEdge(edge, path, new URLSearchParams());
+      const result = await send(path);
+      expect(action?.type).toBe("redirect");
+      expect(result.headers?.location?.value).toBe(action?.type === "redirect" ? action.to : "");
+    }
+  });
+
   it("serves the file when no pattern covers the path", async () => {
     publish(edgeFor(lines, true));
     const result = await send("/other/page", "x=1");
