@@ -32,7 +32,6 @@ export * from "./contentful";
 export { WORDPRESS_IMPORTER_ID, wordpressImporter } from "./importers/wordpress";
 export {
   DRIFT_MANIFEST_PATH,
-  LISTINGS_PATH,
   SITE_SKILL_PATH,
   scaffoldSite,
   type DriftInclude,

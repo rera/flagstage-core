@@ -1,3 +1,5 @@
+import type { PageFacts } from "@flagstage/plugins";
+
 import type { ListingArticle } from "./listings";
 
 /**
@@ -12,8 +14,13 @@ export interface BuildIndex {
   nested: Record<string, string[]>;
   /** Listing facts for each dated HTML page. Absent when the site has no listings config. */
   articles?: Record<string, ListingArticle>;
-  /** Public keys the listings wrote, and that replaced a page of the same name. */
+  /** Public keys the build generated, such as listings, which may replace a page of the same name. */
   listings: string[];
+  /**
+   * What the plugins indexed. Absent when no plugin has a build hook. Facts
+   * must be JSON, since this is stored between builds.
+   */
+  plugins?: { fingerprint: string; pages: PageFacts[] };
 }
 
 /**
