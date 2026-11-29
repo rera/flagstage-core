@@ -56,7 +56,11 @@ async function readRowOptions(db: Database, importRunId: string): Promise<RowOpt
   };
 }
 
-/** Removes sealed secrets from the import row. Called when a run ends, whatever the outcome. */
+/**
+ * Removes sealed secrets from the import row. Called once they are opened, so
+ * a worker that is killed mid-run does not leave them behind, and again if the
+ * run fails before that.
+ */
 async function scrubSecrets(db: Database, importRunId: string): Promise<void> {
   const rows = await db
     .select({ options: importRun.options })
@@ -135,6 +139,7 @@ export async function runImport(input: {
       if (secrets[name] !== undefined) continue;
       secrets[name] = openSecret(sealed, input.secretKey ?? process.env.BETTER_AUTH_SECRET ?? "");
     }
+    if (Object.keys(row.sealed).length > 0) await scrubSecrets(input.db, input.importRunId);
     const sourceName = requested
       ? requested
       : (await detectImporter(input.sourceUrl, fetchPage)).id;
@@ -187,7 +192,6 @@ export async function runImport(input: {
       result
     });
     await deleteCapture(input.store, result.capturePrefix);
-    await scrubSecrets(input.db, input.importRunId);
     await notify(input.db, input.siteId);
     return { snapshotId: stored.snapshotId };
   } catch (error) {

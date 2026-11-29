@@ -280,6 +280,38 @@ describe("Contentful import through runImport", () => {
     await client.close();
   });
 
+  it("removes the sealed token from the row before the importer makes its first request", async () => {
+    const { mock, site: publicSite } = harness({ space: { stories: 2 } });
+    const { client, db } = await database();
+    const rowsSeen: string[] = [];
+    registerImporter(
+      createContentfulImporter({
+        fetch: async (url, init) => {
+          const row = (await db.select().from(importRun).where(eq(importRun.id, "run-early")))[0];
+          rowsSeen.push(JSON.stringify(row?.options));
+          return mock.fetch(url, init);
+        },
+        hostIntervalMs: 0,
+        sleep: async () => undefined
+      })
+    );
+    await queue(db, "run-early", mock.token);
+    await runImport({
+      db,
+      store: memoryStore(),
+      siteId: "site-cf",
+      importRunId: "run-early",
+      sourceUrl: FIXTURE_SITE,
+      appOrigin: "https://app.test",
+      caps: { maxDepth: 1 },
+      secretKey: SERVER_SECRET,
+      fetchPage: publicSite.fetchPage
+    });
+    expect(rowsSeen.length).toBeGreaterThan(0);
+    expect(rowsSeen[0]).not.toContain("secrets");
+    await client.close();
+  });
+
   it("fails with a plain message, keeps the token out of the row, and removes it", async () => {
     const { mock, site: publicSite } = harness({ space: { stories: 2 } });
     registerImporter(
