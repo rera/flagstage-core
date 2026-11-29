@@ -12,6 +12,7 @@ import {
   redirectEdge,
   reviewStoredPublish,
   swapLive,
+  syncEdgeRules,
   syncSiteLive,
   writeHostMap,
   type LiveSync
@@ -26,11 +27,26 @@ function liveHost(slug: string) {
   return domain ? `${slug}.${domain}` : `${slug}.localhost`;
 }
 
-async function publishHostMap(host: string | undefined, prefix: string | undefined) {
+async function publishHostMap(
+  host: string | undefined,
+  prefix: string | undefined,
+  siteId: string
+) {
   if (!host || !prefix) return;
   const config = loadConfig();
   if (config.HOSTMAP_DRIVER !== "cloudfront-kvs" || !config.CLOUDFRONT_KVS_ARN) return;
   await writeHostPrefix(cloudfrontKeyValueStore(config.CLOUDFRONT_KVS_ARN), host, prefix);
+  const edge = redirectEdge(config);
+  if (edge.store) {
+    await syncEdgeRules({
+      db: database(),
+      blob: createBlobStore(config),
+      siteId,
+      host,
+      prefix,
+      store: edge.store
+    });
+  }
 }
 
 async function publishEdgeRedirects(siteId: string, host: string) {
@@ -98,7 +114,7 @@ export async function publishDraftFor(input: {
     });
     const live = await syncSiteLive(db, store, input.siteId, invalidateLive);
     writeHostMap(`${config.FS_STORAGE_DIR}/hostmap.json`, liveHost(found.slug), live.publicPrefix);
-    await publishHostMap(liveHost(found.slug), live.publicPrefix);
+    await publishHostMap(liveHost(found.slug), live.publicPrefix, input.siteId);
     return "ok";
   } catch (error) {
     emitFailure(

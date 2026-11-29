@@ -6,6 +6,7 @@ import { site, siteSchedule, snapshot } from "@flagstage/db";
 import { cloudfrontKeyValueStore, writeHostPrefix } from "@flagstage/domains";
 import { createBlobStore } from "@flagstage/storage";
 
+import { syncEdgeRules } from "./edge";
 import { invalidateLive } from "./invalidate";
 import { syncSiteLive } from "./live";
 import { writeHostMap } from "./publish";
@@ -40,5 +41,13 @@ export async function syncScheduleHost(db: Database, scheduleId: string) {
   if (edge.store && config.CLOUDFRONT_KVS_ARN) {
     await writeHostPrefix(cloudfrontKeyValueStore(config.CLOUDFRONT_KVS_ARN), host, prefix);
     await publishRedirects({ db, siteId: current.id, host, store: edge.store });
+    await syncEdgeRules({
+      db,
+      blob: store,
+      siteId: current.id,
+      host,
+      prefix,
+      store: edge.store
+    });
   }
 }

@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 
-import { parseEdgeRules, resolveEdge, serializeEdgeRules } from "./edge";
+import {
+  matchesOriginPath,
+  parseEdgeRules,
+  parseOrigin,
+  resolveEdge,
+  resolveOrigin,
+  serializeEdgeRules,
+  validOriginPath
+} from "./edge";
 import type { EdgeRule } from "./types";
 
 const q = (search: string) => new URLSearchParams(search);
@@ -71,5 +79,49 @@ describe("resolveEdge", () => {
         '{"version":1,"rules":[{"kind":"redirect"},{"kind":"rewrite","from":"/a"},{"kind":"query-rewrite","path":"/a","param":"offset","mode":"offset","to":"/a/{n}"}]}'
       )
     ).toEqual([]);
+  });
+});
+
+describe("origin routes", () => {
+  it("matches an exact path or a prefix, and not the prefix itself without a slash", () => {
+    expect(matchesOriginPath("/app/*", "/app/")).toBe(true);
+    expect(matchesOriginPath("/app/*", "/app/x/y")).toBe(true);
+    expect(matchesOriginPath("/app/*", "/app")).toBe(false);
+    expect(matchesOriginPath("/app/*", "/apple/x")).toBe(false);
+    expect(matchesOriginPath("/app", "/app")).toBe(true);
+    expect(matchesOriginPath("/app", "/app/x")).toBe(false);
+  });
+
+  it("validates paths and origins", () => {
+    expect(validOriginPath("/app/*")).toBe(true);
+    expect(validOriginPath("/_next/static/*")).toBe(true);
+    expect(validOriginPath("/*")).toBe(false);
+    expect(validOriginPath("/app/")).toBe(false);
+    expect(validOriginPath("/app?x=1")).toBe(false);
+    expect(validOriginPath("/ap*p")).toBe(false);
+    expect(parseOrigin("https://app.example.com")).toMatchObject({
+      origin: "https://app.example.com",
+      hostname: "app.example.com",
+      port: 443,
+      protocol: "https"
+    });
+    expect(parseOrigin("https://app.example.com:8443/")?.port).toBe(8443);
+    expect(parseOrigin("http://localhost:4010")?.port).toBe(4010);
+    expect(parseOrigin("https://app.example.com/path")).toBeNull();
+    expect(parseOrigin("https://app.example.com?x=1")).toBeNull();
+    expect(parseOrigin("nope")).toBeNull();
+  });
+
+  it("takes the first matching route, and survives a round trip through the edge file", () => {
+    const rules: EdgeRule[] = [
+      { kind: "origin", path: "/app/admin", origin: "https://admin.example.com" },
+      { kind: "origin", path: "/app/*", origin: "https://app.example.com" },
+      { kind: "origin", path: "/bad", origin: "https://app.example.com/with/path" } as EdgeRule
+    ];
+    const parsed = parseEdgeRules(serializeEdgeRules(rules));
+    expect(parsed).toHaveLength(2);
+    expect(resolveOrigin(parsed, "/app/admin")?.origin).toBe("https://admin.example.com");
+    expect(resolveOrigin(parsed, "/app/other")?.origin).toBe("https://app.example.com");
+    expect(resolveOrigin(parsed, "/bad")).toBeNull();
   });
 });

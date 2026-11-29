@@ -30,6 +30,13 @@ export {
   redirectKey
 } from "./redirects";
 export type { RedirectEdge, RedirectLimits, RedirectStore } from "./redirects";
+export {
+  EDGE_KEY_PREFIX,
+  planEdgeKeys,
+  publishEdgeRules,
+  readEdgeRules,
+  syncEdgeRules
+} from "./edge";
 export { ensurePlugins } from "./plugins";
 export { syncScheduleHost } from "./sync-host";
 export {
