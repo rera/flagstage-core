@@ -79,11 +79,18 @@ export function ContentfulFields({
   const [locale, setLocale] = useState("");
   const [limit, setLimit] = useState("");
   const [locales, setLocales] = useState<Array<{ code: string; default: boolean }>>([]);
-  const [rows, setRows] = useState<Row[] | null>(null);
+  const [checkedRows, setRows] = useState<Row[] | null>(null);
+  const [rowsFor, setRowsFor] = useState("");
   const [error, setError] = useState("");
-  const [report, setReport] = useState<DryRunReport | null>(null);
+  const [lastReport, setReport] = useState<DryRunReport | null>(null);
+  const [reportFor, setReportFor] = useState("");
   const [checking, startChecking] = useTransition();
   const [running, startRunning] = useTransition();
+
+  // A type list belongs to one space and environment, and a dry run to every
+  // input. Either is shown, and sent, only while those inputs are unchanged.
+  const spaceKey = JSON.stringify([space.trim(), environment.trim()]);
+  const rows = rowsFor === spaceKey ? checkedRows : null;
 
   const form = useMemo(
     () => ({
@@ -97,6 +104,8 @@ export function ContentfulFields({
     [space, environment, token, locale, limit, rows]
   );
   const ready = form.spaceId !== "" && form.token !== "";
+  const reportKey = JSON.stringify([accountId, sourceUrl, form]);
+  const report = reportFor === reportKey ? lastReport : null;
 
   function update(id: string, patch: Partial<Row>) {
     setReport(null);
@@ -108,6 +117,7 @@ export function ContentfulFields({
   function check() {
     setError("");
     setReport(null);
+    const key = spaceKey;
     startChecking(async () => {
       const result = await inspectContentfulAction(accountId, form);
       if (!result.ok) {
@@ -117,11 +127,13 @@ export function ContentfulFields({
       }
       setLocales(result.locales);
       setRows(result.types.map(toRow));
+      setRowsFor(key);
     });
   }
 
   function preview() {
     setError("");
+    const key = reportKey;
     startRunning(async () => {
       const result = await dryRunContentfulAction(accountId, form, sourceUrl);
       if (!result.ok) {
@@ -130,6 +142,7 @@ export function ContentfulFields({
         return;
       }
       setReport(result.report);
+      setReportFor(key);
     });
   }
 

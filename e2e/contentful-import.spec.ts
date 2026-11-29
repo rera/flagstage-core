@@ -67,6 +67,12 @@ test("a Contentful space is checked, previewed with a dry run, imported, and goe
     "/story/scheffler-holds-off-the-field-at-kapalua-1 answers 200"
   );
   await expect(summary).toContainText("Would import 10 pages");
+  await page.getByLabel("Space ID").fill("anotherspace1");
+  await expect(summary).toHaveCount(0);
+  await expect(types).toHaveCount(0);
+  await page.getByLabel("Space ID").fill("56u5qdsjym8c");
+  await expect(summary).toContainText("Would import 10 pages");
+  await expect(types.getByRole("checkbox", { name: "Import Event" })).not.toBeChecked();
   if (testInfo.project.name === "chromium") {
     await types.scrollIntoViewIfNeeded();
     await page.screenshot({ path: testInfo.outputPath("contentful-types.png") });
