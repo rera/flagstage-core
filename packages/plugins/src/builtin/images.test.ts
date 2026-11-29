@@ -136,6 +136,16 @@ describe("transform", () => {
     expect(out.match(/srcset=/g)).toHaveLength(2);
   });
 
+  it("does not generate a srcset for an image in a picture with uppercase source markup", () => {
+    const picture =
+      '<PICTURE><SOURCE srcset="/a.webp" type="image/webp"><IMG src="/assets/a.jpg" alt="A"></PICTURE>';
+    const out = build({ resizer: "/r/{width}{src}", eager: 5 }, page(picture));
+    const image = out.match(/<IMG[^>]*>/)?.[0] ?? "";
+
+    expect(image).not.toContain("srcset");
+    expect(image).toContain('alt="A"');
+  });
+
   it("is a no-op for a page with no images, a data URI, and when the map is missing", () => {
     expect(build({}, page("<p>none</p>"))).toBe(page("<p>none</p>"));
     const data = page('<img src="data:image/gif;base64,R0lGOD" alt="">');

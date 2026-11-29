@@ -68,7 +68,7 @@ type Found = { start: number; end: number; tag: string; inPicture: boolean };
 function skippedRanges(html: string, pattern: RegExp, needle?: string): Array<[number, number]> {
   const out: Array<[number, number]> = [];
   for (const match of html.matchAll(pattern)) {
-    if (needle && !match[0].includes(needle)) continue;
+    if (needle && !match[0].toLowerCase().includes(needle.toLowerCase())) continue;
     out.push([match.index, match.index + match[0].length]);
   }
   return out;
