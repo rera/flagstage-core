@@ -44,6 +44,7 @@ export function cacheControlForKey(relative: string): string {
   const lower = relative.toLowerCase();
   if (lower.endsWith(".html")) return "no-cache";
   if (lower.startsWith("assets/")) return "public, max-age=31536000, immutable";
+  if (lower.startsWith("_content/")) return "public, max-age=60, stale-while-revalidate=300";
   if (
     /\.(css|js|mjs|map|png|jpe?g|gif|webp|svg|avif|ico|woff2?|ttf|eot|pdf|xml|json|txt)$/i.test(
       lower

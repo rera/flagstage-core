@@ -49,6 +49,35 @@ export type PublicFetchOptions = {
 };
 
 const MAX_REDIRECTS = 10;
+export const MAX_PUBLIC_FETCH_BYTES = 32 * 1024 * 1024;
+
+async function responseBody(response: Response): Promise<Uint8Array> {
+  const length = response.headers.get("content-length");
+  if (length && /^\d+$/.test(length) && Number(length) > MAX_PUBLIC_FETCH_BYTES) {
+    throw new Error("The response is larger than the 32 MB public fetch limit.");
+  }
+  if (!response.body) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const reader = response.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_PUBLIC_FETCH_BYTES) {
+      await reader.cancel();
+      throw new Error("The response is larger than the 32 MB public fetch limit.");
+    }
+    chunks.push(value);
+  }
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
 
 async function assertPublic(url: URL, resolve: Resolve): Promise<void> {
   const refuse = () => new Error(`${url.origin} is not a public address, so it was not requested.`);
@@ -86,7 +115,7 @@ export function publicFetch(options: PublicFetchOptions = {}): PageFetch {
       }
       return {
         status: response.status,
-        body: new Uint8Array(await response.arrayBuffer()),
+        body: await responseBody(response),
         contentType: response.headers.get("content-type") ?? ""
       };
     }
