@@ -413,8 +413,8 @@ describe("structured data", () => {
       },
       {
         "events/open/index.html": doc(
-          '<meta name="description" content="The big one"><meta property="event:start_time" content="2026-06-01T09:00:00-04:00"><meta property="event:end_time" content="2026-06-04T18:00:00-04:00"><meta property="event:location" content="Bethpage">',
-          "<h1>The Open</h1>"
+          '<meta name="description" content="The big one"><meta property="event:start_time" content="2026-06-01T09:00:00-04:00"><meta property="event:end_time" content="2026-06-04T18:00:00-04:00"><meta property="event:location" content="Fernwood Garden Club">',
+          "<h1>Open Garden</h1>"
         ),
         "people/pat/index.html": doc(
           '<meta property="profile:first_name" content="Pat"><meta property="profile:last_name" content="Smith">',
@@ -427,11 +427,11 @@ describe("structured data", () => {
       (b) => b["@type"] === "Event"
     );
     expect(event).toMatchObject({
-      name: "The Open",
+      name: "Open Garden",
       startDate: "2026-06-01T09:00:00-04:00",
       endDate: "2026-06-04T18:00:00-04:00",
       url: `${ORIGIN}/events/open/`,
-      location: { "@type": "Place", name: "Bethpage" }
+      location: { "@type": "Place", name: "Fernwood Garden Club" }
     });
     const person = ldBlocks(pages.get("people/pat/index.html") ?? "").find(
       (b) => b["@type"] === "Person"

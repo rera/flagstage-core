@@ -34,7 +34,7 @@ const SITE = {
   "index.html": page("Home", "<p>Welcome to the club.</p>"),
   "news/open.html": page(
     "Open results",
-    "<p>The <b>Open</b> winner was announced on Sunday.</p>",
+    "<p>The <b>Open</b> Garden winner was announced on Sunday.</p>",
     '<meta name="description" content="Final recap"><meta property="article:section" content="News"><meta property="article:tag" content="gardening"><meta property="article:published_time" content="2026-05-01">'
   ),
   "news/hidden.html": page(
@@ -126,7 +126,7 @@ describe("native index", () => {
       d: "Final recap",
       s: "News",
       g: ["gardening"],
-      x: "The Open winner was announced on Sunday."
+      x: "The Open Garden winner was announced on Sunday."
     });
     expect(files.has(RECORDS_PATH)).toBe(false);
   });
@@ -639,7 +639,7 @@ describe("the browser module", () => {
       {
         u: "/news/open",
         t: "Open results",
-        d: "Final round",
+        d: "Final results",
         s: "News",
         g: ["gardening"],
         x: "The winner"

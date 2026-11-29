@@ -20,7 +20,7 @@ const collectionSchema = z
       .default("prefix")
       .describe("What makes a dated page a post: its folder, its section, or a tag."),
     value: z.string().default(""),
-    base: z.string().regex(SEGMENT, "A folder path such as live/final-round.").optional(),
+    base: z.string().regex(SEGMENT, "A folder path such as live/updates.").optional(),
     pageSize: z.number().int().min(1).max(100).default(20),
     pollSeconds: z.number().int().min(5).max(3600).default(30)
   })

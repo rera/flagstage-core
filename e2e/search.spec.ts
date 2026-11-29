@@ -32,8 +32,8 @@ const page = (title: string, body: string) =>
 
 const PAGES: Record<string, string> = {
   "index.html": page("Home", "<!--#search --><p>Welcome to the club.</p>"),
-  "news/open.html": page("Open results", "<p>The Open winner was announced on Sunday.</p>"),
-  "news/range.html": page("Practice range", "<p>Hours for the driving range this week.</p>")
+  "news/open.html": page("Open results", "<p>The Open Garden winner was announced on Sunday.</p>"),
+  "news/hours.html": page("Greenhouse hours", "<p>Hours for the greenhouse this week.</p>")
 };
 
 async function seedSite(stamp: string) {
@@ -213,7 +213,7 @@ test("native search: a box on the live site finds pages from an index built at p
 
   const index = await page.request.get(`${live}/_flagstage/search/index.json`);
   expect(index.status()).toBe(200);
-  expect(await index.text()).toContain("Practice range");
+  expect(await index.text()).toContain("Greenhouse hours");
 });
 
 test("Algolia: settings and the admin key are stored for the site, records follow publishes, and the live box uses the search-only key", async ({
@@ -272,7 +272,7 @@ test("Algolia: settings and the admin key are stored for the site, records follo
       {
         index: "club_pages",
         key: ADMIN_KEY,
-        actions: ["updateObject:/", "updateObject:/news/open.html", "updateObject:/news/range.html"]
+        actions: ["updateObject:/", "updateObject:/news/open.html", "updateObject:/news/hours.html"]
       }
     ]);
     expect(await page.content()).not.toContain(ADMIN_KEY);
@@ -285,11 +285,11 @@ test("Algolia: settings and the admin key are stored for the site, records follo
     expect(loaderText).not.toContain(ADMIN_KEY);
 
     await page.goto(`${live}/`);
-    await page.getByRole("searchbox", { name: "Search" }).fill("driving range");
+    await page.getByRole("searchbox", { name: "Search" }).fill("greenhouse");
     const results = page.locator(".fs-search-results");
-    await expect(results.getByRole("link", { name: "Practice range" })).toBeVisible();
+    await expect(results.getByRole("link", { name: "Greenhouse hours" })).toBeVisible();
     await expect(results.getByRole("link")).toHaveCount(1);
-    expect(algolia.queries.at(-1)).toEqual({ key: SEARCH_KEY, query: "driving range" });
+    expect(algolia.queries.at(-1)).toEqual({ key: SEARCH_KEY, query: "greenhouse" });
     await still(page, testInfo, "search-plugin-algolia-live");
   } finally {
     await algolia.close();
