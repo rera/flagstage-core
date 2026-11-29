@@ -7,9 +7,11 @@
 //   node script/verify-packages.mjs   # writes .packs/
 //   node script/check-consumer.mjs
 //
-// Two consumer paths:
+// Consumer paths:
 //   examples/site-consumer      depends on the separate @flagstage/* packages
 //   examples/umbrella-consumer  depends only on the `flagstage` umbrella package
+//   examples/site-repo          the umbrella package plus a site-private plugin loaded
+//                               from flagstage.config.json, with its own tests
 //
 // Each copy lives in the OS temp directory so Node cannot resolve a missing
 // dependency from this repository's node_modules.
@@ -30,7 +32,7 @@ import { join } from "node:path";
 
 import { UMBRELLA, publishedPackages, root, tarballName } from "./lib/workspace.mjs";
 
-const examples = ["site-consumer", "umbrella-consumer"];
+const examples = ["site-consumer", "umbrella-consumer", "site-repo"];
 
 const packs = join(root, ".packs");
 if (!existsSync(packs)) {
@@ -140,10 +142,11 @@ function checkExample(example) {
     checkOwnDeclarations();
     run("node", ["--input-type=module", "-e", importAll]);
     run("npm", ["start"]);
+    if (consumer.scripts?.test) run("npm", ["test"]);
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
 }
 
 for (const example of examples) checkExample(example);
-console.log("\nboth consumer examples installed from tarballs, type-checked, and ran");
+console.log("\nevery consumer example installed from tarballs, type-checked, and ran");
