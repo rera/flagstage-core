@@ -529,13 +529,15 @@ async function resolveTemplates(input: {
   const wanted: Array<{ typeId: string; ids: string[] }> = [];
   const blocks: BlockRows[] = [];
   // Sampling renders every section of a sampled page to find its values. What it reads or finds must
-  // not reach the import: a file only the sample used would be downloaded, and the sampled page would
-  // become the home of an area that every page of the type shows.
+  // not reach the import: a file only the sample used would be downloaded, the sampled page would
+  // become the home of an area that every page of the type shows, and a form the template does not
+  // show would be listed.
   const sampling = {
     ...parts,
     assets: new AssetPlan(input.graph, config.assets),
     areas: new AreaCollector(),
-    notes: []
+    notes: [],
+    ...(parts.forms ? { forms: { action: parts.forms.action, add: () => {} } } : {})
   };
 
   for (const [key, previous] of Object.entries(input.previousState?.templates ?? {})) {

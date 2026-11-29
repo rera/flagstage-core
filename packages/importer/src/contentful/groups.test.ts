@@ -15,6 +15,18 @@ function pageFiles(result: ImportResult): Array<{ path: string; html: string }> 
     .map(([path, body]) => ({ path, html: decoder.decode(body) }));
 }
 
+/** A group harness whose published pages are changed by `edit` before the importer samples them. */
+function editedSite(edit: (html: string) => string) {
+  const harness = groupHarness();
+  const fetchPage = harness.site.fetchPage;
+  harness.site.fetchPage = async (url) => {
+    const fetched = await fetchPage(url);
+    if (!fetched?.contentType.includes("html")) return fetched;
+    return { ...fetched, body: new TextEncoder().encode(edit(decoder.decode(fetched.body))) };
+  };
+  return harness;
+}
+
 function jsonLd(html: string): Record<string, unknown> {
   const match = /<script type="application\/ld\+json">([\s\S]*?)<\/script>/.exec(html);
   return JSON.parse(match?.[1] ?? "{}") as Record<string, unknown>;
@@ -275,6 +287,15 @@ describe("template groups", () => {
       expect(html).toContain('<input type="text" name="website"');
       expect(html).toContain("Send message");
       expect(result.forms.map((item) => item.formKey)).toEqual(["entry-leadForm1"]);
+    });
+
+    it("does not record a form that only the sampled pages rendered", async () => {
+      const harness = editedSite((html) =>
+        html.replace(/<form action="\/contact"[\s\S]*?<\/form>/g, '<div class="vendor-form"></div>')
+      );
+      const imported = await harness.run();
+      expect(textOf(imported, "long/venture-fund/index.html")).not.toContain("<form");
+      expect(imported.forms.map((item) => item.formKey)).not.toContain("entry-leadForm1");
     });
 
     it("hands the embedded form to the Forms plugin", () => {
