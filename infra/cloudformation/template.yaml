@@ -355,7 +355,8 @@ Resources:
           // "@e:host" lists the kinds present, "@r:host/path" is a redirect "status target",
           // "@w:host/path" a rewrite, "@q:host/path" JSON query-string rewrites, and
           // "@o:host" JSON origin routes. An origin route passes the request to another
-          // origin and wins over every other rule.
+          // origin and wins over every other rule. It matches the URI as sent, not decoded,
+          // as the stack's CloudFront path patterns do.
           import cf from "cloudfront";
           var kvsHandle = cf.kvs();
 
@@ -609,7 +610,7 @@ Resources:
             if (path.charAt(0) !== "/") path = "/" + path;
             var flags = await kvGet("@e:" + host);
             if (flags.indexOf("o") !== -1) {
-              var routed = await routeToOrigin(request, host, path);
+              var routed = await routeToOrigin(request, host, request.uri);
               if (routed) return routed;
             }
             var target = await redirectTarget(host, path, request.querystring);

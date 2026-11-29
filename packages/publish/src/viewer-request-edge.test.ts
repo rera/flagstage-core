@@ -194,6 +194,15 @@ describe("viewer-request origin routes", () => {
     }
   });
 
+  it("matches routes on the path as sent, as CloudFront path patterns and dev:sites do", async () => {
+    publish({ "www.example.com": routed });
+    const encoded = "/%61pp/dashboard";
+    expect(resolveOrigin(routed, encoded)).toBeNull();
+    const result = await send("www.example.com", encoded);
+    expect(origins).toEqual([]);
+    expect(result.uri).toBe("/live/www.example.com/app/dashboard/index.html");
+  });
+
   it("takes precedence over redirects and rewrites for the same path", async () => {
     publish({ "www.example.com": routed });
     const redirected = await send("www.example.com", "/app/old");
