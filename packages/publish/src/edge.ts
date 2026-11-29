@@ -74,6 +74,14 @@ export function planEdgeKeys(
       desired.set(key, value);
     };
     for (const rule of rules) {
+      // A request path always starts with "/". Without it, the host and the
+      // path would run together and could spell another hostname's key.
+      if (
+        rule.kind !== "origin" &&
+        !(rule.kind === "query-rewrite" ? rule.path : rule.from).startsWith("/")
+      ) {
+        continue;
+      }
       if (rule.kind === "redirect") {
         flags.add("r");
         put(

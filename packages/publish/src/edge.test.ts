@@ -40,6 +40,18 @@ describe("planEdgeKeys", () => {
     expect(keys.get("@o:a.example.com")).toBe(keys.get("@o:b.example.com"));
   });
 
+  it("writes no key for a path without a leading slash, which could name another hostname", () => {
+    const keys = planEdgeKeys(
+      ["example.co"],
+      [
+        { kind: "redirect", from: "m/promo", to: "https://elsewhere.example.net/" },
+        { kind: "rewrite", from: "m/shop", to: "/x.html" },
+        { kind: "query-rewrite", path: "m/blog", param: "page", mode: "page", to: "/p/{n}/" }
+      ]
+    );
+    expect([...keys.keys()].filter((key) => key.includes("example.com"))).toEqual([]);
+  });
+
   it("keeps the first rule for a path, as resolveEdge does", () => {
     const keys = planEdgeKeys(
       ["a.example.com"],
