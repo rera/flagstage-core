@@ -353,7 +353,12 @@ describe("discovery", () => {
     });
     expect(result.config.plugins.pagination).toEqual({
       enabled: true,
-      settings: { mode: "numbered", urlScheme: "offset", pageSize: 12 },
+      settings: {
+        mode: "numbered",
+        urlScheme: "offset",
+        pageSize: 12,
+        groups: [{ id: "news", title: "", match: "all", base: "/news" }]
+      },
       source: "import"
     });
     expect(result.replaced.size).toBe(0);
@@ -402,5 +407,69 @@ describe("the editor tool", () => {
     expect(runPluginTool("pagination_set_pagination", { pageSize: 0 }, io)?.error).toMatch(
       /pageSize/
     );
+  });
+});
+
+describe("the list a pager belongs to", () => {
+  it("reads the base path from where the pager links point, for each address style", () => {
+    expect(
+      inferPager(
+        '<a href="/stories/all?offset=12">2</a><a href="/stories/all?offset=24">3</a>',
+        "/stories/all/"
+      )
+    ).toMatchObject({ base: "/stories/all", scheme: "offset", size: 12 });
+    expect(
+      inferPager('<a href="/blog/page/2/">2</a><a href="/blog/page/3/">3</a>', "/blog/")
+    ).toMatchObject({ base: "/blog", scheme: "path" });
+    expect(
+      inferPager('<a href="?offset=10">2</a><a href="?offset=20">3</a>', "/archive/")
+    ).toMatchObject({ base: "/archive" });
+    expect(
+      inferPager('<a href="https://www.example.com/news?page=2">2</a>', "/news/")
+    ).toMatchObject({ base: "/news", scheme: "page" });
+    expect(inferPager('<a href="/page/2/">2</a><a href="/page/3/">3</a>', "/")).toMatchObject({
+      base: "/"
+    });
+  });
+
+  it("makes one list per pager page, with the page heading as its title, and no duplicates", () => {
+    const pagerPage = (path: string, heading: string, links: string) => ({
+      path,
+      html: `<html><body><h1>${heading}</h1>${links}</body></html>`
+    });
+    const dated = (day: number) => ({ path: `s/${day}/index.html`, html: article(day) });
+    const result = discoverPlugins({
+      importer: "public",
+      only: ["pagination"],
+      pages: [
+        dated(1),
+        dated(2),
+        pagerPage(
+          "stories/all/index.html",
+          "All stories",
+          '<a href="/stories/all?offset=12">2</a><a href="/stories/all?offset=24">3</a>'
+        ),
+        pagerPage(
+          "events/index.html",
+          "Events &amp; news",
+          '<a href="/events?offset=12">2</a><a href="/events?offset=24">3</a>'
+        ),
+        pagerPage(
+          "events/page/2/index.html",
+          "Events &amp; news",
+          '<a href="/events/page/3/">3</a><a href="/events/page/4/">4</a>'
+        )
+      ]
+    });
+    const groups = (
+      result.config.plugins.pagination?.settings as {
+        groups: Array<{ id: string; title: string; base: string }>;
+      }
+    ).groups;
+    expect(groups.map((entry) => [entry.id, entry.title, entry.base])).toEqual([
+      ["events", "Events & news", "/events"],
+      ["stories-all", "All stories", "/stories/all"]
+    ]);
+    expect(getPlugin("pagination")?.settings.safeParse({ groups }).success).toBe(true);
   });
 });

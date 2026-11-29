@@ -52,6 +52,39 @@ function contentType(key) {
   return types[ext] ?? "application/octet-stream";
 }
 
+function samePath(left, right) {
+  const trim = (value) => (value.length > 1 ? value.replace(/\/+$/, "") : value);
+  return trim(left) === trim(right);
+}
+
+// The same rules `resolveEdge` applies in @flagstage/plugins, for the file a build
+// writes at /_flagstage/edge.json. CloudFront needs them compiled into its function.
+function edgeAction(prefix, pathname, query) {
+  const normalized = prefix.endsWith("/") ? prefix : `${prefix}/`;
+  let rules = [];
+  try {
+    const parsed = JSON.parse(readFileSync(resolve(root, `${normalized}_flagstage/edge.json`), "utf8"));
+    if (parsed.version === 1 && Array.isArray(parsed.rules)) rules = parsed.rules;
+  } catch {
+    return null;
+  }
+  for (const rule of rules) {
+    if (rule.kind === "redirect" && samePath(rule.from, pathname)) {
+      return { redirect: rule.to, status: rule.status ?? 301 };
+    }
+    if (rule.kind === "rewrite" && samePath(rule.from, pathname)) return { rewrite: rule.to };
+    if (rule.kind === "query-rewrite" && samePath(rule.path, pathname)) {
+      const raw = query.get(rule.param);
+      if (raw === null || !/^\d{1,9}$/.test(raw)) continue;
+      const value = Number.parseInt(raw, 10);
+      const page = rule.mode === "page" ? value : Math.floor(value / (rule.size || 1)) + 1;
+      if (page <= 1) continue;
+      return { rewrite: String(rule.to).replaceAll("{n}", String(page)) };
+    }
+  }
+  return null;
+}
+
 const server = createServer((request, response) => {
   let map = {};
   try {
@@ -68,7 +101,15 @@ const server = createServer((request, response) => {
     response.end("No published site for this host.");
     return;
   }
-  const pathname = new URL(request.url ?? "/", "http://127.0.0.1").pathname;
+  const url = new URL(request.url ?? "/", "http://127.0.0.1");
+  let pathname = url.pathname;
+  const action = edgeAction(prefix, pathname, url.searchParams);
+  if (action?.redirect) {
+    response.writeHead(action.status, { location: action.redirect });
+    response.end();
+    return;
+  }
+  if (action?.rewrite) pathname = action.rewrite;
   const key = keyFor(prefix, pathname);
   if (!key) {
     response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });

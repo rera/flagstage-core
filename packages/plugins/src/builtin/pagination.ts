@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { findRanges } from "../discover";
-import { escapeHtml, extractPageFacts } from "../facts";
+import { decodeEntities, escapeHtml, extractPageFacts, publicUrl } from "../facts";
 import { registerPlugin } from "../registry";
 import type { ClientModule, Claim, EdgeRule, GeneratedFile, PageFacts, SiteIndex } from "../types";
 
@@ -576,10 +576,29 @@ const LOAD_MORE_MODULE = `export default function () {
 }
 `;
 
-type Inferred = { mode?: Mode; scheme?: Scheme; size?: number; evidence: string };
+type Inferred = {
+  mode?: Mode;
+  scheme?: Scheme;
+  size?: number;
+  /** The list's address, from where the pager links point. */
+  base?: string;
+  evidence: string;
+};
+
+/** The list a pager link belongs to: its path without the page number. */
+function listBase(href: string, pageUrl: string): string | null {
+  let path: string;
+  try {
+    path = new URL(href, `https://page.invalid${pageUrl}`).pathname;
+  } catch {
+    return null;
+  }
+  const stripped = path.replace(/\/page\/\d+\/?$/i, "").replace(/\/+$/, "");
+  return stripped === "" ? "/" : stripped;
+}
 
 /** What a page's pager says about the list it belongs to. Null when there is no pager. */
-export function inferPager(html: string): Inferred | null {
+export function inferPager(html: string, pageUrl = "/"): Inferred | null {
   const anchors = [...html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi)].map((match) => {
     const attrs = match[1] ?? "";
     const href = /\bhref\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(attrs);
@@ -616,14 +635,33 @@ export function inferPager(html: string): Inferred | null {
     .map((match) => Number(match[1]))
     .filter((n) => n > 0);
   const size = offsets.length > 0 ? Math.min(...offsets) : undefined;
+  const bases = new Map<string, number>();
+  for (const anchor of pagerHrefs) {
+    const found = listBase(anchor.href, pageUrl);
+    if (found) bases.set(found, (bases.get(found) ?? 0) + 1);
+  }
+  const base = [...bases.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
   if (!mode && !scheme) return null;
   return {
+    ...(base ? { base } : {}),
     ...(mode ? { mode } : {}),
     ...(scheme ? { scheme } : {}),
     ...(size && size <= 200 ? { size } : {}),
     evidence: `A ${mode ?? "page"} pager${scheme ? ` with ${scheme} URLs` : ""}.`
   };
 }
+
+function headingOf(html: string): string {
+  const match = /<h1\b[^>]*>([\s\S]*?)<\/h1>/i.exec(html);
+  return match
+    ? decodeEntities((match[1] ?? "").replace(/<[^>]*>/g, ""))
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 80)
+    : "";
+}
+
+type DiscoveredGroup = { id: string; title: string; match: "all"; base: string };
 
 function mostCommon<T extends string | number>(
   claims: Claim[],
@@ -680,7 +718,7 @@ export const paginationPlugin = registerPlugin({
           evidence: `${page.path} is dated ${facts.date}.`
         });
       }
-      const pager = inferPager(page.html);
+      const pager = inferPager(page.html, publicUrl(page.path));
       if (pager) {
         claims.push({
           confidence: 0.7,
@@ -689,7 +727,19 @@ export const paginationPlugin = registerPlugin({
           config: {
             ...(pager.mode ? { mode: pager.mode } : {}),
             ...(pager.scheme ? { urlScheme: pager.scheme } : {}),
-            ...(pager.size ? { pageSize: pager.size } : {})
+            ...(pager.size ? { pageSize: pager.size } : {}),
+            ...(pager.base && /^\/[^?#]*$/.test(pager.base) && !pager.base.includes("//")
+              ? {
+                  groups: [
+                    {
+                      id: slugify(pager.base) || "list",
+                      title: headingOf(page.html),
+                      match: "all",
+                      base: pager.base
+                    }
+                  ]
+                }
+              : {})
           },
           evidence: `${pager.evidence} (${page.path})`
         });
@@ -706,12 +756,26 @@ export const paginationPlugin = registerPlugin({
         (claim) => claim.config?.urlScheme as Scheme | undefined
       );
       const pageSize = mostCommon(pagers, (claim) => claim.config?.pageSize as number | undefined);
+      const groups = new Map<string, DiscoveredGroup>();
+      for (const claim of pagers) {
+        for (const entry of (claim.config?.groups as DiscoveredGroup[] | undefined) ?? []) {
+          if (!groups.has(entry.base) && groups.size < 20) groups.set(entry.base, entry);
+        }
+      }
+      const used = new Set<string>();
+      const lists = [...groups.values()].map((entry) => {
+        let id = entry.id;
+        for (let n = 2; used.has(id); n += 1) id = `${entry.id}-${n}`;
+        used.add(id);
+        return { ...entry, id };
+      });
       return {
         enabled: true,
         settings: {
           ...(mode ? { mode } : {}),
           ...(urlScheme ? { urlScheme } : {}),
-          ...(pageSize ? { pageSize } : {})
+          ...(pageSize ? { pageSize } : {}),
+          ...(lists.length > 0 ? { groups: lists } : {})
         }
       };
     },
