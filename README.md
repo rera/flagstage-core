@@ -191,7 +191,7 @@ const acme: Importer = {
 registerImporter(acme);
 ```
 
-[`examples/site-consumer`](examples/site-consumer) and [`examples/umbrella-consumer`](examples/umbrella-consumer) are working versions, one per install style, that CI installs from tarballs. [Write your own importer](docs/importers.md) describes the interface. The shipped web app and worker do not load a plugin module from config yet, so a site-private importer runs in the site repository's own process until the plugin framework lands. [docs/packages.md](docs/packages.md) covers what a plugin may import and how maintainers publish.
+[`examples/site-consumer`](examples/site-consumer) and [`examples/umbrella-consumer`](examples/umbrella-consumer) are working versions, one per install style, that CI installs from tarballs. [Write your own importer](docs/importers.md) describes the interface. The shipped web app and worker do not load a plugin module from config yet, so a site-private importer runs in the site repository's own process until the plugin framework lands. [docs/packages.md](docs/packages.md) covers what a plugin may import and how maintainers publish. [`examples/site-repo`](examples/site-repo) is a starting point for a whole site repository, with one `flagstage` dependency and a site-private plugin loaded from `flagstage.config.json`.
 
 ## Releases
 

@@ -528,6 +528,8 @@ export default ({ z, definePlugin }) =>
 
 Core is TypeScript and the host loads plugin modules with plain Node, so a module that imports `@flagstage/plugins` at run time would not load. The function form gets `z`, `definePlugin`, and `apiVersion` from the host and needs no import. A module written in TypeScript is compiled before it is loaded. It can `import type` from `@flagstage/plugins` for checking.
 
+[`examples/site-repo`](../examples/site-repo) is a complete example: a site repository with one `flagstage` dependency and a `scoreboard` plugin that has settings, a server-side key, a proxy route, a browser module, and `discover`. Its README covers creating a site repo, pinning a version, and upgrading. CI installs it from the packed packages and runs its tests.
+
 The plugin gets everything a built-in one gets: discovery on every import, per-site settings and secrets in the admin UI, routes, browser modules, editor tools. Nothing in Core knows its name.
 
 To run it in the image, put the modules and their `node_modules` where the config says. The image copies `flagstage.config.json`, so build a thin image on top of the Core image:
