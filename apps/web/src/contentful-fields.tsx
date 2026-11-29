@@ -163,7 +163,7 @@ export function ContentfulFields({
         value={token}
         autoComplete="off"
         spellCheck={false}
-        hint="A read-only Content Delivery API token. It is sealed when stored and removed when the import ends. It is not shown again."
+        hint="A read-only Content Delivery API token. It is sealed when stored and removed once the import starts. It is not shown again."
         onChange={(event) => setToken(event.target.value)}
       />
       <Field
