@@ -30,6 +30,11 @@ export type Area = {
 
 const OPEN =
   /<(div|aside|span|section)((?:\s+[^\s=>/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*>/gi;
+const RAW_TEXT = /<!--[\s\S]*?-->|<(script|style|textarea|title)\b[^>]*>[\s\S]*?<\/\1\s*>/gi;
+
+function maskRawText(html: string): string {
+  return html.replace(RAW_TEXT, (value) => value.replace(/[^\r\n]/g, " "));
+}
 
 function parseConfig(raw: string | undefined): Record<string, unknown> {
   if (!raw) return {};
@@ -58,13 +63,14 @@ function closeOf(html: string, tag: string, from: number): { start: number; end:
 export function findAreas(html: string, kinds?: readonly string[]): Area[] {
   if (!html.includes(AREA_ATTRIBUTE)) return [];
   const found: Area[] = [];
+  const scanned = maskRawText(html);
   const open = new RegExp(OPEN.source, OPEN.flags);
-  for (let match = open.exec(html); match; match = open.exec(html)) {
+  for (let match = open.exec(scanned); match; match = open.exec(scanned)) {
     const attrs = readAttributes(match[2] ?? "");
     const id = attrs.get(AREA_ATTRIBUTE);
     if (!id) continue;
     const innerStart = open.lastIndex;
-    const close = closeOf(html, match[1] ?? "div", innerStart);
+    const close = closeOf(scanned, match[1] ?? "div", innerStart);
     if (!close) continue;
     open.lastIndex = close.end;
     const kind = attrs.get("data-flagstage-kind") ?? "";

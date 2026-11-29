@@ -41,6 +41,13 @@ describe("findAreas", () => {
     );
   });
 
+  it("ignores tag-shaped text inside scripts when locating an area's closing tag", () => {
+    const marker = `<div ${attrs("embed:1", "embed", {})}><script>window.widget = "<div>";</script></div>`;
+    const html = page(`${marker}<div>after</div>`);
+    const [area] = findAreas(html);
+    expect(html.slice(area?.region.start, area?.region.end)).toBe(marker);
+  });
+
   it("filters by kind, tolerates a missing config, and skips an area that never closes", () => {
     const html = page(
       `<div data-flagstage-area="template:video" data-flagstage-kind="video"></div><div ${attrs("f:1", "form", {})}>`
