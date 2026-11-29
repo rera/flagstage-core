@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "plugins": {
+    "notice": {
+      "enabled": true,
+      "settings": { "heading": "Opening hours", "message": "Open daily from 9 to 5." },
+      "source": "manual"
+    }
+  }
+}
