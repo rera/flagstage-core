@@ -3,17 +3,22 @@
  *
  * A pager, a "related stories" list, a video widget, a marketing form, and a
  * third-party embed are features, not page content. The importer only notices
- * them and records what it knows as data: where the area is, which field or
- * entry it came from, and the settings a plugin would need. It never renders a
- * pager or builds a listing.
+ * them and leaves a marker in the page: an element with `data-flagstage-area`,
+ * `data-flagstage-kind`, and `data-flagstage-config` attributes. It never
+ * renders a pager or builds a listing.
  *
- * SEAM (#61): the plugin framework defines how importers hand areas to
- * plugins. When that contract lands, `handOffAreas` is the one function to
- * change: map each `DetectedArea` to the contract's registration call. Until
- * then, areas are written to `.flagstage/contentful/areas.json`, each page
- * marks the spot with a `data-flagstage-area` attribute, and the fidelity
- * report lists them so a person can see what was left to plugins.
+ * The plugin framework takes it from there. `runImport` hands every page to
+ * each plugin's `discover`, and a plugin claims the kinds it handles with
+ * `findAreas` (Embeds takes video, Forms takes form, Pagination takes lists of
+ * links, Tags takes the scripts inside embedded markup). A marker no plugin
+ * claims stays in the page and is listed in the import's fidelity report.
+ *
+ * The kinds are a contract with those plugins: a `video` area's config carries
+ * `provider` and `id`.
  */
+
+import type { CapturedFile, SourceData } from "../types";
+import type { Resolved } from "./locale";
 
 export const AREA_KINDS = [
   "embed",
@@ -66,33 +71,34 @@ export function areaAttributes(area: DetectedArea): string {
   return `data-flagstage-area="${area.id}" data-flagstage-kind="${area.kind}" data-flagstage-config="${json}"`;
 }
 
-export type AreaHandOff = {
-  /** Files to add to the snapshot. */
-  files: Array<{ path: string; body: Uint8Array; contentType: string }>;
-  /** Fidelity rows: what was left for a plugin. */
-  plugins: Array<{ page: string; kind: string; detail: string }>;
-};
+export const ENTRY_SOURCE_KIND = "contentful.entry";
+
+/**
+ * The structured record of an entry, in the shape plugin discovery reads for a
+ * Contentful page. Plugins use it to claim an entry or a field that has no HTML
+ * to cut.
+ */
+export function entrySource(entry: Resolved): SourceData {
+  return {
+    kind: ENTRY_SOURCE_KIND,
+    data: { sys: { id: entry.id, contentType: entry.type }, fields: entry.fields }
+  };
+}
 
 export const AREAS_PATH = ".flagstage/contentful/areas.json";
 
-/** SEAM (#61). See the file comment. */
-export function handOffAreas(areas: readonly DetectedArea[]): AreaHandOff {
-  const plugins = areas.map((area) => ({
-    page: area.page ?? `(every ${area.contentType} page)`,
-    kind: area.kind,
-    detail: area.evidence
-  }));
-  return {
-    files:
-      areas.length === 0
-        ? []
-        : [
-            {
-              path: AREAS_PATH,
-              body: new TextEncoder().encode(JSON.stringify({ version: 1, areas }, null, 2)),
-              contentType: "application/json"
-            }
-          ],
-    plugins
-  };
+/**
+ * What the importer noticed, as data: where each area is, the field or entry
+ * it came from, and one sentence of evidence. Discovery decides which plugin
+ * takes an area. This file is the record of what was seen.
+ */
+export function areaRecord(areas: readonly DetectedArea[]): CapturedFile[] {
+  if (areas.length === 0) return [];
+  return [
+    {
+      path: AREAS_PATH,
+      body: new TextEncoder().encode(JSON.stringify({ version: 1, areas }, null, 2)),
+      contentType: "application/json"
+    }
+  ];
 }

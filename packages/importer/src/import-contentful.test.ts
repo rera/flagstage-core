@@ -148,6 +148,12 @@ describe("Contentful import through runImport", () => {
     expect(source.refs.has("_templates/cf-story.html")).toBe(true);
     expect(source.refs.has(".flagstage/contentful/state.json")).toBe(true);
     expect(source.refs.has("assets/contentful/asset001/hero-1.jpg")).toBe(true);
+    expect(source.refs.has(".flagstage/plugins.json")).toBe(true);
+    const discovery = JSON.parse(
+      new TextDecoder().decode((await source.get(".flagstage/discovery.json"))?.body)
+    );
+    expect(discovery.importer).toBe("contentful");
+    expect(discovery.pages.scanned).toBeGreaterThan(0);
     const built = (await readOutputManifest(store, prefix))?.files ?? {};
     expect(
       Object.hasOwn(built, "story/scheffler-holds-off-the-field-at-kapalua-1/index.html")

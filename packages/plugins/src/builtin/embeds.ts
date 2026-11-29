@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { findAreas } from "../areas";
 import { findRanges } from "../discover";
 import { escapeHtml, readAttributes } from "../facts";
 import { registerPlugin } from "../registry";
@@ -182,6 +183,19 @@ export const embedsPlugin = registerPlugin({
           region,
           label: provider,
           replacement: embedDirective(provider, id, attrs.get("title") ?? ""),
+          config: { providers: [provider] },
+          evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
+        });
+      }
+      for (const area of findAreas(page.html, ["video"])) {
+        const provider = String(area.config.provider ?? "").toLowerCase() as Provider;
+        const id = String(area.config.id ?? "");
+        if (!PROVIDERS.includes(provider) || !ID[provider].test(id)) continue;
+        claims.push({
+          confidence: 0.9,
+          region: area.region,
+          label: provider,
+          replacement: embedDirective(provider, id, String(area.config.title ?? "")),
           config: { providers: [provider] },
           evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
         });

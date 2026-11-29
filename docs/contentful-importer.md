@@ -127,7 +127,7 @@ An embedded entry becomes what its fields show, in three tiers:
 
 1. A renderer registered for the content type with `registerEmbedRenderer(typeId, fn)`. Return `null` to fall through.
 2. Static content the model makes obvious: a table (an Object field of rows), a pull quote, a card (a title with a summary, text, an image, and a link), a list of links to pages from a many-reference field, and a page type entry shown as a link card. Nested entries (the cards in a section) are rendered inside.
-3. Anything that looks like a widget is not rebuilt. It is written as an element with `data-flagstage-area`, `data-flagstage-kind`, and `data-flagstage-config` attributes, and recorded in `.flagstage/contentful/areas.json`. That covers a video provider with an ID, raw embed markup (kept inside the element), a form, and an entry that is only an ID, such as a coach promo. The next section says why.
+3. Anything that looks like a widget is not rebuilt. It is written as an element with `data-flagstage-area`, `data-flagstage-kind`, and `data-flagstage-config` attributes, and recorded in `.flagstage/contentful/areas.json`. That covers a video provider with an ID, raw embed markup (kept inside the element), a form, and an entry that is only an ID, such as a coach promo. The next section says who takes them.
 
 An embedded asset becomes `<figure><img>` (with the asset's description as alt text and its width and height), `<video>`, `<audio>`, or a download link.
 
@@ -164,11 +164,20 @@ Templates are plain HTML. The importer's shared block pass runs afterward, so th
 
 ## Areas left for plugins
 
-A pager, a related-content list, a video player, a form, and a third-party embed are features, not content. The importer notices them and does not build them. It records each one as an area: the kind, where it is, the entry and field it came from, and the data a plugin would need.
+A pager, a related-content list, a video player, a form, and a third-party embed are features, not content. The importer notices them and does not build them. It leaves a marker in the page, an element with `data-flagstage-area`, `data-flagstage-kind`, and `data-flagstage-config`, and records each one in `.flagstage/contentful/areas.json`: the kind, where it is, the entry and field it came from, and the data a plugin would need.
 
-`.flagstage/contentful/areas.json` lists them, each page marks the spot with `data-flagstage-area`, and the fidelity report lists them under the items left behind.
+`runImport` hands the pages to plugin discovery, as it does for every importer (see [Import discovery](plugins.md#import-discovery)). Each rendered page goes in as `{ path, html, source: { kind: "contentful.entry", data: { sys: { id, contentType }, fields } } }`, so a plugin can read the entry as well as the HTML. A plugin claims the markers it handles with `findAreas`:
 
-The plugin framework (#61) defines the contract for importers to hand areas over. It has not landed, so this is a seam and not an integration. `handOffAreas` in `packages/importer/src/contentful/areas.ts` is the only function to change when it does. Detection (`areas.ts`, `derive.ts`, `embeds.ts`) is separate from rendering and has no pager or listing code.
+| Area kind                                | Plugin       | What it does                                                                                                |
+| ---------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------- |
+| `video` (config has `provider` and `id`) | Embeds       | Replaces the marker with an embed directive when the provider is YouTube or Vimeo.                          |
+| `embed`, `consent-script`                | Embeds, Tags | Their usual discovery claims the iframes and known tag snippets inside the markup. The rest is not claimed. |
+| `form`                                   | Forms        | Claims the marker, turns Forms on, and leaves the marker in place.                                          |
+| `related`, `listing`, `pagination`       | Pagination   | Claims a list of links once the site has two or more dated pages. The marker or list stays in place.        |
+
+A site-private plugin can claim any of these kinds the same way. The importer has no list of plugins and no detection that a plugin already does: a `video` area only carries the provider and ID the entry names.
+
+The import writes `.flagstage/plugins.json` and `.flagstage/discovery.json` like the WordPress and public crawl imports. A marker that no plugin claimed stays in the page, and the fidelity report lists it (one row per area, with the first page and a count when it repeats), so a person can see what was left behind. With very large imports discovery scans a sample (see [Sampling](plugins.md#sampling)), so a non-replacing claim may be missing for pages outside it and the report may list an area that a plugin would have taken.
 
 ## Repeated imports
 
@@ -210,7 +219,7 @@ pnpm flagstage import https://www.pga.com --account pga --source contentful --co
 
 - It does not read the Content Management API or any space it was not given a token for.
 - It does not import content behind a member login, embargoed assets, or the dynamic apps' data (leaderboards, coach tools). Those stay on the site that serves them.
-- It does not build listings, pagers, search, or related content. See areas.
+- It does not build listings, pagers, search, or related content. See areas, and the plugins that take them.
 - It does not read Contentful's preview or draft content unless `preview` is set with a Preview API token.
 - It does not carry over redirects or the site's other URLs. Slug changes between imports are redirected.
 - It does not keep Contentful's tags, taxonomy, or scheduled publishing. Only published content is read.
