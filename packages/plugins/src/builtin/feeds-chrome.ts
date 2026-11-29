@@ -207,6 +207,20 @@ export function footerFrom(html: string): ChromeFeed["footer"] {
         });
         if (links.length > 0) groups.push({ title: heading || label, links });
         heading = "";
+      } else if (child.tag === "nav" && topLists(child).length === 0) {
+        const links = anchors(child).flatMap((anchor) => {
+          const href = hrefOf(anchor);
+          const text = clean(textOf(anchor));
+          inLists.add(anchor);
+          return href && text ? [{ label: text, href }] : [];
+        });
+        if (links.length > 0) {
+          groups.push({
+            title: heading || clean(child.attrs.get("aria-label") ?? ""),
+            links
+          });
+        }
+        heading = "";
       } else {
         walk(child, child.tag === "nav" ? clean(child.attrs.get("aria-label") ?? "") : label);
       }

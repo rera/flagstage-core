@@ -240,6 +240,25 @@ describe("navigation and footer from an include", () => {
     });
   });
 
+  it("uses a flat footer nav's accessible name as its group title", () => {
+    expect(
+      footerFrom(
+        '<footer><nav aria-label="Policies"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></footer>'
+      )
+    ).toEqual({
+      groups: [
+        {
+          title: "Policies",
+          links: [
+            { label: "Privacy", href: "/privacy" },
+            { label: "Terms", href: "/terms" }
+          ]
+        }
+      ],
+      text: []
+    });
+  });
+
   it("fills nested includes, and refuses a path outside _inc", () => {
     const files: Record<string, string> = {
       "_inc/outer.html": 'A<!--#include virtual="/_inc/inner.html" active="/x" -->B',
