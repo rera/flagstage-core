@@ -428,6 +428,7 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 | `pagination` | Pagination | Dated pages as paged lists, in four modes, at path or query-string addresses |
 | `embeds`     | Embeds     | YouTube and Vimeo videos that become a player when a visitor presses play    |
 | `tags`       | Tags       | Marketing and tracking tags, gated and ordered by consent category           |
+| `live`       | Live feed  | Newest-first feed and poller for posts that publish often, like a live blog  |
 
 They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
 
@@ -476,6 +477,31 @@ Tags is for the people who add tracking and marketing tags from SaaS and social 
 - The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
 
 Flagstage's own analytics beacon is not routed through Tags yet.
+
+### Live feed
+
+Live feed is for posts that editors publish many of in a short time, such as a live blog. Each post is its own dated page. The plugin builds a newest-first JSON feed from them, and a small browser module shows new posts on a page without a reload. It works on a static host. Nothing is pushed: the page asks for the feed on an interval.
+
+A collection is one entry in the plugin's `collections` setting:
+
+| Field         | Values                | Meaning                                                           |
+| ------------- | --------------------- | ----------------------------------------------------------------- |
+| `id`          | `final-round`         | Names the collection. A page marks where it shows with this id    |
+| `match`       | prefix, section, tag  | What makes a dated page a post: its folder, its section, or a tag |
+| `value`       | `live/final-round/`   | The folder, section, or tag. The default folder is `live/{id}/`   |
+| `base`        | `live/final-round`    | Folder for the feed files. The default is `live/{id}`             |
+| `pageSize`    | 1 to 100, default 20  | Posts in `posts.json`, and in each older segment                  |
+| `pollSeconds` | 5 to 3600, default 30 | How often an open page asks for new posts                         |
+
+- A post is a page with a publish time: JSON-LD `datePublished` or `article:published_time`, with the time and not only the day. Pages with no date are left out. Posts sort by that time, then by path.
+- The feed carries each post's id (its file path), URL, title, date, description, image, and the inside of its first `<article>`, or `<main>`, without the title, scripts, and comments. A body over 32,000 characters is left out and the poller shows the description.
+- `{base}/posts.json` holds the newest `pageSize` posts, `total`, and `older`, the address of the segment before them. `{base}/posts/{n}.json` are static segments of `pageSize` posts counted from the oldest, so a full segment never changes when a newer post arrives. Each segment links to the one before it.
+- Publishing one post writes the post page, `posts.json`, and at most one segment that did not exist yet. Editing or removing an older post rewrites the segments from that post on. The build still reads the whole site, because the incremental build does not call plugin hooks yet, but a publish uploads only the files whose bytes changed.
+- To show a feed, put `<section data-flagstage-live="final-round"></section>` on a page. The module fills it with the newest posts, checks `posts.json` on the interval (with a conditional request, and not while the tab is hidden), puts new posts on top, and shows an Older posts button that reads the segments. A post is shown once, by its id, so a repeat in two files or two polls does not appear twice. If more posts arrive between two polls than one page holds, the list starts over from the newest.
+- Markup that is already in the section is used as it is: `[data-live-posts]` for the list and `[data-live-older]` for the button. Items in the list with `data-live-id` count as shown. The module fires a `flagstage:live` event on the section when it adds posts.
+- The module needs no consent: it only reads the site's own files.
+
+Discovery does not turn this plugin on. A site adds a collection in its Plugins page.
 
 ## Site-private plugins in a consuming site repo
 
