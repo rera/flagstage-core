@@ -21,7 +21,11 @@ const route = z.object({
       (value) => parseOrigin(value) !== null,
       "Use an address such as https://app.example.com, with no path. http works for localhost only."
     )
-    .describe("Where the request goes, such as https://app.example.com.")
+    .describe("Where the request goes, such as https://app.example.com."),
+  enabled: z
+    .boolean()
+    .default(true)
+    .describe("A route that is off stays in the list and sends nothing.")
 });
 
 const settingsSchema = z.object({
@@ -40,7 +44,7 @@ export const originRoutesPlugin = registerPlugin({
   id: ORIGIN_ROUTES_PLUGIN_ID,
   label: "Origin routes",
   description:
-    "Keep selected paths, such as /app/*, on an existing app origin while Flagstage serves the rest of the host.",
+    "Keep selected paths, such as /app/*, on an existing app origin while Flagstage serves the rest of the host. Set up under Domains, in Routing.",
   settings: settingsSchema,
   hooks: {
     adminPage: {
@@ -49,7 +53,7 @@ export const originRoutesPlugin = registerPlugin({
     },
     edge: ({ settings }) =>
       (settings as Settings).routes.flatMap((entry) => {
-        const origin = parseOrigin(entry.origin);
+        const origin = entry.enabled ? parseOrigin(entry.origin) : null;
         return origin ? [{ kind: "origin" as const, path: entry.path, origin: origin.origin }] : [];
       })
   }

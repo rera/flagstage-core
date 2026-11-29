@@ -54,11 +54,18 @@ const settingsSchema = z.object({
 
 type Settings = z.output<typeof settingsSchema>;
 
-/** Exact addresses come before patterns, so a specific rule beats a wildcard. */
+/**
+ * Exact addresses come before patterns, so a specific rule beats a wildcard.
+ * Among patterns the one with the longer fixed start comes first, which is
+ * the order a CloudFront key value store looks prefixes up in, so every host
+ * agrees on which of two overlapping patterns applies.
+ */
 function edgeRules(settings: Settings): EdgeRule[] {
   const { rules } = parseRuleLines(settings.rules);
   const exact = rules.filter((rule) => !rule.from.includes("*"));
-  const wild = rules.filter((rule) => rule.from.includes("*"));
+  const wild = rules
+    .filter((rule) => rule.from.includes("*"))
+    .sort((a, b) => b.from.indexOf("*") - a.from.indexOf("*"));
   return [...exact, ...wild].map((rule): EdgeRule => {
     if (rule.status === 410) return { kind: "gone", from: rule.from };
     return {

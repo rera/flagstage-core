@@ -56,7 +56,9 @@ describe("planEdgeKeys", () => {
     const keys = planEdgeKeys(
       ["a.example.com"],
       [
-        { kind: "redirect", from: "/old/*", to: "/new/$1" },
+        { kind: "redirect", from: "/a/*/b/*", to: "/new/$1/$2" },
+        { kind: "redirect", from: "/mid/*/end", to: "/new/$1" },
+        { kind: "redirect", from: "/go/*", to: "https://$1" },
         { kind: "redirect", from: "/?p=42", to: "/news/hello/" },
         { kind: "gone", from: "/retired" },
         { kind: "response-header", name: "X-Robots-Tag", value: "noindex" },
@@ -66,6 +68,23 @@ describe("planEdgeKeys", () => {
     expect(Object.fromEntries(keys)).toEqual({
       "@r:a.example.com/exact": "301 /there",
       "@e:a.example.com": "r"
+    });
+  });
+
+  it("writes a prefix key for a pattern with one trailing wildcard, and keeps the query when asked", () => {
+    const keys = planEdgeKeys(
+      ["a.example.com"],
+      [
+        { kind: "redirect", from: "/old/*", to: "/new/$1", keepQuery: true },
+        { kind: "redirect", from: "/docs/guide/*", to: "https://docs.example.org/$1", status: 302 },
+        { kind: "redirect", from: "/exact", to: "/there", status: 308, keepQuery: true }
+      ]
+    );
+    expect(Object.fromEntries(keys)).toEqual({
+      "@p:a.example.com/old/": "301q /new/$1",
+      "@p:a.example.com/docs/guide/": "302 https://docs.example.org/$1",
+      "@r:a.example.com/exact": "308q /there",
+      "@e:a.example.com": "pr"
     });
   });
 
