@@ -38,7 +38,13 @@ type SharpPipeline = {
   jpeg(options: { quality: number; mozjpeg: boolean }): SharpPipeline;
   png(options: { compressionLevel: number }): SharpPipeline;
   toBuffer(): Promise<Buffer>;
-  metadata(): Promise<{ width?: number; height?: number; format?: string; orientation?: number }>;
+  metadata(): Promise<{
+    width?: number;
+    height?: number;
+    format?: string;
+    orientation?: number;
+    pages?: number;
+  }>;
 };
 
 type SharpModule = {
@@ -57,6 +63,12 @@ const CONTENT_TYPES: Record<string, string> = {
 
 /** A source over this many pixels is refused rather than decoded into memory. */
 const MAX_INPUT_PIXELS = 268_402_689;
+
+/**
+ * How many sources are read and encoded at once across all pages. A gallery
+ * page can name hundreds of new images, and each holds its bytes while queued.
+ */
+const ENCODE_CONCURRENCY = 4;
 
 /**
  * Sharp, or null when it cannot be loaded on this machine. Without it a
@@ -92,6 +104,8 @@ export async function sharpEncoder(): Promise<ImageEncoder | null> {
       const out = new Map<string, Uint8Array>();
       let base: SharpPipeline;
       try {
+        // A copy would keep only the first frame, and a browser picks the copy over the original.
+        if (((await open(body).metadata()).pages ?? 1) > 1) return out;
         base = open(body).rotate();
       } catch {
         return out;
@@ -166,7 +180,12 @@ export function imageSourceOf(open: OpenSource): ImageSource {
 }
 
 export type ImageStageOptions = {
-  settings: ImageSettings;
+  /**
+   * Null when the site turned images off. Pages are then not rewritten, but
+   * the sized copies they already name, such as those an import wrote into
+   * the source, are still kept or made, so no page names a missing file.
+   */
+  settings: ImageSettings | null;
   assets: AssetMap;
   source: ImageSource;
   encoder: ImageEncoder | null;
@@ -206,6 +225,8 @@ export class ImageStage {
   private byPrefix: Promise<Map<string, string>> | null = null;
   private readonly counters = { pages: 0, rewritten: 0, made: 0, reused: 0 };
   private readonly absent = new Set<string>();
+  private encoding = 0;
+  private readonly queue: Array<() => void> = [];
 
   constructor(private readonly options: ImageStageOptions) {}
 
@@ -221,20 +242,26 @@ export class ImageStage {
   async page(path: string, html: string): Promise<string> {
     if (!isHtmlPath(path) || !/<img\b/i.test(html)) return html;
     this.counters.pages += 1;
-    const url = publicUrl(path);
-    const found = new Map<string, ImageInfo>();
-    for (const stored of localImagePaths(html, url, this.options.assets)) {
-      const info = await this.infoFor(stored);
-      if (info) found.set(stored, info);
-    }
-    const skipped = new Set<string>();
-    let out = this.rewrite(html, url, found, skipped);
-    for (;;) {
-      const failed = await this.ensure(variantsIn(out));
-      const before = skipped.size;
-      for (const ref of failed) skipped.add(ref.sha16);
-      if (skipped.size === before) break;
-      out = this.rewrite(html, url, found, skipped);
+    const { settings } = this.options;
+    let out = html;
+    if (settings) {
+      const url = publicUrl(path);
+      const found = new Map<string, ImageInfo>();
+      for (const stored of localImagePaths(html, url, this.options.assets)) {
+        const info = await this.infoFor(stored);
+        if (info) found.set(stored, info);
+      }
+      const skipped = new Set<string>();
+      out = this.rewrite(html, settings, url, found, skipped);
+      for (;;) {
+        const failed = await this.ensure(variantsIn(out));
+        const before = skipped.size;
+        for (const ref of failed) skipped.add(ref.sha16);
+        if (skipped.size === before) break;
+        out = this.rewrite(html, settings, url, found, skipped);
+      }
+    } else {
+      await this.ensure(variantsIn(out));
     }
     const absent = new Set<string>();
     for (const ref of variantsIn(out).values()) {
@@ -249,18 +276,19 @@ export class ImageStage {
 
   private rewrite(
     html: string,
+    settings: ImageSettings,
     pageUrl: string,
     found: ReadonlyMap<string, ImageInfo>,
     skipped: ReadonlySet<string>
   ): string {
     return optimizeImages(html, {
-      settings: this.options.settings,
+      settings,
       pageUrl,
       assets: this.options.assets,
       variants: this.options.encoder !== null,
       lookup: (path) => {
         const info = found.get(path);
-        return info && !skipped.has(info.sha256.slice(0, 16)) ? info : undefined;
+        return info && skipped.has(info.sha256.slice(0, 16)) ? { ...info, resizable: false } : info;
       }
     });
   }
@@ -268,9 +296,11 @@ export class ImageStage {
   /** What is known about a stored image: its bytes' hash from the source, and its size. */
   private async infoFor(sitePath: string): Promise<ImageInfo | null> {
     const key = sitePath.replace(/^\//, "");
+    const mapped = this.options.assets.files[sitePath];
+    // A <source> can name a video. Reading one whole to learn it is not an image costs too much.
+    if (!sourceFormatOf(key, mapped?.contentType)) return null;
     const sha = await this.options.source.sha(key);
     if (!sha) return null;
-    const mapped = this.options.assets.files[sitePath];
     if (mapped && mapped.sha256 === sha && mapped.width && mapped.height) {
       return {
         sha256: sha,
@@ -356,14 +386,35 @@ export class ImageStage {
     const { encoder, source } = this.options;
     if (!encoder) return out;
     const path = (await this.paths()).get(sha16);
-    const body = path ? await source.read(path) : null;
-    if (!body) return out;
-    const encoded = await encoder.encode(body, list);
-    for (const [key, bytes] of encoded) {
-      out.set(key, await this.options.write(key, bytes));
-      this.counters.made += 1;
+    if (!path) return out;
+    await this.slot();
+    try {
+      const body = await source.read(path);
+      if (!body) return out;
+      const encoded = await encoder.encode(body, list);
+      for (const [key, bytes] of encoded) {
+        out.set(key, await this.options.write(key, bytes));
+        this.counters.made += 1;
+      }
+      return out;
+    } finally {
+      this.release();
     }
-    return out;
+  }
+
+  /** Wait for one of {@link ENCODE_CONCURRENCY} places to read and encode a source. */
+  private async slot(): Promise<void> {
+    if (this.encoding < ENCODE_CONCURRENCY) {
+      this.encoding += 1;
+      return;
+    }
+    await new Promise<void>((resolve) => this.queue.push(resolve));
+  }
+
+  private release(): void {
+    const next = this.queue.shift();
+    if (next) next();
+    else this.encoding -= 1;
   }
 }
 
@@ -373,7 +424,7 @@ export async function openImageStage(input: {
   write(key: string, body: Uint8Array): Promise<string>;
   /** Defaults to Sharp. Pass null to run without one. */
   encoder?: ImageEncoder | null;
-}): Promise<ImageStage | null> {
+}): Promise<ImageStage> {
   const read = async (path: string) => {
     const object = await input.open.get(path);
     return object ? new TextDecoder().decode(object.body) : null;
@@ -381,7 +432,6 @@ export async function openImageStage(input: {
   const settings = imageSettingsFrom(
     input.open.refs.has(PLUGINS_PATH) ? await read(PLUGINS_PATH) : null
   );
-  if (!settings) return null;
   const assets = parseAssetMap(
     input.open.refs.has(ASSET_MAP_PATH) ? await read(ASSET_MAP_PATH) : null
   );

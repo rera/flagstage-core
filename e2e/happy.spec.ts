@@ -90,9 +90,9 @@ test("sign in, import, edit, preview, publish, and read the DNS checklist", asyn
     .click();
   await page
     .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: "Domain" })
+    .getByRole("link", { name: "Domains" })
     .click();
-  await expect(page.getByRole("heading", { name: "Domain" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Domains" })).toBeVisible();
   await page.getByLabel("Hostname").fill(hostname);
   await page.getByRole("button", { name: "Add hostname" }).click();
   await expect(page.getByRole("heading", { name: hostname })).toBeVisible();

@@ -41,6 +41,21 @@ describe("origin routes plugin", () => {
     expect(resolveEdge(rules, "/app/dashboard", new URLSearchParams())).toBeNull();
   });
 
+  it("leaves a route that is off in the list and out of the edge rules", () => {
+    const rules = edgeFor({
+      routes: [
+        { path: "/app/*", origin: "https://app.example.com", enabled: false },
+        { path: "/login", origin: "https://auth.example.com" }
+      ]
+    });
+    expect(rules).toEqual([{ kind: "origin", path: "/login", origin: "https://auth.example.com" }]);
+    expect(
+      getPlugin("origin-routes")?.settings.parse({
+        routes: [{ path: "/app/*", origin: "https://app.example.com" }]
+      })
+    ).toEqual({ routes: [{ path: "/app/*", origin: "https://app.example.com", enabled: true }] });
+  });
+
   it("writes nothing when there are no routes", () => {
     expect(edgeFor({ routes: [] })).toEqual([]);
   });

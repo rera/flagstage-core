@@ -22,6 +22,8 @@ export type ImageInfo = {
   width?: number;
   height?: number;
   contentType?: string;
+  /** False when no sized copy can be made of it, such as an animated image. Its size is still used. */
+  resizable?: boolean;
 };
 
 export type OptimizeContext = {
@@ -188,7 +190,7 @@ function resolveStored(src: string, ctx: OptimizeContext): Resolved | null {
   const path = storedPathOf(src.trim(), ctx.pageUrl, ctx.assets);
   const info = path ? ctx.lookup(path) : undefined;
   if (!path || !info?.sha256 || !info.width || !info.height) return null;
-  if (info.width < MIN_VARIANT_WIDTH) return null;
+  if (info.width < MIN_VARIANT_WIDTH || info.resizable === false) return null;
   const format = resizableFormat(sourceFormatOf(path, info.contentType));
   return format ? { path, info, format } : null;
 }
@@ -300,6 +302,12 @@ function sizesFor(attrs: Map<string, string>, ctx: OptimizeContext): string {
     : ctx.settings.sizes;
 }
 
+/** A width or height in pixels. Zero for a percentage such as `100%`, which has no matching pixel size. */
+function pixels(value: string | undefined): number {
+  const text = (value ?? "").trim();
+  return /^\d+(?:\.\d+)?(?:px)?$/i.test(text) ? Number.parseFloat(text) : 0;
+}
+
 function dimensions(attrs: Map<string, string>, info: ImageInfo | undefined): string {
   if (!info?.width || !info.height) return "";
   const hasWidth = attrs.has("width");
@@ -308,11 +316,11 @@ function dimensions(attrs: Map<string, string>, info: ImageInfo | undefined): st
     return attribute("width", info.width) + attribute("height", info.height);
   }
   if (hasWidth && !hasHeight) {
-    const width = Number.parseInt(attrs.get("width") ?? "", 10);
+    const width = pixels(attrs.get("width"));
     return width > 0 ? attribute("height", Math.round((width * info.height) / info.width)) : "";
   }
   if (hasHeight && !hasWidth) {
-    const height = Number.parseInt(attrs.get("height") ?? "", 10);
+    const height = pixels(attrs.get("height"));
     return height > 0 ? attribute("width", Math.round((height * info.width) / info.height)) : "";
   }
   return "";
@@ -497,9 +505,24 @@ function optimizePicture(
   return open + body + close;
 }
 
+/**
+ * A lazy-loading script swaps these in for `src` and `srcset` later. A
+ * generated srcset or `<source>` would win over the swapped-in image, and the
+ * placeholder's size would be stamped on it, so such an image is left alone.
+ */
+const SCRIPTED_SOURCE = /^data-(?:lazy-?)?(?:src|srcset|original)$/;
+
+function leftAlone(tag: string): boolean {
+  const attrs = attributesOf(tag);
+  if (attrs.get(IMAGE_OPT_OUT_ATTRIBUTE)?.toLowerCase() === "off") return true;
+  return [...attrs.keys()].some((name) => SCRIPTED_SOURCE.test(name));
+}
+
 function optedOut(html: string): boolean {
   const open = /^<(?:picture|img)\b(?:"[^"]*"|'[^']*'|[^'">])*>/i.exec(html)?.[0] ?? "";
-  return attributesOf(open).get(IMAGE_OPT_OUT_ATTRIBUTE)?.toLowerCase() === "off";
+  if (leftAlone(open)) return true;
+  const inner = /^<picture/i.test(open) ? IMG_ONE.exec(html)?.[0] : undefined;
+  return inner ? leftAlone(inner) : false;
 }
 
 /**
@@ -515,7 +538,8 @@ function optedOut(html: string): boolean {
  * - Images in the header and navigation load right away, the first body
  *   images do too, and images in the footer are always lazy, so the same
  *   header or footer is the same markup on every page.
- * - `data-flagstage-image="off"` leaves one image or picture untouched.
+ * - `data-flagstage-image="off"` leaves one image or picture untouched, and
+ *   so does a `data-src` or `data-srcset` that a lazy-loading script reads.
  *
  * The sized files it names are made by publish from their names alone.
  * Running it on its own output changes nothing.

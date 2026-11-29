@@ -1,7 +1,9 @@
+import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 
 import { imageSize } from "./image-size";
 
+const ENCODER = new TextEncoder();
 const bytes = (...values: number[]) => Uint8Array.from(values);
 const pad = (head: number[], length: number) => {
   const out = new Uint8Array(length);
@@ -53,6 +55,29 @@ describe("imageSize", () => {
       0x00
     );
     expect(imageSize(jpeg)).toEqual({ width: 800, height: 600 });
+  });
+
+  it("gives a JPEG's size as shown, after its EXIF rotation", async () => {
+    const photo = sharp({
+      create: { width: 400, height: 300, channels: 3, background: "#336699" }
+    }).jpeg();
+    for (const orientation of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const body = new Uint8Array(await photo.clone().withMetadata({ orientation }).toBuffer());
+      const shown = await sharp(body).rotate().toBuffer({ resolveWithObject: true });
+      expect(imageSize(body), `orientation ${orientation}`).toEqual({
+        width: shown.info.width,
+        height: shown.info.height
+      });
+    }
+    const bigEndian = bytes(
+      ...[0xff, 0xd8, 0xff, 0xe1, 0x00, 0x22],
+      ...[...ENCODER.encode("Exif\0\0")],
+      ...[0x4d, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08],
+      ...[0x00, 0x01, 0x01, 0x12, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01, 0x00, 0x06, 0x00, 0x00],
+      ...[0x00, 0x00, 0x00, 0x00],
+      ...[0xff, 0xc0, 0x00, 0x0b, 0x08, 0x02, 0x58, 0x03, 0x20, 0x03, 0x01, 0x22, 0x00]
+    );
+    expect(imageSize(bigEndian)).toEqual({ width: 600, height: 800 });
   });
 
   it("reads lossy, lossless, and extended WebP", () => {

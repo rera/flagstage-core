@@ -5,7 +5,11 @@ import { Alert, Badge, Button, PageHeader } from "@flagstage/ui";
 import { requireSite } from "../../../../../../../src/guard";
 import { Page } from "../../../../../../../src/page";
 import { setPluginEnabledAction } from "../../../../../../../src/plugin-actions";
-import { loadSitePlugins, manageAction } from "../../../../../../../src/plugin-config";
+import {
+  DOMAIN_PLUGIN_IDS,
+  loadSitePlugins,
+  manageAction
+} from "../../../../../../../src/plugin-config";
 import { SiteIdentity } from "../../../../../../../src/site-nav";
 
 export default async function SitePluginsPage({
@@ -19,7 +23,8 @@ export default async function SitePluginsPage({
   const query = await searchParams;
   const { principal, site: found } = await requireSite(accountSlug, siteId);
   const base = `/a/${accountSlug}/sites/${found.id}`;
-  const { rows } = await loadSitePlugins({ siteId: found.id, base });
+  const { rows: all } = await loadSitePlugins({ siteId: found.id, base });
+  const rows = all.filter((row) => !DOMAIN_PLUGIN_IDS.includes(row.id));
   return (
     <Page>
       <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />

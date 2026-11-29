@@ -273,6 +273,53 @@ describe("publish makes responsive, modern images for every site", () => {
     expect(variantsOf(out.manifest.files)).toEqual([]);
   });
 
+  it("keeps serving the files an imported page names after the site turns images off", async () => {
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const first = await publish(store, "on", {
+      "index.html": page('<img src="/assets/hero.jpg" alt="">'),
+      "assets/hero.jpg": hero
+    });
+    const written = await first.text("index.html");
+    const named = [...variantsIn(written).keys()];
+    expect(named).toHaveLength(8);
+    const off = {
+      "index.html": written,
+      "assets/hero.jpg": hero,
+      [PLUGINS_PATH]: JSON.stringify({ version: 1, plugins: { images: { enabled: false } } })
+    };
+    const later = await publish(store, "off-later", off, {
+      manifest: first.source,
+      prefix: first.prefix
+    });
+    expect(await later.text("index.html")).toBe(written);
+    for (const key of named) expect(later.manifest.files[key]).toBeTruthy();
+
+    const fresh = await publish(new CountingBlobStore(new MemoryBlobStore()), "off-fresh", off);
+    expect(await fresh.text("index.html")).toBe(written);
+    for (const key of named) expect(await fresh.read(key)).toBeTruthy();
+  });
+
+  it("makes no still copies of an animated image", async () => {
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const frame = (shade: number) =>
+      sharp({
+        create: { width: 600, height: 400, channels: 3, background: { r: shade, g: 40, b: 90 } }
+      })
+        .png()
+        .toBuffer();
+    const animated = await sharp([await frame(10), await frame(200)], { join: { animated: true } })
+      .webp()
+      .toBuffer();
+    const out = await publish(store, "animated", {
+      "index.html": page('<img src="/assets/spin.webp" alt="">'),
+      "assets/spin.webp": animated
+    });
+    const html = await out.text("index.html");
+    expect(html).toContain('width="600" height="400"');
+    expect(html).not.toContain("<source");
+    expect(variantsOf(out.manifest.files)).toEqual([]);
+  });
+
   it("keeps an opted-out image exactly as written", async () => {
     const store = new CountingBlobStore(new MemoryBlobStore());
     const image = '<img src="/assets/hero.jpg" data-flagstage-image="off" alt="">';

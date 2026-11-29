@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   detectPageMoves,
+  edgePrefix,
+  makeRule,
+  unsupportedOnEdge,
+  validateRuleLines,
   formatRule,
   mergeRules,
   parseRedirectMap,
@@ -174,5 +178,55 @@ describe("detectPageMoves", () => {
         ]
       )
     ).toEqual([]);
+  });
+});
+
+describe("a wildcard and the host", () => {
+  it("refuses a target whose host a * would fill in", () => {
+    expect(makeRule("/go/*", "https://$1")).toMatch(/cannot fill in the host/);
+    expect(makeRule("/go/*", "https://$1.example.org/x")).toMatch(/cannot fill in the host/);
+    expect(makeRule("/go/*", "https://example.org/$1")).toEqual({
+      from: "/go/*",
+      to: "https://example.org/$1",
+      status: 301
+    });
+    expect(makeRule("/go/*", "/mirror/$1")).toMatchObject({ to: "/mirror/$1" });
+  });
+});
+
+describe("what the CloudFront adapter can apply", () => {
+  const rule = (line: string) => {
+    const parsed = parseRuleLine(line);
+    if (parsed === null || typeof parsed === "string") throw new Error(`Bad rule ${line}`);
+    return parsed;
+  };
+
+  it("finds the prefix of one trailing wildcard and no other shape", () => {
+    expect(edgePrefix("/old/*")).toBe("/old/");
+    expect(edgePrefix("/*")).toBe("/");
+    expect(edgePrefix("/old")).toBeNull();
+    expect(edgePrefix("/old*")).toBeNull();
+    expect(edgePrefix("/a/*/b")).toBeNull();
+    expect(edgePrefix("/a/*/b/*")).toBeNull();
+  });
+
+  it("accepts exact addresses and a trailing wildcard, with any redirect status", () => {
+    for (const line of ["/a /b", "/a /b 308", "/old/* /new/$1", "/go/* https://example.org/$1"]) {
+      expect(unsupportedOnEdge(rule(line)), line).toBeNull();
+    }
+  });
+
+  it("names why it cannot apply the rest", () => {
+    expect(unsupportedOnEdge(rule("/retired 410"))).toMatch(/410/);
+    expect(unsupportedOnEdge(rule("/?p=4 /x"))).toMatch(/query string/);
+    expect(unsupportedOnEdge(rule("/a/*/b /c/$1"))).toMatch(/one \* at the end/);
+    expect(unsupportedOnEdge(rule("/a/* /b/$1 302"))).toBeNull();
+  });
+
+  it("checks a rule list for the adapter only when asked", () => {
+    const lines = ["/ok /fine", "/retired 410"];
+    expect(validateRuleLines(lines)).toBeNull();
+    expect(validateRuleLines(lines, { edge: true })).toMatch(/^Rule 2: .*410/);
+    expect(validateRuleLines(["/a /b", "nope"], { edge: true })).toMatch(/^Rule 2:/);
   });
 });
