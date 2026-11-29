@@ -5,12 +5,15 @@ Description: >
   a private S3 bucket, and CloudFront in front of published sites. The stack
   creates the hosted zone, the certificate, the auth secret, and the SES
   identity. Deploy this stack in us-east-1 so CloudFront can use the certificate.
+  HostedZoneId and CertificateArn skip the hosted zone and the certificate.
   No account ids are hardcoded.
 
 Parameters:
   Domain:
     Type: String
-    Description: Public domain, such as sites.example.com. The stack creates a hosted zone for it.
+    Description: >
+      Public domain, such as sites.example.com. The stack creates a hosted zone
+      for it unless HostedZoneId is set.
     AllowedPattern: "^[a-z0-9][a-z0-9.-]+[a-z0-9]$"
   BedrockModelId:
     Type: String
@@ -36,14 +39,48 @@ Parameters:
   SesFrom:
     Type: String
     Description: From address for invite, password reset, and form mail.
+  HostedZoneId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^Z[A-Z0-9]{1,31}$"
+    ConstraintDescription: HostedZoneId must be empty or a Route 53 hosted zone id such as Z0123456789ABCDEFGHIJ.
+    Description: >
+      Optional id of an existing public Route 53 hosted zone that is
+      authoritative for Domain. The stack creates no zone and writes its
+      records into this one. The zone must not already hold a record for
+      Domain, *.Domain, or the SES DKIM names. Leave empty to create a zone.
+      Choose this at the first deploy. Changing it on a live stack replaces the
+      zone and the certificate.
+  CertificateArn:
+    Type: String
+    Default: ""
+    AllowedPattern: "^$|^arn:aws[a-z-]*:acm:[a-z0-9-]+:[0-9]{12}:certificate/[A-Za-z0-9-]+$"
+    ConstraintDescription: CertificateArn must be empty or an ACM certificate ARN.
+    Description: >
+      Optional ARN of an existing, issued ACM certificate that covers Domain
+      and *.Domain. It must be in the region this stack deploys to, which is
+      the only one CloudFront reads certificates from. The stack creates no
+      certificate. Leave empty to create one.
   ImageUri:
     Type: String
-    Default: public.ecr.aws/rera/flagstage-core:0.1.0
-    Description: Web container image. A release pins this to the public image for that version.
+    AllowedPattern: "^\\S+$"
+    ConstraintDescription: >
+      ImageUri is required. Pass the web container image URI, such as
+      123456789012.dkr.ecr.<region>.amazonaws.com/flagstage:abc1234. There is
+      no published image yet. ./deploy.sh --build pushes one to your ECR.
+    Description: >
+      Web container image. Required. No public image is released yet, so build
+      and push your own. See docs/self-hosting/aws.md.
   LambdaImageUri:
     Type: String
-    Default: public.ecr.aws/rera/flagstage-core:0.1.0-lambda
-    Description: Chat Lambda image. A release pins this beside the web image.
+    AllowedPattern: "^\\S+$"
+    ConstraintDescription: >
+      LambdaImageUri is required. Pass the chat Lambda image URI, which is built
+      from the lambda target and sits beside ImageUri, such as
+      123456789012.dkr.ecr.<region>.amazonaws.com/flagstage:abc1234-lambda.
+    Description: >
+      Chat Lambda image. Required. It must be in an ECR repository in this
+      account and region. Build it beside the web image.
   ProvisionedConcurrency:
     Type: Number
     Default: 0
@@ -90,6 +127,8 @@ Parameters:
     Description: Another origin route path pattern. See OriginRoutePath1.
 
 Conditions:
+  CreateHostedZone: !Equals [!Ref HostedZoneId, ""]
+  CreateCertificate: !Equals [!Ref CertificateArn, ""]
   UseProvisionedConcurrency: !Not [!Equals [!Ref ProvisionedConcurrency, 0]]
   HasAlarmEmail: !Not [!Equals [!Ref AlarmEmail, ""]]
   HasOriginRoute1: !Not [!Equals [!Ref OriginRoutePath1, ""]]
@@ -100,11 +139,13 @@ Conditions:
 Resources:
   HostedZone:
     Type: AWS::Route53::HostedZone
+    Condition: CreateHostedZone
     Properties:
       Name: !Ref Domain
 
   Certificate:
     Type: AWS::CertificateManager::Certificate
+    Condition: CreateCertificate
     Properties:
       DomainName: !Ref Domain
       SubjectAlternativeNames:
@@ -112,9 +153,9 @@ Resources:
       ValidationMethod: DNS
       DomainValidationOptions:
         - DomainName: !Ref Domain
-          HostedZoneId: !Ref HostedZone
+          HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
         - DomainName: !Sub "*.${Domain}"
-          HostedZoneId: !Ref HostedZone
+          HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
 
   Vpc:
     Type: AWS::EC2::VPC
@@ -1267,7 +1308,7 @@ Resources:
                   FunctionARN: !GetAtt OriginRouteFunction.FunctionARN
             - !Ref AWS::NoValue
         ViewerCertificate:
-          AcmCertificateArn: !Ref Certificate
+          AcmCertificateArn: !If [CreateCertificate, !Ref Certificate, !Ref CertificateArn]
           SslSupportMethod: sni-only
           MinimumProtocolVersion: TLSv1.2_2021
         HttpVersion: http2
@@ -1518,7 +1559,7 @@ Resources:
       Port: 443
       Protocol: HTTPS
       Certificates:
-        - CertificateArn: !Ref Certificate
+        - CertificateArn: !If [CreateCertificate, !Ref Certificate, !Ref CertificateArn]
       DefaultActions:
         - Type: forward
           TargetGroupArn: !Ref TargetGroup
@@ -1595,7 +1636,7 @@ Resources:
   AppAlias:
     Type: AWS::Route53::RecordSet
     Properties:
-      HostedZoneId: !Ref HostedZone
+      HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
       Name: !Ref Domain
       Type: A
       AliasTarget:
@@ -1606,7 +1647,7 @@ Resources:
   SitesAlias:
     Type: AWS::Route53::RecordSet
     Properties:
-      HostedZoneId: !Ref HostedZone
+      HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
       Name: !Sub "*.${Domain}"
       Type: A
       AliasTarget:
@@ -1622,7 +1663,7 @@ Resources:
   DkimRecord1:
     Type: AWS::Route53::RecordSet
     Properties:
-      HostedZoneId: !Ref HostedZone
+      HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
       Name: !GetAtt MailIdentity.DkimDNSTokenName1
       Type: CNAME
       TTL: 300
@@ -1632,7 +1673,7 @@ Resources:
   DkimRecord2:
     Type: AWS::Route53::RecordSet
     Properties:
-      HostedZoneId: !Ref HostedZone
+      HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
       Name: !GetAtt MailIdentity.DkimDNSTokenName2
       Type: CNAME
       TTL: 300
@@ -1642,7 +1683,7 @@ Resources:
   DkimRecord3:
     Type: AWS::Route53::RecordSet
     Properties:
-      HostedZoneId: !Ref HostedZone
+      HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
       Name: !GetAtt MailIdentity.DkimDNSTokenName3
       Type: CNAME
       TTL: 300
@@ -2011,6 +2052,7 @@ Resources:
 
 Outputs:
   NameServers:
+    Condition: CreateHostedZone
     Description: Delegate the domain to these name servers.
     Value: !Join [", ", !GetAtt HostedZone.NameServers]
   AppUrl:
@@ -2024,7 +2066,7 @@ Outputs:
     Value: !Ref SitesBucket
   HostedZoneId:
     Description: Hosted zone id.
-    Value: !Ref HostedZone
+    Value: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
   AlarmTopicArn:
     Description: Alarm topic. Subscribe a pager here, or set AlarmEmail at deploy.
     Value: !Ref AlarmTopic
