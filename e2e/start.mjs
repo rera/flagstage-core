@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
+import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -349,6 +350,70 @@ const stories = createServer((req, res) => {
 });
 await new Promise((resolve) => stories.listen(Number(storiesPort), "127.0.0.1", resolve));
 
+const imagesPort = process.env.E2E_IMAGES_PORT ?? "4005";
+const sharp = createRequire(join(process.cwd(), "packages/publish/package.json"))("sharp");
+
+async function photo(width, height, background) {
+  return sharp({ create: { width, height, channels: 3, background } })
+    .jpeg({ quality: 85 })
+    .toBuffer();
+}
+
+const photos = new Map([
+  ["/img/harbor-wide.jpg", await photo(1600, 900, { r: 30, g: 90, b: 140 })],
+  ["/img/dock.jpg", await photo(1000, 600, { r: 140, g: 90, b: 30 })],
+  ["/img/buoy-480.jpg", await photo(480, 300, { r: 200, g: 40, b: 40 })],
+  ["/img/buoy-960.jpg", await photo(960, 600, { r: 210, g: 50, b: 50 })]
+]);
+
+function imagesPage(title, main) {
+  return `<!doctype html><html lang="en"><head><title>${title}</title></head><body><header><a href="/">Harbor images</a> <a href="/gallery">Gallery</a></header>${main}<footer>Harbor footer</footer></body></html>`;
+}
+
+// A site written before responsive images: plain img tags, one page with its own srcset, one image opted out.
+const imagesPages = new Map([
+  [
+    "/",
+    imagesPage(
+      "Harbor images",
+      `<main><h1>Harbor images</h1><img src="/img/harbor-wide.jpg" alt="The harbor at dawn"><p>Boats come in early.</p><img src="/img/dock.jpg" alt="The dock"><img data-flagstage-image="off" src="/img/dock.jpg" alt="The dock, as shot"></main>`
+    )
+  ],
+  [
+    "/gallery",
+    imagesPage(
+      "Gallery",
+      `<main><h1>Gallery</h1><img src="/img/buoy-960.jpg" srcset="/img/buoy-480.jpg 480w, /img/buoy-960.jpg 960w" sizes="100vw" alt="A buoy" width="960" height="600"></main>`
+    )
+  ]
+]);
+
+const images = createServer((req, res) => {
+  const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname.replace(/(.)\/+$/, "$1");
+  const picture = photos.get(path);
+  if (picture) {
+    res.writeHead(200, { "content-type": "image/jpeg" });
+    res.end(picture);
+    return;
+  }
+  if (path === "/sitemap.xml") {
+    res.writeHead(200, { "content-type": "application/xml" });
+    res.end(
+      `<urlset>${[...imagesPages.keys()].map((key) => `<url><loc>http://127.0.0.1:${imagesPort}${key}</loc></url>`).join("")}</urlset>`
+    );
+    return;
+  }
+  const body = imagesPages.get(path);
+  if (!body) {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("not found");
+    return;
+  }
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(body);
+});
+await new Promise((resolve) => images.listen(Number(imagesPort), "127.0.0.1", resolve));
+
 const env = {
   ...process.env,
   FLAGSTAGE_CONTENTFUL_API_BASE: `http://127.0.0.1:${contentfulPort}`,
@@ -390,6 +455,7 @@ function shutdown(code) {
   fixture.close();
   corpus.close();
   stories.close();
+  images.close();
   wordpress.close();
   for (const child of children) child.kill("SIGTERM");
   setTimeout(() => process.exit(code), 500);

@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const require = createRequire(
   join(dirname(fileURLToPath(import.meta.url)), "../apps/web/package.json")
@@ -97,6 +97,23 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/admin\/accounts/);
 }
 
+/**
+ * When React hydrates a textarea whose server text is not empty, such as
+ * Providers with `[]`, it sets the value back to that text, so anything
+ * typed before then is lost and the old value is saved. React hydrates a
+ * form's fields before the button that follows them, so once the button
+ * carries React's props, every field above it is safe to fill.
+ */
+async function formHydrated(lastControl: Locator) {
+  await expect
+    .poll(() =>
+      lastControl.evaluate((node) =>
+        Object.keys(node).some((key) => key.startsWith("__reactProps$"))
+      )
+    )
+    .toBe(true);
+}
+
 async function still(page: Page, testInfo: { project: { name: string } }, name: string) {
   if (testInfo.project.name !== "chromium") return;
   mkdirSync("/opt/cursor/artifacts", { recursive: true });
@@ -119,24 +136,26 @@ test("a site names the hosts an import copies images from and sets up responsive
   await expect(page.getByRole("heading", { name: "Images", level: 2 })).toBeVisible();
   await expect(page.getByLabel("Sizes")).toHaveValue("(min-width: 960px) 960px, 100vw");
   await expect(page.getByLabel("Eager")).toHaveValue("1");
-  await page.waitForLoadState("networkidle");
 
+  const save = page.getByRole("button", { name: "Save", exact: true });
+  await formHydrated(save);
   await page.getByLabel("Rehost hosts").fill("cdn.example.net\nimages.example.org");
   await page.getByLabel("Resizer").fill("https://img.example.com/{width}{src}");
   await page.getByLabel("Providers").fill('[{ "host": "photos.example.net", "param": "width" }]');
   await page.getByLabel("Eager").fill("2");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save.click();
   await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
+
   await page.goto(`${base}/images`);
-  await page.waitForLoadState("networkidle");
   await expect(page.getByLabel("Rehost hosts")).toHaveValue("cdn.example.net\nimages.example.org");
   await expect(page.getByLabel("Resizer")).toHaveValue("https://img.example.com/{width}{src}");
   await expect(page.getByLabel("Providers")).toHaveValue(/photos\.example\.net/);
   await expect(page.getByLabel("Eager")).toHaveValue("2");
   await still(page, testInfo, "images-plugin-settings");
 
+  await formHydrated(save);
   await page.getByLabel("Resizer").fill("https://img.example.com/resize");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await save.click();
   await expect(page.getByText(/\{src\} and \{width\}/)).toBeVisible();
   await page.goto(`${base}/images`);
   await expect(page.getByLabel("Resizer")).toHaveValue("https://img.example.com/{width}{src}");

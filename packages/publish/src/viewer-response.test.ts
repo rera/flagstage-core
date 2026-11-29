@@ -54,6 +54,15 @@ describe("viewer-response on the live prefix", () => {
     expect(image["content-type"]?.value).toBe("image/png");
   });
 
+  it("serves a sized copy of an image as AVIF and caches it for a year", () => {
+    const copy = respond("/live/site-1/assets/img/f42b136e2f184996-480-q75.avif");
+    expect(copy["content-type"]?.value).toBe("image/avif");
+    expect(copy["cache-control"]?.value).toBe("public, max-age=31536000, immutable");
+    const webp = respond("/live/site-1/assets/img/f42b136e2f184996-480-q75.webp");
+    expect(webp["content-type"]?.value).toBe("image/webp");
+    expect(webp["cache-control"]?.value).toBe("public, max-age=31536000, immutable");
+  });
+
   it("still handles a snapshot prefix a hostname has not left yet", () => {
     const page = respond("/snapshots/site-1/snap-1/out/about/index.html");
     expect(page["content-type"]?.value).toBe("text/html; charset=utf-8");

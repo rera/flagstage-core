@@ -32,6 +32,8 @@ export default defineConfig({
   clean: true,
   sourcemap: false,
   splitting: true,
+  // Optional native dependencies are not in tsup's default external list.
+  external: ["sharp"],
   // Apache-2.0 section 4(d): redistributions carry the NOTICE file. pnpm copies
   // LICENSE from the workspace root on pack, but not NOTICE.
   onSuccess: async () => {
