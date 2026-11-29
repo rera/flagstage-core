@@ -69,11 +69,6 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/admin\/accounts/);
 }
 
-async function revealNav(page: Page) {
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
-}
-
 function writeSource(prefix: string) {
   const src = join(storageDir, prefix, "src");
   const files: Record<string, string> = {
@@ -211,14 +206,11 @@ test("a hub page shows curated, related, and listing blocks, and a pinned lead c
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
 
-  await page.goto(base);
-  await revealNav(page);
-  await page.getByRole("link", { name: "Make changes", exact: true }).click();
-  await expect(async () => {
-    await page.reload();
-    await expect(page.getByRole("button", { name: "Go live" })).toBeVisible();
-  }).toPass({ timeout: 90_000 });
-  await page.getByRole("button", { name: "Go live" }).click();
+  await page.goto(`${base}/edit`);
+  const publish = page.getByRole("button", { name: "Publish now", exact: true });
+  await expect(publish).toBeVisible();
+  await publish.click();
+  await expect(publish).toHaveCount(0, { timeout: 60_000 });
   await expect(page.getByRole("status")).toHaveText("This snapshot is live.", { timeout: 60_000 });
 
   await expect(async () => {
