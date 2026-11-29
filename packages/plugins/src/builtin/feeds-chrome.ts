@@ -21,7 +21,8 @@ const BLOCKS = new Set([
 const HEADING = /^h[1-6]$/;
 const LIST = new Set(["ul", "ol"]);
 const MAX_NAV_DEPTH = 3;
-const INCLUDE = /<!--#include\s+virtual="([^"]+)"[^>]*-->/g;
+const INCLUDE = /<!--#include\b([\s\S]*?)-->/gi;
+const INCLUDE_VIRTUAL = /(?:^|\s)virtual\s*=\s*(?:"([^"]*)"|'([^']*)')/i;
 const MAX_INCLUDE_DEPTH = 6;
 
 /**
@@ -34,7 +35,9 @@ export function resolveIncludes(
   depth = 0
 ): string {
   if (depth >= MAX_INCLUDE_DEPTH) return text.replace(INCLUDE, "");
-  return text.replace(INCLUDE, (_whole, virtual: string) => {
+  return text.replace(INCLUDE, (_whole, attributes: string) => {
+    const match = INCLUDE_VIRTUAL.exec(attributes);
+    const virtual = match?.[1] ?? match?.[2] ?? "";
     if (!virtual.startsWith("/_inc/") || virtual.split("/").includes("..")) return "";
     const inner = read(virtual.slice(1));
     return inner === null ? "" : resolveIncludes(inner, read, depth + 1);

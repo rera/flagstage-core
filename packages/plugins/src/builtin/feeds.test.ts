@@ -251,6 +251,19 @@ describe("navigation and footer from an include", () => {
     expect(resolveIncludes('<!--#include virtual="/secret.html" -->', read)).toBe("");
     expect(resolveIncludes('<!--#include virtual="/_inc/loop.html" -->', read)).toMatch(/^L+$/);
   });
+
+  it("fills nested includes written in the syntax accepted by the site build", () => {
+    const files: Record<string, string> = {
+      "_inc/outer.html": "A<!--#include\n active='/x'\n virtual='/_inc/inner.html'\n-->B",
+      "_inc/inner.html": "inner"
+    };
+    expect(
+      resolveIncludes(
+        '<!--#include active="/x" virtual="/_inc/outer.html" -->',
+        (path) => files[path] ?? null
+      )
+    ).toBe("AinnerB");
+  });
 });
 
 describe("entry addresses", () => {
