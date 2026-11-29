@@ -1,6 +1,7 @@
 import { defaultFetch } from "./fetch-page";
 import type { Importer, ImporterChoice, ImporterMatch } from "./interface";
 import { PUBLIC_IMPORTER_ID, publicImporter } from "./importers/public";
+import { contentfulImporter } from "./contentful/importer";
 import { wordpressImporter } from "./importers/wordpress";
 import type { PageFetch } from "./types";
 
@@ -86,3 +87,4 @@ export { PUBLIC_IMPORTER_ID };
 
 registerImporter(publicImporter);
 registerImporter(wordpressImporter);
+registerImporter(contentfulImporter);

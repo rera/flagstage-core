@@ -22,7 +22,16 @@ export type Parsed =
   | { kind: "help" }
   | { kind: "admin-add"; email: string; name?: string }
   | { kind: "account-create"; name: string }
-  | { kind: "import"; url: string; account: string; name?: string }
+  | {
+      kind: "import";
+      url: string;
+      account: string;
+      name?: string;
+      source?: string;
+      configFile?: string;
+      site?: string;
+    }
+  | { kind: "contentful-dry-run"; url: string; configFile: string }
   | { kind: "member-add"; email: string; account: string; role: MembershipRole; name?: string }
   | { kind: "reset-password"; email: string; password?: string }
   | { kind: "site-export"; site: string; out: string }
@@ -55,8 +64,18 @@ export function parseCommand(argv: string[]): Parsed {
     const url = sub;
     const accountSlug = flag([sub ?? "", ...rest], "--account");
     if (!url || !accountSlug)
-      throw new Error("flagstage import <url> --account <slug> [--name <name>]");
-    return { kind: "import", url, account: accountSlug, name: flag(rest, "--name") };
+      throw new Error(
+        "flagstage import <url> --account <slug> [--name <name>] [--source <id> --config <file> [--site <site id>]]"
+      );
+    return {
+      kind: "import",
+      url,
+      account: accountSlug,
+      name: flag(rest, "--name"),
+      source: flag(rest, "--source"),
+      configFile: flag(rest, "--config"),
+      site: flag(rest, "--site")
+    };
   }
   if (command === "member" && sub === "add") {
     const email = flag(rest, "--email");
@@ -85,6 +104,14 @@ export function parseCommand(argv: string[]): Parsed {
     const out = flag(rest, "--out");
     if (!siteRef || !out) throw new Error("flagstage site export <site> --out <file.tgz>");
     return { kind: "site-export", site: siteRef, out };
+  }
+  if (command === "contentful" && sub === "dry-run") {
+    const configFile = flag(rest, "--config");
+    const url = flag(rest, "--url");
+    if (!configFile || !url) {
+      throw new Error("flagstage contentful dry-run --url <public site url> --config <file.json>");
+    }
+    return { kind: "contentful-dry-run", url, configFile };
   }
   if (command === "backup") return { kind: "backup" };
   throw new Error(`Unknown command '${command}${sub ? ` ${sub}` : ""}'.`);
@@ -149,6 +176,14 @@ export async function importAccountSite(input: {
   appOrigin: string;
   caps: { maxDepth: number };
   region?: string;
+  /** Importer id, such as `contentful`. Absent detects one from the address. */
+  source?: string;
+  /** Importer settings. Stored on the import row. Never put a secret here. */
+  config?: unknown;
+  /** Secrets for this run. Held in memory and never stored. */
+  secrets?: Record<string, string>;
+  /** Re-import into this existing site instead of creating one. */
+  siteId?: string;
 }) {
   const rows = await input.db
     .select()
@@ -157,22 +192,41 @@ export async function importAccountSite(input: {
     .limit(1);
   const found = rows[0];
   if (!found) throw new Error(`No account with slug ${input.accountSlug}.`);
-  const siteId = randomUUID();
   const runId = randomUUID();
-  const name = input.name?.trim() || new URL(input.url).hostname;
-  await input.db.insert(site).values({
-    id: siteId,
-    accountId: found.id,
-    name,
-    slug: slugify(name),
-    sourceUrl: input.url,
-    status: "importing"
-  });
+  let siteId: string;
+  let slug: string;
+  if (input.siteId) {
+    const existing = await input.db
+      .select()
+      .from(site)
+      .where(and(eq(site.id, input.siteId), eq(site.accountId, found.id)))
+      .limit(1);
+    const current = existing[0];
+    if (!current) throw new Error(`No site ${input.siteId} in account ${input.accountSlug}.`);
+    siteId = current.id;
+    slug = current.slug;
+  } else {
+    siteId = randomUUID();
+    const name = input.name?.trim() || new URL(input.url).hostname;
+    slug = slugify(name);
+    await input.db.insert(site).values({
+      id: siteId,
+      accountId: found.id,
+      name,
+      slug,
+      sourceUrl: input.url,
+      status: "importing"
+    });
+  }
   await input.db.insert(importRun).values({
     id: runId,
     siteId,
     sourceUrl: input.url,
-    status: "queued"
+    status: "queued",
+    options: {
+      ...(input.source ? { source: input.source } : {}),
+      ...(input.config === undefined ? {} : { config: input.config })
+    }
   });
   const stored = await runImport({
     db: input.db,
@@ -182,10 +236,13 @@ export async function importAccountSite(input: {
     sourceUrl: input.url,
     appOrigin: input.appOrigin,
     region: input.region,
-    caps: input.caps
+    caps: input.caps,
+    source: input.source,
+    config: input.config,
+    secrets: input.secrets
   });
   if (!stored.snapshotId) throw new Error("Import failed.");
-  return { siteId, snapshotId: stored.snapshotId, slug: slugify(name) };
+  return { siteId, snapshotId: stored.snapshotId, slug };
 }
 
 async function ensureCredentialUser(

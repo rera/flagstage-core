@@ -183,21 +183,14 @@ function corpusPage(title, active, main, head = "") {
 function corpusCards() {
   return corpusStories
     .map(
-      (id) =>
-        `<article><h2>Card ${id}</h2><a href="/stories/${id}">Read story ${id}</a></article>`
+      (id) => `<article><h2>Card ${id}</h2><a href="/stories/${id}">Read story ${id}</a></article>`
     )
     .join("");
 }
 
 const corpusPages = new Map();
-corpusPages.set(
-  "/",
-  corpusPage("Home", "/", `<main><h1>Home</h1>${corpusCards()}</main>`)
-);
-corpusPages.set(
-  "/news",
-  corpusPage("News", "/news", `<main><h1>News</h1>${corpusCards()}</main>`)
-);
+corpusPages.set("/", corpusPage("Home", "/", `<main><h1>Home</h1>${corpusCards()}</main>`));
+corpusPages.set("/news", corpusPage("News", "/news", `<main><h1>News</h1>${corpusCards()}</main>`));
 for (const id of corpusStories) {
   const data = JSON.stringify({
     "@context": "https://schema.org",
@@ -266,7 +259,11 @@ const wpPages = new Map([
   ["/", wpPage("Home", "<h1>Home</h1><p>Welcome to the outfitters.</p>")],
   [
     "/jackets",
-    wpPage("Women's jackets", "<h1>Women's jackets</h1><p>A size chart for this jacket.</p>", "2025")
+    wpPage(
+      "Women's jackets",
+      "<h1>Women's jackets</h1><p>A size chart for this jacket.</p>",
+      "2025"
+    )
   ],
   ["/boots", wpPage("Boots", "<article><h1>Boots</h1><p>A boot for the trail.</p></article>")],
   ["/coats", wpPage("Coats", "<article><h1>Coats</h1><p>A coat for the harbor.</p></article>")],
@@ -298,8 +295,12 @@ const wordpress = createServer(async (req, res) => {
 });
 await new Promise((resolve) => wordpress.listen(Number(wpPort), "127.0.0.1", resolve));
 
+const contentfulPort = process.env.E2E_CONTENTFUL_PORT ?? "4002";
+
 const env = {
   ...process.env,
+  FLAGSTAGE_CONTENTFUL_API_BASE: `http://127.0.0.1:${contentfulPort}`,
+  FLAGSTAGE_ALLOW_PRIVATE_FETCH: "1",
   PATH: `${join(process.cwd(), "e2e/bin")}${delimiter}${process.env.PATH ?? ""}`,
   DATABASE_URL: databaseUrl,
   BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET ?? "local-dev-secret-that-is-long-enough",
@@ -349,6 +350,7 @@ const prepared = spawnSync(
 );
 if (prepared.status !== 0) process.exit(prepared.status ?? 1);
 
+start("node", ["--import", "tsx", "e2e/contentful-mock.ts"]);
 start("node", ["script/dev-sites.mjs"]);
 start("pnpm", [
   "--filter",

@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 import pg from "pg";
 
@@ -6,6 +6,7 @@ import { probeBedrock } from "@flagstage/ai";
 import { ConfigError, loadConfig } from "@flagstage/config";
 import { sendEmail } from "@flagstage/forms";
 import { createDb } from "@flagstage/db";
+import { defaultFetch, dryRun, formatDryRun } from "@flagstage/importer";
 import { createBlobStore } from "@flagstage/storage";
 
 import {
@@ -26,7 +27,8 @@ const usage = `flagstage commands:
   account create <name>
   member add --email <email> --account <slug> [--role account_admin|member] [--name <name>]
   user reset-password --email <email>
-  import <url> --account <slug> [--name <name>]
+  import <url> --account <slug> [--name <name>] [--source <id> --config <file.json> [--site <site id>]]
+  contentful dry-run --url <public site url> --config <file.json>
   site export <site> --out <file.tgz>
   backup`;
 
@@ -42,6 +44,33 @@ const parsed = (() => {
 
 if (parsed.kind === "help") {
   console.log(usage);
+  process.exit(0);
+}
+
+function readJson(file: string): unknown {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as unknown;
+  } catch {
+    console.error(`Could not read ${file} as JSON.`);
+    process.exit(1);
+  }
+}
+
+function contentfulToken(): string {
+  const token = process.env.CONTENTFUL_ACCESS_TOKEN?.trim() ?? "";
+  if (!token) {
+    console.error("Set CONTENTFUL_ACCESS_TOKEN to a Content Delivery API token.");
+    process.exit(1);
+  }
+  return token;
+}
+
+if (parsed.kind === "contentful-dry-run") {
+  const report = await dryRun(readJson(parsed.configFile), contentfulToken(), {
+    sourceUrl: parsed.url,
+    fetchPage: defaultFetch
+  });
+  console.log(formatDryRun(report));
   process.exit(0);
 }
 
@@ -123,6 +152,10 @@ try {
       accountSlug: parsed.account,
       url: parsed.url,
       name: parsed.name,
+      source: parsed.source,
+      config: parsed.configFile ? readJson(parsed.configFile) : undefined,
+      secrets: parsed.source === "contentful" ? { accessToken: contentfulToken() } : undefined,
+      siteId: parsed.site,
       appOrigin: config.APP_URL,
       region:
         process.env.AWS_REGION ??

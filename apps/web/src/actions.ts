@@ -62,6 +62,7 @@ import { ACCOUNT_COOKIE, SITE_COOKIE } from "./account-cookie";
 import { getAuth } from "./auth";
 import { applyAuthResponse } from "./cookies";
 import { database, landingPath, requirePrincipal } from "./guard";
+import { prepareContentfulImport, readContentfulForm } from "./contentful-import";
 import { installedImporters } from "./installed-importers";
 import { publishDraftFor } from "./publish-draft";
 import { ownerChoices } from "./roster";
@@ -265,6 +266,15 @@ export async function importSiteAction(formData: FormData) {
       redirect(`${sitesPath}?error=1`);
     }
   }
+  let runOptions: Record<string, unknown> = source ? { source } : {};
+  if (source === "contentful") {
+    const prepared = prepareContentfulImport(
+      readContentfulForm(formData),
+      loadConfig().BETTER_AUTH_SECRET
+    );
+    if (!prepared.ok) redirect(`${sitesPath}?error=1`);
+    runOptions = { source, config: prepared.config, secrets: prepared.secrets };
+  }
   const db = database();
   const siteId = randomUUID();
   const runId = randomUUID();
@@ -298,15 +308,16 @@ export async function importSiteAction(formData: FormData) {
     siteId,
     sourceUrl,
     status: "queued",
-    options: source ? { source } : {}
+    options: runOptions
   });
   try {
     await startImport({ siteId, runId, sourceUrl, source: source || undefined });
   } catch (error) {
     const messageText = error instanceof Error ? error.message : "Import failed";
+    const { secrets: _sealed, ...withoutSecrets } = runOptions;
     await db
       .update(importRun)
-      .set({ status: "failed", error: messageText, updatedAt: new Date() })
+      .set({ status: "failed", error: messageText, options: withoutSecrets, updatedAt: new Date() })
       .where(eq(importRun.id, runId));
     await db.update(site).set({ status: "failed" }).where(eq(site.id, siteId));
     emitFailure(

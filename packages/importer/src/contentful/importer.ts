@@ -1,0 +1,784 @@
+import { captureFileKey, normalizeCapturePrefix } from "../capture";
+import { crawlSite, storagePath } from "../crawl";
+import type { Importer, ImportOptions } from "../interface";
+import { originOf } from "../site-url";
+import type {
+  CapturedFile,
+  FidelityItem,
+  ImportResult,
+  PageFetch,
+  RedirectRule,
+  SkippedPage
+} from "../types";
+import { AreaCollector, handOffAreas, type DetectedArea } from "./areas";
+import { AssetPlan } from "./assets";
+import { CdaClient, type ApiFetch } from "./client";
+import {
+  apiBase,
+  ContentfulConfigError,
+  limitFor,
+  parseContentfulConfig,
+  redact,
+  type ContentfulConfig
+} from "./config";
+import { buildData, candidatesOf, fieldTypesOf, type FieldTypes } from "./data";
+import { deriveTemplate, type Derived } from "./derive";
+import { renderEmbeddedEntry } from "./embeds";
+import { isFrameworkBundlePath, stripClientRuntime } from "./runtime";
+import type { RenderEnv, RenderNote } from "./env";
+import type { ContentGraph } from "./graph";
+import { kebab, analyzeModel, type ModelAnalysis } from "./model";
+import { PageIndex } from "./pages";
+import { loadContent, canSync, type LoadResult } from "./source";
+import {
+  decodeState,
+  decodeStore,
+  encodeState,
+  encodeStore,
+  STATE_PATH,
+  STORE_PATH,
+  type SavedState,
+  type SavedTemplate
+} from "./state";
+import { fallbackTemplate, renderTemplate } from "./template";
+import type { Locale } from "./types";
+
+export const CONTENTFUL_IMPORTER_ID = "contentful";
+export const TOKEN_SECRET = "accessToken";
+
+const TEXT = new TextDecoder();
+const ENCODER = new TextEncoder();
+
+export function templatePath(typeId: string): string {
+  return `_templates/cf-${typeId}.html`;
+}
+
+export function fragmentPath(typeId: string, entryId: string): string {
+  return `_inc/contentful/${kebab(typeId)}-${entryId}.html`;
+}
+
+export function collectionPath(typeId: string): string {
+  return `.flagstage/contentful/collections/${typeId}.json`;
+}
+
+export const REPORT_PATH = ".flagstage/contentful/report.json";
+
+export type Connected = {
+  client: CdaClient;
+  config: ContentfulConfig;
+  locales: Locale[];
+  model: ModelAnalysis;
+  fieldTypes: FieldTypes;
+};
+
+/**
+ * Checks the space, environment, and token, then reads the content model.
+ * Both the import and the dry run start here.
+ */
+export async function connect(
+  config: ContentfulConfig,
+  token: string,
+  deps: ContentfulDeps = {}
+): Promise<Connected> {
+  if (!token.trim()) {
+    throw new ContentfulConfigError(
+      "The Contentful import needs a Content Delivery API access token."
+    );
+  }
+  const client = new CdaClient({
+    base: apiBase(config),
+    spaceId: config.spaceId,
+    environment: config.environment,
+    accessToken: token,
+    fetch: deps.fetch,
+    sleep: deps.sleep
+  });
+  const locales = await client.locales();
+  if (config.locale && !locales.some((locale) => locale.code === config.locale)) {
+    throw new ContentfulConfigError(
+      `The locale ${config.locale} is not in this space. It has ${locales.map((locale) => locale.code).join(", ")}.`
+    );
+  }
+  const contentTypes = await client.contentTypes();
+  const model = analyzeModel(contentTypes, config);
+  const fieldTypes = fieldTypesOf(
+    contentTypes.map((type) => ({ id: type.sys.id, fields: type.fields }))
+  );
+  return { client, config, locales, model, fieldTypes };
+}
+
+function pickSpread(ids: readonly string[], count: number): string[] {
+  if (count <= 0 || ids.length === 0) return [];
+  if (ids.length <= count) return [...ids];
+  const out = new Set<string>();
+  for (let index = 0; index < count; index += 1) {
+    const at = count === 1 ? 0 : Math.round((index * (ids.length - 1)) / (count - 1));
+    const id = ids[at];
+    if (id) out.add(id);
+  }
+  return [...out];
+}
+
+function loginGated(html: string): boolean {
+  return (
+    /<input[^>]+type=["']?password/i.test(html) ||
+    /<title>[^<]*(sign in|log in|login)[^<]*<\/title>/i.test(html)
+  );
+}
+
+function envFor(
+  parts: Pick<RenderEnv, "graph" | "model" | "pages" | "assets" | "areas" | "notes">,
+  page: RenderEnv["page"]
+): RenderEnv {
+  return { ...parts, page, stack: [] };
+}
+
+type TemplateSource = {
+  html: string;
+  saved: SavedTemplate;
+  derived?: Derived;
+  notes: string[];
+};
+
+export type ContentfulDeps = {
+  /** Replaces `fetch` for API calls. Tests pass a mock. */
+  fetch?: ApiFetch;
+  sleep?: (ms: number) => Promise<void>;
+  /** Milliseconds between requests to the public site while sampling. Default is the crawler's. */
+  hostIntervalMs?: number;
+};
+
+/**
+ * The importer is not detected from an address: nothing on a public site says
+ * which Contentful space feeds it. It is chosen by name (`source: "contentful"`).
+ */
+export function createContentfulImporter(deps: ContentfulDeps = {}): Importer {
+  return {
+    id: CONTENTFUL_IMPORTER_ID,
+    label: "Contentful",
+    detect() {
+      return null;
+    },
+    async run(options: ImportOptions): Promise<ImportResult> {
+      const token = options.secrets?.[TOKEN_SECRET] ?? "";
+      try {
+        return await runContentful(options, token, deps);
+      } catch (error) {
+        if (error instanceof Error) {
+          error.message = redact(error.message, [token]);
+        }
+        throw error;
+      }
+    }
+  };
+}
+
+export const contentfulImporter: Importer = createContentfulImporter();
+
+async function runContentful(
+  options: ImportOptions,
+  token: string,
+  deps: ContentfulDeps
+): Promise<ImportResult> {
+  if (!options.fetchPage) throw new Error("The importer needs a page fetch.");
+  const fetchPage = options.fetchPage;
+  const config = parseContentfulConfig(options.config);
+  const origin = (config.publicOrigin ?? originOf(options.sourceUrl).origin).replace(/\/+$/, "");
+  const connected = await connect(config, token, deps);
+  const { client, locales, model, fieldTypes } = connected;
+  if (model.included.length === 0) {
+    throw new ContentfulConfigError(
+      "No content types were selected, and none of the space's types look like pages."
+    );
+  }
+
+  await options.onProgress?.({ stage: "discovering", pagesFound: 0, pagesDone: 0, skipped: [] });
+  const previousState = decodeState(
+    (await options.previous?.(STATE_PATH)) ?? null,
+    config.spaceId,
+    config.environment
+  );
+  const previousStore =
+    previousState && canSync(config)
+      ? decodeStore((await options.previous?.(STORE_PATH)) ?? null)
+      : null;
+
+  const load = await loadContent({
+    client,
+    config,
+    model,
+    locales,
+    fieldTypes,
+    previous: previousStore ? previousState : null,
+    previousStore,
+    onStep: async (found) => {
+      await options.onProgress?.({
+        stage: "discovering",
+        pagesFound: found,
+        pagesDone: 0,
+        skipped: []
+      });
+    }
+  });
+  const { graph } = load;
+
+  const pages = new PageIndex(graph, model, config, origin);
+  pages.assign(load.selected);
+  const total = pagesTotal(load, model);
+  await options.onProgress?.({ stage: "crawling", pagesFound: total, pagesDone: 0, skipped: [] });
+
+  const assets = new AssetPlan(graph, config.assets);
+  const areas = new AreaCollector();
+  const notes: RenderNote[] = [];
+  const parts = { graph, model, pages, assets, areas, notes };
+  const skipped: SkippedPage[] = pages.skipped.map((entry) => ({
+    path: entry.id,
+    reason: entry.reason
+  }));
+
+  const templates = await resolveTemplates({
+    options,
+    fetchPage,
+    config,
+    connected,
+    graph,
+    load,
+    pages,
+    parts,
+    origin,
+    previousState,
+    fieldTypes,
+    deps
+  });
+
+  const files: CapturedFile[] = [];
+  const pagePaths: Record<string, string> = {};
+  let done = 0;
+  for (const [typeId, ids] of load.selected) {
+    const analysis = model.types.get(typeId);
+    if (!analysis) continue;
+    if (analysis.role === "page") {
+      const template = templates.sources.get(typeId);
+      if (!template) continue;
+      for (const id of ids) {
+        const path = pages.pathOf(id);
+        const entry = graph.entry(id);
+        if (!path || !entry) continue;
+        const env = envFor(parts, { id, path, type: typeId });
+        const data = buildData(entry, env, fieldTypes);
+        const html = renderTemplate(template.html, data);
+        files.push({
+          path: storagePath(path),
+          body: ENCODER.encode(html),
+          contentType: "text/html; charset=utf-8"
+        });
+        pagePaths[id] = path;
+        done += 1;
+        if (done % 25 === 0) {
+          await options.onProgress?.({
+            stage: "crawling",
+            pagesFound: total,
+            pagesDone: done,
+            pagesProcessed: done,
+            skipped
+          });
+        }
+      }
+    } else if (analysis.role === "element") {
+      for (const id of ids) {
+        const entry = graph.entry(id);
+        if (!entry) continue;
+        const path = fragmentPath(typeId, id);
+        const env = envFor(parts, { id, path: `/${path}`, type: typeId });
+        files.push({
+          path,
+          body: ENCODER.encode(`${renderEmbeddedEntry(entry, env, "block")}\n`),
+          contentType: "text/html; charset=utf-8"
+        });
+      }
+    }
+  }
+  for (const [typeId, template] of templates.sources) {
+    files.push({
+      path: templatePath(typeId),
+      body: ENCODER.encode(template.html),
+      contentType: "text/html; charset=utf-8"
+    });
+  }
+
+  await options.onProgress?.({
+    stage: "rewriting",
+    pagesFound: total,
+    pagesDone: done,
+    pagesProcessed: done,
+    skipped
+  });
+
+  const assetBudget = Math.max(0, options.caps.maxAssets - templates.crawl.assets.length);
+  const capturePrefix = options.store
+    ? normalizeCapturePrefix(options.capturePrefix ?? `imports/${options.siteId}/contentful/`)
+    : undefined;
+  const rehosted = await assets.download(fetchPage, {
+    maxAssets: assetBudget,
+    save: options.store
+      ? async (file) => {
+          const prefix = capturePrefix ?? "";
+          await options.store?.put(captureFileKey(prefix, file.path), file.body, file.contentType);
+          return { path: file.path, body: new Uint8Array(), contentType: file.contentType };
+        }
+      : undefined
+  });
+
+  const detected = areas.list();
+  for (const [typeId, template] of templates.sources) {
+    for (const area of template.derived?.areas ?? []) {
+      detected.push({
+        id: `template:${typeId}:${area.kind}:${area.where}`,
+        kind: area.kind,
+        origin: "template",
+        contentType: typeId,
+        evidence: area.evidence,
+        config: { where: area.where }
+      });
+    }
+  }
+  detected.sort((left, right) => (left.id < right.id ? -1 : 1));
+  const handOff = handOffAreas(detected);
+
+  const collections = collectionFiles(load, model, pages, graph);
+  const state = nextState({
+    config,
+    load,
+    pages: pagePaths,
+    templates: templates.saved,
+    siteFiles: templates.crawl.assets.map((file) => ({
+      path: file.path,
+      contentType: file.contentType
+    }))
+  });
+  const metaFiles: CapturedFile[] = [
+    {
+      path: STATE_PATH,
+      body: encodeState(state),
+      contentType: "application/json"
+    },
+    ...collections,
+    ...handOff.files,
+    {
+      path: REPORT_PATH,
+      body: ENCODER.encode(
+        JSON.stringify(
+          reportJson({
+            config,
+            load,
+            model,
+            pages,
+            templates: templates.saved,
+            areas: detected,
+            notes
+          }),
+          null,
+          2
+        )
+      ),
+      contentType: "application/json"
+    }
+  ];
+  if (load.synced.entries.size > 0 || load.synced.assets.size > 0) {
+    metaFiles.push({
+      path: STORE_PATH,
+      body: encodeStore(syncStore(graph, load)),
+      contentType: "application/gzip"
+    });
+  }
+
+  const livePaths = new Set(Object.values(pagePaths));
+  const redirects: RedirectRule[] = [];
+  for (const [id, path] of Object.entries(pagePaths)) {
+    const before = previousState?.pages[id];
+    if (before && before !== path && !livePaths.has(before)) {
+      redirects.push({ fromPath: before, toPath: path, source: CONTENTFUL_IMPORTER_ID });
+    }
+  }
+
+  const pageFiles = files.filter((file) => !file.path.startsWith("assets/"));
+  const assetFiles = [...templates.crawl.assets, ...rehosted.files];
+  const result: ImportResult = {
+    ...(capturePrefix ? { capturePrefix } : {}),
+    pages: [...pageFiles, ...metaFiles],
+    assets: assetFiles,
+    redirects,
+    pagePaths: [...livePaths].sort(),
+    forms: templates.crawl.forms,
+    report: {
+      forms: templates.crawl.report.forms,
+      plugins: [
+        ...templates.crawl.report.plugins,
+        ...handOff.plugins,
+        ...noteItems(notes),
+        ...assetNoteItems(assets.notes),
+        ...unresolvedItems(load),
+        ...templateItems(templates.sources)
+      ],
+      missingAssets: [...templates.crawl.report.missingAssets, ...rehosted.missing],
+      cssBackgrounds: templates.crawl.report.cssBackgrounds,
+      uncertain: []
+    },
+    stats: {
+      pages: done,
+      assets: assetFiles.length,
+      stage: "rewriting",
+      pagesFound: total,
+      pagesDone: done,
+      pagesProcessed: done,
+      skipped
+    }
+  };
+  return result;
+}
+
+function pagesTotal(load: LoadResult, model: ModelAnalysis): number {
+  let total = 0;
+  for (const [type, ids] of load.selected) {
+    if (model.types.get(type)?.role === "page") total += ids.length;
+  }
+  return total;
+}
+
+type ResolvedTemplates = {
+  sources: Map<string, TemplateSource>;
+  saved: Record<string, SavedTemplate>;
+  crawl: ImportResult;
+};
+
+const EMPTY_CRAWL: ImportResult = {
+  pages: [],
+  assets: [],
+  redirects: [],
+  forms: [],
+  report: { forms: [], plugins: [], missingAssets: [], cssBackgrounds: [], uncertain: [] },
+  stats: { pages: 0, assets: 0 }
+};
+
+async function resolveTemplates(input: {
+  options: ImportOptions;
+  fetchPage: PageFetch;
+  config: ContentfulConfig;
+  connected: Connected;
+  graph: ContentGraph;
+  load: LoadResult;
+  pages: PageIndex;
+  parts: Pick<RenderEnv, "graph" | "model" | "pages" | "assets" | "areas" | "notes">;
+  origin: string;
+  previousState: SavedState | null;
+  fieldTypes: FieldTypes;
+  deps: ContentfulDeps;
+}): Promise<ResolvedTemplates> {
+  const { options, config, connected, load, pages, parts, origin, fieldTypes } = input;
+  const { model } = connected;
+  const sources = new Map<string, TemplateSource>();
+  const saved: Record<string, SavedTemplate> = {};
+  const wanted: Array<{ typeId: string; ids: string[] }> = [];
+
+  for (const [typeId, ids] of load.selected) {
+    const analysis = model.types.get(typeId);
+    if (analysis?.role !== "page" || ids.length === 0) continue;
+    const kept = config.refreshTemplates ? null : await options.previous?.(templatePath(typeId));
+    const previous = input.previousState?.templates[typeId];
+    if (kept && previous) {
+      sources.set(typeId, {
+        html: TEXT.decode(kept),
+        saved: previous,
+        notes: ["Reused the template from the previous import."]
+      });
+      saved[typeId] = previous;
+      continue;
+    }
+    wanted.push({
+      typeId,
+      ids: pickSpread(
+        ids.filter((id) => pages.pathOf(id)),
+        config.templateSamples
+      )
+    });
+  }
+
+  const urls = wanted.flatMap((item) =>
+    item.ids.flatMap((id) => {
+      const path = pages.pathOf(id);
+      return path ? [`${origin}${path}`] : [];
+    })
+  );
+  let crawl = EMPTY_CRAWL;
+  const crawlNotes: string[] = [];
+  if (urls.length > 0) {
+    try {
+      crawl = await crawlSite({
+        ...options,
+        sourceUrl: origin,
+        urls,
+        seeds: [],
+        hostIntervalMs: input.deps.hostIntervalMs,
+        store: undefined,
+        capturePrefix: undefined,
+        onProgress: undefined,
+        caps: { ...options.caps, maxPages: urls.length }
+      });
+    } catch (error) {
+      crawlNotes.push(
+        error instanceof Error ? error.message : "The public site could not be read."
+      );
+    }
+  }
+  if (input.previousState) {
+    const carried: CapturedFile[] = [];
+    for (const item of input.previousState.siteFiles) {
+      if (crawl.assets.some((asset) => asset.path === item.path)) continue;
+      const body = await options.previous?.(item.path);
+      if (body) carried.push({ path: item.path, body, contentType: item.contentType });
+    }
+    crawl = { ...crawl, assets: [...carried, ...crawl.assets] };
+  }
+  crawl = { ...crawl, assets: crawl.assets.filter((file) => !isFrameworkBundlePath(file.path)) };
+  let runtimeRemoved = 0;
+  const crawled = new Map(
+    crawl.pages.map((file) => {
+      const stripped = stripClientRuntime(TEXT.decode(file.body));
+      runtimeRemoved += stripped.removed;
+      return [file.path, stripped.html];
+    })
+  );
+
+  for (const item of wanted) {
+    const analysis = model.types.get(item.typeId);
+    if (!analysis) continue;
+    const samples: Array<{
+      url: string;
+      html: string;
+      data: ReturnType<typeof buildData>;
+      candidates: ReturnType<typeof candidatesOf>;
+      path: string;
+    }> = [];
+    const notes: string[] = [...crawlNotes];
+    for (const id of item.ids) {
+      const path = pages.pathOf(id);
+      const entry = input.graph.entry(id);
+      if (!path || !entry) continue;
+      const html = crawled.get(storagePath(path));
+      if (html === undefined) {
+        notes.push(`${path} did not load from the public site.`);
+        continue;
+      }
+      if (loginGated(html)) {
+        notes.push(`${path} is behind a login, so it was not sampled.`);
+        continue;
+      }
+      const env = envFor(parts, { id, path, type: item.typeId });
+      const data = buildData(entry, env, fieldTypes);
+      samples.push({ url: `${origin}${path}`, html, data, candidates: candidatesOf(data), path });
+    }
+    let derived: Derived | null = null;
+    if (samples.length > 0) {
+      derived = deriveTemplate(samples, {
+        bodyPath: analysis.fields.body ? "body" : undefined,
+        origin,
+        looksLikePage: (path) => pages.looksLikePage(path),
+        selfPaths: (index) => samples[index]?.path ?? ""
+      });
+      if (!derived) notes.push("No entry value was found on the sampled pages.");
+    } else if (config.templateSamples > 0) {
+      notes.push("No public page could be sampled for this type.");
+    }
+    if (derived) {
+      notes.push(...derived.notes);
+      const template: SavedTemplate = {
+        urls: samples.map((sample) => sample.url),
+        origin: "derived",
+        bindings: derived.bindings.length
+      };
+      sources.set(item.typeId, { html: derived.html, saved: template, derived, notes });
+      saved[item.typeId] = template;
+    } else {
+      const template: SavedTemplate = { urls: [], origin: "fallback", bindings: 0 };
+      sources.set(item.typeId, {
+        html: fallbackTemplate(analysis, input.graph.chain[0] ?? "en"),
+        saved: template,
+        notes: [...notes, "A plain template was generated from the content model instead."]
+      });
+      saved[item.typeId] = template;
+    }
+  }
+  if (runtimeRemoved > 0) {
+    crawl = {
+      ...crawl,
+      report: {
+        ...crawl.report,
+        plugins: [
+          ...crawl.report.plugins,
+          {
+            page: "(every sampled page)",
+            kind: "client-runtime",
+            detail: `${runtimeRemoved} script${runtimeRemoved === 1 ? "" : "s"} that carry one page's data for the site's client runtime (Next.js or Nuxt) were removed, so imported pages are static.`
+          }
+        ]
+      }
+    };
+  }
+  return { sources, saved, crawl };
+}
+
+function collectionFiles(
+  load: LoadResult,
+  model: ModelAnalysis,
+  pages: PageIndex,
+  graph: ContentGraph
+): CapturedFile[] {
+  const files: CapturedFile[] = [];
+  for (const [typeId, ids] of load.selected) {
+    const analysis = model.types.get(typeId);
+    if (!analysis) continue;
+    const items = ids.flatMap((id) => {
+      const entry = graph.entry(id);
+      if (!entry) return [];
+      const title = analysis.fields.title ? entry.fields[analysis.fields.title] : undefined;
+      const date = analysis.fields.date ? entry.fields[analysis.fields.date] : undefined;
+      return [
+        {
+          id,
+          path: pages.pathOf(id) ?? null,
+          title: typeof title === "string" ? title : null,
+          date: typeof date === "string" ? date : (entry.createdAt ?? null),
+          updatedAt: entry.updatedAt ?? null
+        }
+      ];
+    });
+    items.sort((left, right) => (left.id < right.id ? -1 : 1));
+    files.push({
+      path: collectionPath(typeId),
+      body: ENCODER.encode(
+        JSON.stringify({ version: 1, contentType: typeId, role: analysis.role, items }, null, 1)
+      ),
+      contentType: "application/json"
+    });
+  }
+  return files;
+}
+
+function nextState(input: {
+  config: ContentfulConfig;
+  load: LoadResult;
+  pages: Record<string, string>;
+  templates: Record<string, SavedTemplate>;
+  siteFiles: SavedState["siteFiles"];
+}): SavedState {
+  return {
+    version: 1,
+    spaceId: input.config.spaceId,
+    environment: input.config.environment,
+    savedAt: new Date().toISOString(),
+    syncTokens: input.load.syncTokens,
+    pages: input.pages,
+    templates: input.templates,
+    siteFiles: input.siteFiles
+  };
+}
+
+function syncStore(graph: ContentGraph, load: LoadResult) {
+  const entries = [...load.synced.entries].flatMap((id) => {
+    const entry = graph.entries.get(id);
+    return entry ? [entry] : [];
+  });
+  const referenced = new Set<string>();
+  for (const entry of graph.entries.values()) {
+    const resolved = graph.entry(entry.sys.id);
+    if (!resolved) continue;
+    for (const link of graph.linksOfResolved(resolved)) {
+      if (link.sys.linkType === "Asset") referenced.add(link.sys.id);
+    }
+  }
+  const assets = [...load.synced.assets].flatMap((id) => {
+    const asset = graph.assets.get(id);
+    return asset && referenced.has(id) ? [asset] : [];
+  });
+  return { entries, assets };
+}
+
+function reportJson(input: {
+  config: ContentfulConfig;
+  load: LoadResult;
+  model: ModelAnalysis;
+  pages: PageIndex;
+  templates: Record<string, SavedTemplate>;
+  areas: DetectedArea[];
+  notes: RenderNote[];
+}) {
+  const { config, load, model } = input;
+  return {
+    version: 1,
+    importedAt: new Date().toISOString(),
+    space: config.spaceId,
+    environment: config.environment,
+    locale: load.graph.chain[0] ?? null,
+    types: [...load.perType.values()].map((entry) => ({
+      ...entry,
+      role: model.types.get(entry.id)?.role,
+      urlPattern: model.types.get(entry.id)?.urlPattern ?? null,
+      limit: limitFor(config, entry.id),
+      template: input.templates[entry.id] ?? null
+    })),
+    skipped: input.pages.skipped,
+    collisions: input.pages.collisions,
+    unresolved: load.unresolved.map((item) => ({ from: item.from, link: item.link.sys })),
+    areas: input.areas.length,
+    notes: input.notes.length
+  };
+}
+
+function noteItems(notes: RenderNote[]): FidelityItem[] {
+  const seen = new Set<string>();
+  const out: FidelityItem[] = [];
+  for (const note of notes) {
+    const key = `${note.page}|${note.kind}|${note.detail}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ page: note.page, kind: note.kind, detail: note.detail });
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+
+function assetNoteItems(notes: AssetPlan["notes"]): FidelityItem[] {
+  return notes.map((note) => ({
+    page: `asset ${note.id}`,
+    kind: "asset",
+    detail: note.reason
+  }));
+}
+
+function unresolvedItems(load: LoadResult): FidelityItem[] {
+  return load.unresolved.slice(0, 200).map((item) => ({
+    page: `entry ${item.from}`,
+    kind: "unresolved-link",
+    detail: `It links to a ${item.link.sys.linkType.toLowerCase()} (${item.link.sys.id}) that is not published.`
+  }));
+}
+
+function templateItems(sources: Map<string, TemplateSource>): FidelityItem[] {
+  const out: FidelityItem[] = [];
+  for (const [typeId, source] of sources) {
+    if (source.saved.origin === "fallback") {
+      out.push({
+        page: `(every ${typeId} page)`,
+        kind: "template",
+        detail: source.notes.join(" ") || "A plain template was generated from the content model."
+      });
+    } else if (source.derived && source.derived.confidence === "low") {
+      out.push({
+        page: `(every ${typeId} page)`,
+        kind: "template",
+        detail: `The template came from ${source.derived.samples} sampled page and is low confidence.`
+      });
+    }
+  }
+  return out;
+}

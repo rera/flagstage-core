@@ -15,6 +15,9 @@ export type ImportProgress = {
   skipped: SkippedPage[];
 };
 
+/** Reads one file from the previous import's source tree, by its snapshot path. Null when there is none. */
+export type PreviousSource = (path: string) => Promise<Uint8Array | null>;
+
 export type ImportOptions = {
   sourceUrl: string;
   appOrigin: string;
@@ -30,6 +33,15 @@ export type ImportOptions = {
   /** Key prefix for streamed files and `progress.json`. Resume reads this prefix. */
   capturePrefix?: string;
   fetchPage?: PageFetch;
+  /**
+   * Settings for this importer, from `import_run.options.config`. Each importer
+   * validates its own shape. Never put a secret here.
+   */
+  config?: unknown;
+  /** Secrets for this run by name, decrypted in memory. Never log or persist them. */
+  secrets?: Readonly<Record<string, string>>;
+  /** Files from the site's latest snapshot. Set when this run re-imports into an existing site. */
+  previous?: PreviousSource;
   onProgress?: (progress: ImportProgress) => Promise<void> | void;
 };
 

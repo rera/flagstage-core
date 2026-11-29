@@ -4,8 +4,8 @@ import { bedrockListingDecide } from "@flagstage/ai";
 import { emitFailure, failureLogger } from "@flagstage/config";
 import { getImporterSettings } from "@flagstage/core";
 import type { Database } from "@flagstage/db";
-import { importRun, site } from "@flagstage/db";
-import { importPrefix, type BlobStore } from "@flagstage/storage";
+import { importRun, site, snapshot } from "@flagstage/db";
+import { importPrefix, openSource, type BlobStore } from "@flagstage/storage";
 
 import { withImportBaseline } from "./baseline";
 import { readImportCaps } from "./caps";
@@ -15,16 +15,19 @@ import { extractSharedBlocks } from "./extract";
 import { defaultFetch } from "./fetch-page";
 import { scaffoldSite } from "./templates";
 import { storeImport } from "./persist";
+import { isSealed, openSecret } from "./secrets";
 import { detectImporter, getImporter } from "./registry";
+import type { PreviousSource } from "./interface";
 import type { ImportCaps, PageFetch } from "./types";
 
-async function chosenSource(
-  db: Database,
-  importRunId: string,
-  explicit: string | undefined
-): Promise<string> {
-  const named = explicit?.trim() ?? "";
-  if (named) return named;
+type RowOptions = {
+  source: string;
+  config: unknown;
+  sealed: Record<string, string>;
+};
+
+async function readRowOptions(db: Database, importRunId: string): Promise<RowOptions> {
+  const empty: RowOptions = { source: "", config: undefined, sealed: {} };
   const rows = await db
     .select({ options: importRun.options })
     .from(importRun)
@@ -35,12 +38,60 @@ async function chosenSource(
     try {
       options = JSON.parse(options) as unknown;
     } catch {
-      return "";
+      return empty;
     }
   }
-  if (!options || typeof options !== "object" || Array.isArray(options)) return "";
-  const source = (options as { source?: unknown }).source;
-  return typeof source === "string" ? source.trim() : "";
+  if (!options || typeof options !== "object" || Array.isArray(options)) return empty;
+  const record = options as { source?: unknown; config?: unknown; secrets?: unknown };
+  const sealed: Record<string, string> = {};
+  if (record.secrets && typeof record.secrets === "object" && !Array.isArray(record.secrets)) {
+    for (const [name, value] of Object.entries(record.secrets)) {
+      if (isSealed(value)) sealed[name] = value;
+    }
+  }
+  return {
+    source: typeof record.source === "string" ? record.source.trim() : "",
+    config: record.config,
+    sealed
+  };
+}
+
+/**
+ * Removes sealed secrets from the import row. Called once they are opened, so
+ * a worker that is killed mid-run does not leave them behind, and again if the
+ * run fails before that.
+ */
+async function scrubSecrets(db: Database, importRunId: string): Promise<void> {
+  const rows = await db
+    .select({ options: importRun.options })
+    .from(importRun)
+    .where(eq(importRun.id, importRunId))
+    .limit(1);
+  const options = rows[0]?.options;
+  if (!options || typeof options !== "object" || Array.isArray(options)) return;
+  if (!("secrets" in options)) return;
+  const { secrets: _removed, ...rest } = options as Record<string, unknown>;
+  await db.update(importRun).set({ options: rest }).where(eq(importRun.id, importRunId));
+}
+
+/** Files from the site's latest snapshot, for an importer that re-imports into an existing site. */
+async function previousSourceFor(
+  db: Database,
+  store: BlobStore,
+  siteId: string
+): Promise<PreviousSource | undefined> {
+  const rows = await db.select().from(site).where(eq(site.id, siteId)).limit(1);
+  const snapshotId = rows[0]?.draftSnapshotId ?? rows[0]?.currentSnapshotId;
+  if (!snapshotId) return undefined;
+  const found = await db.select().from(snapshot).where(eq(snapshot.id, snapshotId)).limit(1);
+  const prefix = found[0]?.storagePrefix;
+  if (!prefix) return undefined;
+  let source: ReturnType<typeof openSource> | undefined;
+  return async (path) => {
+    source ??= openSource(store, prefix);
+    const object = await (await source).get(path);
+    return object ? object.body : null;
+  };
 }
 
 async function notify(db: Database, siteId: string) {
@@ -63,6 +114,12 @@ export async function runImport(input: {
   /** Same-origin pages to import. When set, the public crawler does not discover further pages. */
   urls?: readonly string[];
   source?: string;
+  /** Importer settings. Overrides `options.config` on the import row. Never put a secret here. */
+  config?: unknown;
+  /** Secrets for this run, in the clear. Overrides sealed secrets on the import row. Held in memory only. */
+  secrets?: Record<string, string>;
+  /** Key used to open sealed secrets on the import row. Defaults to `BETTER_AUTH_SECRET`. */
+  secretKey?: string;
   fetchPage?: PageFetch;
   /** Bedrock region for the decision model. The model id is not read from the environment. */
   region?: string;
@@ -77,7 +134,14 @@ export async function runImport(input: {
     const fetchPage = input.fetchPage ?? defaultFetch;
     const caps = await readImportCaps(input.db, input.caps.maxDepth);
     const capturePrefix = importPrefix(input.importRunId);
-    const requested = await chosenSource(input.db, input.importRunId, input.source);
+    const row = await readRowOptions(input.db, input.importRunId);
+    const requested = input.source?.trim() || row.source;
+    const secrets: Record<string, string> = { ...input.secrets };
+    for (const [name, sealed] of Object.entries(row.sealed)) {
+      if (secrets[name] !== undefined) continue;
+      secrets[name] = openSecret(sealed, input.secretKey ?? process.env.BETTER_AUTH_SECRET ?? "");
+    }
+    if (Object.keys(row.sealed).length > 0) await scrubSecrets(input.db, input.importRunId);
     const sourceName = requested
       ? requested
       : (await detectImporter(input.sourceUrl, fetchPage)).id;
@@ -94,6 +158,9 @@ export async function runImport(input: {
         siteId: input.siteId,
         caps,
         urls: input.urls,
+        config: input.config ?? row.config,
+        secrets,
+        previous: await previousSourceFor(input.db, input.store, input.siteId),
         store: input.store,
         capturePrefix,
         onProgress: async (progress) => {
@@ -131,6 +198,7 @@ export async function runImport(input: {
     await notify(input.db, input.siteId);
     return { snapshotId: stored.snapshotId };
   } catch (error) {
+    await scrubSecrets(input.db, input.importRunId).catch(() => undefined);
     const message = error instanceof Error ? error.message : "Import failed";
     await input.db
       .update(importRun)

@@ -25,5 +25,6 @@ await runImport({
   sourceUrl,
   appOrigin: config.APP_URL,
   region,
+  secretKey: config.BETTER_AUTH_SECRET,
   caps: { maxDepth: config.IMPORT_MAX_DEPTH }
 });

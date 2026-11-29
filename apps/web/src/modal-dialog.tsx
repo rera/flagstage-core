@@ -9,11 +9,14 @@ export function ModalDialog({
   dialogRef,
   children,
   cardClassName,
+  wide = false,
   open = false
 }: {
   dialogRef: RefObject<HTMLDialogElement | null>;
   children: ReactNode;
   cardClassName?: string;
+  /** A wider card for a dialog with a table in it. */
+  wide?: boolean;
   /** Opens the dialog after it is mounted. Closed dialogs stay unchanged. */
   open?: boolean;
 }) {
@@ -33,7 +36,8 @@ export function ModalDialog({
     <dialog ref={dialogRef} className="modal-surface">
       <div
         className={cn(
-          "w-full max-w-md rounded-xl border border-border bg-background p-6 text-foreground shadow-lg",
+          "w-full rounded-xl border border-border bg-background p-6 text-foreground shadow-lg",
+          wide ? "max-w-3xl" : "max-w-md",
           cardClassName
         )}
       >

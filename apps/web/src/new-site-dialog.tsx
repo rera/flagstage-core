@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Field, Label, fieldClass } from "@flagstage/ui";
 
 import { importSiteAction } from "./actions";
+import { ContentfulFields } from "./contentful-fields";
 import { detectImporterAction, listImporterChoicesAction } from "./detect-importer";
 import { detectedHint } from "./import-review";
 import { ModalDialog } from "./modal-dialog";
@@ -36,6 +37,7 @@ export function NewSiteDialog({
   const [detected, setDetected] = useState<Choice | null>(null);
   const [source, setSource] = useState("");
   const [ownerId, setOwnerId] = useState(people[0]?.id ?? "");
+  const [accountId, setAccountId] = useState(accounts[0]?.id ?? "");
 
   useEffect(() => {
     void listImporterChoicesAction()
@@ -88,7 +90,13 @@ export function NewSiteDialog({
       >
         New site
       </Button>
-      <ModalDialog dialogRef={dialog}>
+      <ModalDialog
+        dialogRef={dialog}
+        wide={selected === "contentful"}
+        cardClassName={
+          selected === "contentful" ? "max-h-[calc(100dvh-2rem)] overflow-y-auto" : undefined
+        }
+      >
         <form action={importSiteAction} className="space-y-4">
           <h2 className="text-lg font-semibold tracking-tight">New site</h2>
           <TimeZoneInput />
@@ -128,6 +136,9 @@ export function NewSiteDialog({
               </p>
             </div>
           ) : null}
+          {selected === "contentful" ? (
+            <ContentfulFields accountId={accountId} sourceUrl={url.trim()} />
+          ) : null}
           {people.length > 0 ? (
             <div className="space-y-2">
               <Label htmlFor="owner">Owner</Label>
@@ -158,7 +169,14 @@ export function NewSiteDialog({
           ) : (
             <div className="space-y-2">
               <Label htmlFor="accountId">Account</Label>
-              <select id="accountId" name="accountId" required className={fieldClass}>
+              <select
+                id="accountId"
+                name="accountId"
+                required
+                className={fieldClass}
+                value={accountId}
+                onChange={(event) => setAccountId(event.target.value)}
+              >
                 {accounts.map((row) => (
                   <option key={row.id} value={row.id}>
                     {row.name}
