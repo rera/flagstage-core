@@ -594,6 +594,7 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 | `pagination`    | Pagination          | Dated pages as paged lists, in four modes, at path or query-string addresses                             |
 | `embeds`        | Embeds              | YouTube and Vimeo videos that become a player when a visitor presses play                                |
 | `tags`          | Tags                | Marketing and tracking tags, gated and ordered by consent category                                       |
+| `feeds`         | Feeds               | `chrome.json` and per-type JSON feeds for an outside front end                                           |
 | `seo`           | SEO                 | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
 | `redirects`     | Redirects           | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
 | `related`       | Related content     | Related and recommended pages, from references first, then shared terms                                  |
@@ -697,6 +698,10 @@ An archive page is a template with a block of the `archive` source. A template o
 ```
 
 An archive is one page, up to 500 items. A page of the site at an archive's address is replaced, and the publish check counts it as replaced. Discovery turns archives on when an import has pages for two or more terms under `category` or `series`, each linking to several pages.
+
+### Feeds
+
+Feeds publishes the site's navigation, footer, and alerts as `_content/chrome.json`, and a feed for each page and a paged list for each content type under `_content/`, for a front end that is not Flagstage. It is off until a site turns it on. It has a `generate` hook and no `discover`, because nothing in a crawled page says that a site wants a headless feed. See [Headless JSON feeds](feeds.md) for the formats, the settings, and a Next.js example.
 
 ### SEO
 
