@@ -241,27 +241,36 @@ test("Domains has DNS, Routing and Redirects, and routes go through pending and 
 });
 
 test("only a site owner or an account admin can see or change the domain", async ({ page }) => {
-  await signIn(page, "riley.chen@example.com");
-  await expect(page).toHaveURL(/\/a\/acme-events\/sites\/([^/]+)/);
-  const siteId = page.url().match(/\/sites\/([^/?]+)/)?.[1] ?? "";
-  expect(siteId).not.toBe("");
-  const domain = `/a/acme-events/sites/${siteId}/settings/domain`;
+  // A viewer, and an editor, who can publish but cannot change redirects or routes.
+  for (const email of ["riley.chen@example.com", "sam.patel@example.com"]) {
+    await signIn(page, email);
+    await expect(page).toHaveURL(/\/a\/acme-events\/sites\/([^/]+)/);
+    const siteId = page.url().match(/\/sites\/([^/?]+)/)?.[1] ?? "";
+    expect(siteId).not.toBe("");
+    const domain = `/a/acme-events/sites/${siteId}/settings/domain`;
 
-  for (const tab of ["dns", "routing", "redirects"]) {
-    await page.goto(`${domain}?tab=${tab}`);
-    await expect(page.getByRole("heading", { name: "Domains", level: 2 })).toBeVisible();
-    await expect(
-      page.getByText("Only a site owner or an account admin can view or change the domain.")
-    ).toBeVisible();
-    await expect(page.getByRole("navigation", { name: "Domains", exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Add hostname" })).toHaveCount(0);
-    await expect(page.getByRole("link", { name: "+ Add route" })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Apply changes" })).toHaveCount(0);
+    for (const tab of ["dns", "routing", "redirects"]) {
+      await page.goto(`${domain}?tab=${tab}`);
+      await expect(page.getByRole("heading", { name: "Domains", level: 2 })).toBeVisible();
+      await expect(
+        page.getByText("Only a site owner or an account admin can view or change the domain.")
+      ).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Domains", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Add hostname" })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "+ Add route" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Apply changes" })).toHaveCount(0);
+    }
+
+    for (const [plugin, tab] of [
+      ["redirects", "redirects"],
+      ["origin-routes", "routing"]
+    ]) {
+      await page.goto(`/a/acme-events/sites/${siteId}/plugins/${plugin}`);
+      await expect(page).toHaveURL(new RegExp(`/settings/domain\\?tab=${tab}$`));
+      await expect(page.getByRole("navigation", { name: "Domains", exact: true })).toHaveCount(0);
+    }
+    await page.context().clearCookies();
   }
-
-  await page.goto(`/a/acme-events/sites/${siteId}/plugins/redirects`);
-  await expect(page).toHaveURL(/\/settings\/domain\?tab=redirects$/);
-  await expect(page.getByRole("navigation", { name: "Domains", exact: true })).toHaveCount(0);
 });
 
 test("a site owner and an account admin both see all three tabs", async ({ page }) => {
