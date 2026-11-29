@@ -619,6 +619,97 @@ describe("saving a turn part way", () => {
     expect(sessionPuts[1]).toBe(sessionPuts[0]);
     expect(sessionPuts[0]).toBeLessThan(10);
   });
+
+  const timesOut: AgentRunner = {
+    name: "subprocess",
+    async edit() {
+      throw new Error("editor timed out");
+    }
+  };
+
+  /** Returns the whole workspace with one page changed, as `editor` does. */
+  function pageEditor(path: string): AgentRunner {
+    return {
+      name: "subprocess",
+      async edit(files, request, _guidance, context) {
+        const next = new Map(files);
+        const original = files.get(path) ?? (await context?.source?.read(path));
+        if (!original) throw new Error("The page is not in the snapshot.");
+        next.set(
+          path,
+          encoder.encode(decoder.decode(original).replace("</h1>", ` ${request}</h1>`))
+        );
+        return { changed: true, files: next };
+      }
+    };
+  }
+
+  async function turn(db: Database, mem: MemoryBlobStore, body: string, runner: AgentRunner) {
+    return postMessage({
+      db,
+      store: mem,
+      siteId: SITE,
+      userId: "user-1",
+      body,
+      appOrigin: ORIGIN,
+      runner,
+      workspace: PARTIAL,
+      deadlineMs: Date.now() + 3_600_000,
+      continuation: runner !== timesOut
+    });
+  }
+
+  async function draftFiles(db: Database, mem: MemoryBlobStore) {
+    const rows = await db.select().from(site).where(eq(site.id, SITE));
+    const draft = await db
+      .select()
+      .from(snapshot)
+      .where(eq(snapshot.id, rows[0]?.draftSnapshotId ?? ""));
+    return readSourceFiles(mem, draft[0]?.storagePrefix ?? "");
+  }
+
+  it("does not bring back a page an earlier saved turn held", async () => {
+    const client = new PGlite();
+    try {
+      const db = await database(client);
+      const mem = new MemoryBlobStore();
+      await seedManifest(db, mem, 12);
+      await turn(db, mem, "warmer page-3", timesOut);
+      await turn(db, mem, "warmer page-3", pageEditor("page-3/index.html"));
+      await turn(db, mem, "cooler page-7", timesOut);
+      await turn(db, mem, "cooler page-7", pageEditor(TARGET));
+      const files = await draftFiles(db, mem);
+      expect(decoder.decode(files.get(TARGET))).toContain("cooler page-7");
+      expect(decoder.decode(files.get("page-3/index.html"))).toContain("warmer page-3");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("starts over when the draft changed after the turn was saved", async () => {
+    const client = new PGlite();
+    try {
+      const db = await database(client);
+      const mem = new MemoryBlobStore();
+      await seedManifest(db, mem, 12);
+      await turn(db, mem, "warmer page-7", timesOut);
+      await commitSiteFiles({
+        db,
+        store: mem,
+        siteId: SITE,
+        userId: "user-1",
+        updates: new Map([
+          [".flagstage/skills/site/SKILL.md", encoder.encode("---\nname: site\n---\n\nNew\n")]
+        ])
+      });
+      await turn(db, mem, "warmer page-7", pageEditor(TARGET));
+      const files = await draftFiles(db, mem);
+      expect(decoder.decode(files.get(TARGET))).toContain("warmer page-7");
+      expect(decoder.decode(files.get(".flagstage/skills/site/SKILL.md"))).toContain("New");
+    } finally {
+      await client.close();
+    }
+  });
 });
 
 describe("saving a skill and listing skills", () => {

@@ -67,9 +67,15 @@ function estimateUsage(request: string, files: Map<string, Uint8Array>) {
   return { inputTokens, outputTokens, estimatedUsd, estimated: true };
 }
 
+/**
+ * A saved turn holds only the files it loaded, read from `baseId`. It is
+ * resumed only on that same snapshot, since its files would undo anything the
+ * draft took on since.
+ */
 async function loadSession(
   store: BlobStore,
-  siteId: string
+  siteId: string,
+  baseId: string
 ): Promise<Map<string, Uint8Array> | "missing" | "corrupt"> {
   const prefix = sessionPrefix(siteId);
   let items: Array<{ key: string }>;
@@ -81,7 +87,7 @@ async function loadSession(
   if (items.length === 0) return "missing";
   const ready = await store.get(`${prefix}_ready`);
   if (!ready) return "corrupt";
-  if (text.decode(ready.body) !== "ok") return "missing";
+  if (text.decode(ready.body) !== `ok:${baseId}`) return "missing";
   const files = new Map<string, Uint8Array>();
   for (const item of items) {
     if (item.key.endsWith("/_ready")) continue;
@@ -92,12 +98,21 @@ async function loadSession(
   return files;
 }
 
-async function saveSession(store: BlobStore, siteId: string, files: Map<string, Uint8Array>) {
+async function saveSession(
+  store: BlobStore,
+  siteId: string,
+  baseId: string,
+  files: Map<string, Uint8Array>
+) {
   const prefix = sessionPrefix(siteId);
+  for (const item of await store.list(prefix)) {
+    const path = item.key.slice(prefix.length);
+    if (path !== "_ready" && !files.has(path)) await store.delete(item.key);
+  }
   for (const [path, body] of files) {
     await store.put(`${prefix}${path}`, body, "application/octet-stream");
   }
-  await store.put(`${prefix}_ready`, encoder.encode("ok"), "text/plain");
+  await store.put(`${prefix}_ready`, encoder.encode(`ok:${baseId}`), "text/plain");
 }
 
 const text = new TextDecoder();
@@ -430,7 +445,7 @@ export async function postMessage(input: {
     .set({ draftLockedBy: input.userId, draftLockedAt: new Date() })
     .where(eq(site.id, input.siteId));
   try {
-    const session = await loadSession(input.store, input.siteId);
+    const session = await loadSession(input.store, input.siteId, baseId);
     const parent = await loadSourceManifest(input.store, {
       siteId: input.siteId,
       storagePrefix: prefix
@@ -452,7 +467,7 @@ export async function postMessage(input: {
       files = await stageFiles(source, selectStaged(source.entries, input.body, input.workspace));
     }
     if (input.deadlineMs && input.deadlineMs - Date.now() < 60_000) {
-      await saveSession(input.store, input.siteId, files);
+      await saveSession(input.store, input.siteId, baseId, files);
       const reply = "Saving this turn and continuing in a new run.";
       await db
         .insert(message)
@@ -475,7 +490,7 @@ export async function postMessage(input: {
     } catch (error) {
       const messageText = error instanceof Error ? error.message : "";
       if (input.deadlineMs && /timed out/i.test(messageText)) {
-        await saveSession(input.store, input.siteId, files);
+        await saveSession(input.store, input.siteId, baseId, files);
         const reply = "Saving this turn and continuing in a new run.";
         await db
           .insert(message)
