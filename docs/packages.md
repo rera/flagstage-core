@@ -154,7 +154,7 @@ Names to know before the first publish:
 
 ### Release security checklist
 
-Do these once, in this order, before the first release. Each one is a setting on npm or GitHub that the repository cannot enforce from a file.
+Do these once, in this order, before the first release. Do the `release` environment first: GitHub creates an environment with no reviewer the first time a workflow names it, and a `publish` job in that state runs without approval. Each one is a setting on npm or GitHub that the repository cannot enforce from a file.
 
 Accounts:
 
