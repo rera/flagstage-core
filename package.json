@@ -23,7 +23,6 @@
     "dev": "pnpm --filter @flagstage/web dev",
     "dev:sites": "node script/dev-sites.mjs",
     "build": "pnpm -r --if-present run build",
-    "check:names": "node script/check-names.mjs",
     "lint": "eslint .",
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "vitest run",
