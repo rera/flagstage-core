@@ -62,6 +62,7 @@ Registering an id that is already present replaces the plugin. Call `registerPlu
 | `edge`            | After `generate`                 | Redirects and rewrites for the host               |
 | `client`          | Once per build                   | Browser modules, run after consent                |
 | `consentDefaults` | Once per build                   | Consent categories that are on before a choice    |
+| `publish`         | After a snapshot goes live       | A summary line, and state kept for the next run   |
 | `routes`          | At request time                  | Server routes, such as a proxy                    |
 | `agentTools`      | When the editor starts           | Tools the editor can call                         |
 | `skills`          | When a plugin is turned on       | Skill files for the site                          |
@@ -69,7 +70,7 @@ Registering an id that is already present replaces the plugin. Call `registerPlu
 | `discover`        | During an import                 | Whether a page, or a part of it, is this plugin's |
 | `importHints`     | After discovery, once per plugin | The plugin's config for the site                  |
 
-Build hooks are synchronous. A build is `buildSite` in `@flagstage/sitebuild`, and it runs from publish, import, and the editor. A site with no plugin that has a build hook builds exactly as before.
+Build hooks are synchronous. `publish` is asynchronous and runs on the server, after the live files are updated. A build is `buildSite` in `@flagstage/sitebuild`, and it runs from publish, import, and the editor. A site with no plugin that has a build hook builds exactly as before.
 
 `ctx.settings` is the plugin's settings after the schema filled in defaults. `ctx.site` is `{ siteId, appOrigin }`.
 
@@ -92,6 +93,24 @@ Two plugins that generate the same path fail the build. A generated path cannot 
 ### `transform`
 
 `transform(html, page, ctx)` returns the page's HTML for the output. The source in the editor keeps the original. `transform` does not see other pages. Use `generate` for anything that needs the index.
+
+### `publish`
+
+`publish(ctx)` runs on the server each time a snapshot goes live (a publish, a rollback, a scheduled publish). It is for pushing something to another service. It gets the plugin's settings, `readFile(path)` for any file of the snapshot that went live, `secret(name)`, `fetch`, `log(line)`, and `state`: whatever the hook returned as `state` last time.
+
+```ts
+async publish({ readFile, secret, state, fetch }) {
+  const bytes = await readFile("_flagstage/feed.json");
+  const sent = (state as { sent?: string } | undefined)?.sent;
+  // ... push what changed since `sent` ...
+  return { state: { sent: "2026-01-01" }, summary: "Sent 3 items." };
+}
+```
+
+- Return `{ summary }` for a line the plugin's page shows under Last publish. Return `{ error }`, or throw, to mark the run as failed. `state` is kept either way, so a run that failed half way can continue.
+- A failure does not undo the publish. The next publish runs the hook again, and it should work from `state` so that it sends only what is still missing.
+- Secret values the hook read are removed from the summary, the error, and the log.
+- The hook runs while the site's sync lock is held, so publishes of one site do not overlap. Give each request a timeout.
 
 ## Settings and the admin page
 
@@ -158,7 +177,7 @@ secrets: {
 
 - The site owner enters each secret on the plugin's page. It is stored encrypted for that site, with AES-256-GCM, bound to the site, plugin, and name. Each site has its own.
 - The page shows only Set or Not set. A value is never shown again and never sent to a browser.
-- Build hooks, client modules, and the page get no secret. Only a plugin's [routes](#routes) can read one.
+- Build hooks, client modules, and the page get no secret. Only a plugin's [routes](#routes) and its [`publish` hook](#publish) can read one.
 - A key meant to be public, such as a search-only key, is an ordinary setting.
 - The key is `PLUGIN_SECRETS_KEY` (32 bytes, base64). Without it, a key is derived from `BETTER_AUTH_SECRET`, so rotating that secret makes stored plugin secrets unreadable until they are entered again.
 
@@ -428,6 +447,7 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 | `pagination` | Pagination | Dated pages as paged lists, in four modes, at path or query-string addresses |
 | `embeds`     | Embeds     | YouTube and Vimeo videos that become a player when a visitor presses play    |
 | `tags`       | Tags       | Marketing and tracking tags, gated and ordered by consent category           |
+| `search`     | Search     | A search box over an index built at publish, native or in Algolia            |
 
 They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
 
@@ -476,6 +496,41 @@ Tags is for the people who add tracking and marketing tags from SaaS and social 
 - The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
 
 Flagstage's own analytics beacon is not routed through Tags yet.
+
+### Search
+
+Search adds a box and a results list to a site. Write `<!--#search -->` where the box goes, or let an import do it: a search form that posts to the imported site is replaced with that line, and the form's placeholder text carries over. Results appear under the box, with no page reload. A visitor who submits the form without script lands on the same page with `?q=`, and the box searches for it when script runs.
+
+| Setting            | Values                  | Meaning                                                                                |
+| ------------------ | ----------------------- | -------------------------------------------------------------------------------------- |
+| `provider`         | native, algolia         | Where the index lives                                                                  |
+| `placeholder`      | text                    | Text in the empty box                                                                  |
+| `maxResults`       | 1 to 50, default 10     | Most results shown                                                                     |
+| `textLength`       | 0 to 8000, default 1000 | Characters of each page's text in the index. 0 leaves the text out                     |
+| `algoliaAppId`     | text                    | The application ID from the Algolia dashboard                                          |
+| `algoliaIndex`     | text                    | The index that holds this site's pages                                                 |
+| `algoliaSearchKey` | text                    | A search-only API key. Browsers receive it                                             |
+| `recordMapping`    | JSON, attribute to fact | Which page fact fills each Algolia attribute                                           |
+| `dryRun`           | on or off               | Log the records a publish would send, and send nothing                                 |
+| `algoliaEndpoint`  | `https://...` or empty  | Send Algolia requests to a proxy instead. `http` is allowed for `localhost`, for tests |
+
+The index has one record per public page: its address, title, description, section, tags, date, image, and the readable text of its `main` area (or its body, minus navigation, header, footer, and scripts). A page with `<meta name="robots" content="noindex">` and a `404.html` are left out. Pages a plugin generates, such as list pages, are not indexed.
+
+**Native.** The build writes `/_flagstage/search/index.json`, and the browser module scores titles, tags, sections, descriptions, and text. It needs no account and fits a site of a few thousand pages: the file holds every page's text, so lower `textLength` as the site grows, or use Algolia.
+
+**Algolia.** The build writes `/_flagstage/search/records.json` instead. These are public page facts, the same as the pages. When the site goes live, the plugin's `publish` hook compares those records with what the last successful push left in the index and sends only the difference: new and changed pages are upserted, and pages that are gone, unpublished, or `noindex` are deleted. Progress is kept after each batch of 500, so a failed publish continues where it stopped, and the plugin's page shows the outcome under Last publish. The first push sends every record and removes nothing that Algolia holds from an earlier source, so start from an index this site owns.
+
+**Configure an Algolia connection** in the site's Plugins page, under Search. Nothing about the connection lives in code or in a site repository, and each site has its own.
+
+1. Turn Search on and set Provider to Algolia.
+2. Enter the app ID, the index name, and a search-only API key. These are ordinary settings, and they are part of the site's draft. The search-only key is sent to every visitor's browser, so give it only the `search` ACL, ideally restricted to the index.
+3. Under Server-side keys, enter the admin key (or a key with `addObject` and `deleteObject` on the index). It is stored encrypted for this site, shown only as Set or Not set, read only by the `publish` hook on the server, and never in a build, a page, a response to a browser, or a log. An error from Algolia is shown with the key removed.
+4. Optionally turn on Dry run, save, and go live. Last publish says how many records would be sent, and the server log lists them. Turn Dry run off, save, and go live to send them.
+5. Change `recordMapping` to rename attributes. The box shows the attributes named `title`, `url`, and `description`, and falls back to the record's `objectID`, which is the page's address.
+
+The box asks Algolia only when a visitor submits a query, so a site that uses it should name Algolia in its privacy policy.
+
+Discovery claims a same-site search form: one with `role="search"`, a `search` address, a single `search` field, or a single text field named `q`, `s`, `search`, `query`, `keyword`, or `term`. A form that posts to another service, or has other fields (email, password, a message), is left alone. It also looks for an Algolia script or an inline `algoliasearch('APP', ...)`, `indexName`, or `initIndex` call and fills `algoliaAppId` and `algoliaIndex`, never a key. An import leaves the provider on native and Search off unless a form was replaced, so an import cannot point the site at an index it cannot yet write to. The old Algolia scripts stay in the page.
 
 ## Site-private plugins in a consuming site repo
 
@@ -531,10 +586,12 @@ COPY plugins /srv/plugins
 - `discoverPlugins({ importer, pages })` returns the claims, the config, and the replaced pages, with no database or crawl.
 - `PluginBuild.create({ configText, readFile })`, then `page(path, html)` and `finish()`, runs the build hooks without a site on disk. `buildSite` in `@flagstage/sitebuild` runs them on a directory.
 - `runPluginRoute` runs a route with a `Request` and a static `secrets` resolver.
+- `runPublishHooks({ configText, site, readFile, secrets, states, fetch })` runs the `publish` hooks with a mock `fetch`. The Search tests use it against a fake Algolia.
 - `describeSettings(schema)` shows the form fields the admin page will draw.
 
 ## What is not wired yet
 
+- `publish` runs when a live tree is synced. A site whose plugins have no `publish` hook pays for one read of its plugin config.
 - `generate` receives `changed`, and a full build always sets `all`. The incremental build in the open pull requests for #55 does not call plugin hooks yet. When it does, it passes the narrower set.
 - Edge rules are written to `/_flagstage/edge.json` and applied by the app's preview routes and `pnpm dev:sites`. Compiling them into the CloudFront viewer-request function and the key value store is a change to the stack, and is not part of this work.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.
