@@ -272,7 +272,7 @@ test("Algolia: settings and the admin key are stored for the site, records follo
       {
         index: "club_pages",
         key: ADMIN_KEY,
-        actions: ["updateObject:/", "updateObject:/news/open.html", "updateObject:/news/hours.html"]
+        actions: ["updateObject:/", "updateObject:/news/hours.html", "updateObject:/news/open.html"]
       }
     ]);
     expect(await page.content()).not.toContain(ADMIN_KEY);
