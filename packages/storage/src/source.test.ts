@@ -232,7 +232,10 @@ describe("content-addressed source", () => {
       files: tree({ "index.html": "original" })
     });
     const entry = committed.manifest.files["index.html"];
-    await store.put(blobKey(committed.manifest.blobs, entry?.hash ?? ""), encoder.encode("corrupt!"));
+    await store.put(
+      blobKey(committed.manifest.blobs, entry?.hash ?? ""),
+      encoder.encode("corrupt!")
+    );
     await expect(readSourceFiles(store, prefix)).rejects.toThrow(/does not match/);
   });
 
