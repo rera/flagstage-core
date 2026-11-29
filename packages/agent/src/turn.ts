@@ -45,6 +45,7 @@ import {
 import { analyticsStamp, isBeaconPage, withAnalytics } from "@flagstage/analytics";
 
 import { maybeAlertBudget } from "./budget";
+import { withMoveRedirects } from "./page-moves";
 import { formatAccountSkills } from "./prompt";
 import { checkTrust } from "./runner";
 import { customerReply } from "./site-tools/guard";
@@ -543,14 +544,17 @@ export async function postMessage(input: {
         .values({ id: randomUUID(), threadId, author: "system", body: reply });
       return finish("open", reply);
     }
-    const changes = await withBeacon({
-      changes: changesOf(outcome, files, source),
-      parent,
-      source,
-      enabled: sites[0]?.analyticsEnabled !== false,
-      appOrigin: input.appOrigin,
-      siteId: input.siteId
-    });
+    const changes = await withMoveRedirects(
+      await withBeacon({
+        changes: changesOf(outcome, files, source),
+        parent,
+        source,
+        enabled: sites[0]?.analyticsEnabled !== false,
+        appOrigin: input.appOrigin,
+        siteId: input.siteId
+      }),
+      source
+    );
     const resultId = await writeSnapshot({
       db,
       store: input.store,
@@ -710,16 +714,19 @@ export async function approveChange(input: {
       siteId: request.siteId,
       parentSnapshotId: live,
       parentManifest: parent,
-      changes: input.appOrigin
-        ? await withBeacon({
-            changes: rebuilt,
-            parent,
-            source,
-            enabled: sites[0]?.analyticsEnabled !== false,
-            appOrigin: input.appOrigin,
-            siteId: request.siteId
-          })
-        : rebuilt
+      changes: await withMoveRedirects(
+        input.appOrigin
+          ? await withBeacon({
+              changes: rebuilt,
+              parent,
+              source,
+              enabled: sites[0]?.analyticsEnabled !== false,
+              appOrigin: input.appOrigin,
+              siteId: request.siteId
+            })
+          : rebuilt,
+        source
+      )
     });
   }
   const nextRows = await input.db.select().from(snapshot).where(eq(snapshot.id, nextId)).limit(1);
