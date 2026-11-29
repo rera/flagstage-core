@@ -23,6 +23,27 @@ describe("refining a derived template", () => {
     );
   });
 
+  it("quotes an unquoted attribute that holds a placeholder, so a value cannot add attributes", () => {
+    const out = refine(
+      "<a class=more href=/partners/acme>Acme</a><img alt={{cf.caption}} src=/a.jpg>",
+      {
+        partner: "/partners/acme",
+        caption: "Acme"
+      }
+    );
+    expect(out).toBe(
+      '<a class=more href="{{cf.partner|href}}">Acme</a><img alt="{{cf.caption}}" src=/a.jpg>'
+    );
+    expect(
+      renderTemplate(out, {
+        partner: "/p onfocus=alert(1) autofocus",
+        caption: "x onerror=alert(1)"
+      })
+    ).toBe(
+      '<a class=more href="/p onfocus=alert(1) autofocus">Acme</a><img alt="x onerror=alert(1)" src=/a.jpg>'
+    );
+  });
+
   it("matches a same-site address written with or without the origin", () => {
     const data = { lead: { title: "A story", url: "/articles/a-story" } };
     expect(refine('<a href="/articles/a-story/">x</a>', data)).toBe(

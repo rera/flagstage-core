@@ -185,11 +185,26 @@ function optionalEdits(html: string, els: ElementNode[]): Edit[] {
   return edits;
 }
 
+/** An unquoted value ends at whitespace, and escaping does not touch whitespace, so a value could add attributes. */
+function quoteEdits(html: string, els: ElementNode[]): Edit[] {
+  const edits: Edit[] = [];
+  for (const el of els) {
+    for (const item of el.attrs) {
+      if (item.start < 0 || html[item.start - 1] === '"' || html[item.start - 1] === "'") continue;
+      const raw = html.slice(item.start, item.end);
+      if (!raw.includes("{{")) continue;
+      edits.push({ start: item.start, end: item.end, text: `"${raw.replace(/"/g, "&quot;")}"` });
+    }
+  }
+  return edits;
+}
+
 export function refineTemplate(html: string, sample: Sample, origin: string): string {
   const first = parseHtml(html);
   const els = elements(first.root);
   const edits = [...hrefEdits(html, els, sample, origin), ...jsonLdEdits(html, els, sample)];
   const next = applyEdits(html, edits);
   const second = parseHtml(next);
-  return applyEdits(next, optionalEdits(next, elements(second.root)));
+  const optional = applyEdits(next, optionalEdits(next, elements(second.root)));
+  return applyEdits(optional, quoteEdits(optional, elements(parseHtml(optional).root)));
 }
