@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-import { findRanges } from "../discover";
 import { decodeEntities, escapeHtml, extractPageFacts, publicUrl } from "../facts";
 import { registerPlugin } from "../registry";
 import type { ClientModule, Claim, EdgeRule, GeneratedFile, PageFacts, SiteIndex } from "../types";
