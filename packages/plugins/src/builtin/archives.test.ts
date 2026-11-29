@@ -77,6 +77,11 @@ describe("archive generation", () => {
     expect([...out.keys()]).toEqual(["series/green-school/index.html"]);
   });
 
+  it("accepts a trailing slash in the archive base", () => {
+    const { out } = build({ archives: [{ taxonomy: "series", base: "/series/{term}/" }] });
+    expect([...out.keys()]).toEqual(["series/green-school/index.html"]);
+  });
+
   it("only lists the pages of the collection it is tied to", () => {
     const { out } = build({
       archives: [{ collection: "tips-only", taxonomy: "category", base: "/c/{term}" }],

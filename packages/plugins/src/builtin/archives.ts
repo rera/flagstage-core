@@ -143,6 +143,10 @@ ${footer ? '<!--#include virtual="/_inc/footer.html" -->\n' : ""}</body>
 `;
 }
 
+function archivePath(base: string, term: string): string {
+  return `${base.replace("{term}", term).replace(/^\/|\/$/g, "")}/index.html`;
+}
+
 function archiveFiles(
   settings: Settings,
   index: SiteIndex,
@@ -161,7 +165,7 @@ function archiveFiles(
         .replaceAll("{term}", term.label)
         .replaceAll("{taxonomy}", entry.taxonomy);
       files.push({
-        path: `${entry.base.replace("{term}", slug).replace(/^\//, "")}/index.html`,
+        path: archivePath(entry.base, slug),
         replaces: true,
         body: renderFields(
           template,
@@ -208,9 +212,7 @@ export const archivesPlugin = registerPlugin({
         "Choose which taxonomy of which collection gets an archive page for each term, and where those pages live."
     },
     claimedPaths: ({ settings }) =>
-      (settings as Settings).archives.map(
-        (entry) => `${entry.base.replace("{term}", "{section}").replace(/^\//, "")}/index.html`
-      ),
+      (settings as Settings).archives.map((entry) => archivePath(entry.base, "{section}")),
     generate: ({ settings, index, readFile }) =>
       archiveFiles(settings as Settings, index, readFile),
     collections: ({ readFile }) => ({
