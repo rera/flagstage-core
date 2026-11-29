@@ -7,6 +7,7 @@ export {
   blobKey,
   blobPrefix,
   buildIndexKey,
+  embedCacheKey,
   importPrefix,
   livePendingKey,
   livePrefix,

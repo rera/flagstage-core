@@ -405,17 +405,13 @@ describe("importer to plugin wiring", () => {
         "story/maple-grove-holds-off-the-field-at-lakeside-1/index.html"
       );
       expect(first).toContain(
-        '<!--#embed provider="youtube" id="dQw4w9WgXcQ" title="Venue tour" -->'
+        '<!--#embed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" title="Venue tour" -->'
       );
       expect(first).not.toContain('data-flagstage-area="video:video1"');
       expect(first).toContain('data-flagstage-area="form:form1"');
 
       const { plugins, discovery } = await stored(store, id, "cf");
-      expect(plugins?.plugins.embeds).toEqual({
-        enabled: true,
-        settings: { providers: ["youtube"] },
-        source: "import"
-      });
+      expect(plugins?.plugins.embeds).toEqual({ enabled: true, settings: {}, source: "import" });
       expect(plugins?.plugins.pagination?.enabled).toBe(true);
       expect(plugins?.plugins.forms?.enabled).toBe(true);
       expect(discovery?.importer).toBe("contentful");

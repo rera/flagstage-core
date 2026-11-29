@@ -128,7 +128,44 @@ export {
 } from "./builtin/pagination";
 export * from "./types";
 export { z } from "zod";
-export { EMBEDS_PLUGIN_ID, embedDirective, embedsPlugin, renderEmbed } from "./builtin/embeds";
+export { embedsPlugin, renderEmbed } from "./builtin/embeds";
+export {
+  EMBEDS_PLUGIN_ID,
+  EMBED_PROVIDERS,
+  EMBED_STYLE,
+  PENDING_ATTRIBUTE,
+  canonicalEmbedUrl,
+  convertEmbedIframes,
+  discoverOembedEndpoint,
+  discoveredFrameHosts,
+  embedDirective,
+  embedFromOembed,
+  embedSettingsFrom,
+  embedSettingsSchema,
+  findEmbedIframes,
+  injectEmbedStyle,
+  legacyEmbedUrl,
+  oembedRequestUrl,
+  pendingEmbeds,
+  playerAddress,
+  providerAllowed,
+  providerById,
+  providerForUrl,
+  providerInfo,
+  readEmbedDirective,
+  renderPending,
+  renderPlainLink,
+  renderResolved,
+  sanitizeFrame,
+  upgradeEmbeds,
+  type EmbedProvider,
+  type EmbedRequest,
+  type EmbedSettings,
+  type EmbedView,
+  type FoundEmbed,
+  type ResolvedEmbed,
+  type StoredThumbnail
+} from "./embeds";
 export { TAGS_PLUGIN_ID, tagModules, tagsPlugin } from "./builtin/tags";
 export { NATIVE_INDEX_PATH, SEARCH_PLUGIN_ID, pageText, searchPlugin } from "./builtin/search";
 export { RECORDS_PATH, planChanges, recordHash } from "./builtin/search-algolia";

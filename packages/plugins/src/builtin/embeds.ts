@@ -1,106 +1,79 @@
-import { z } from "zod";
-
 import { findAreas } from "../areas";
-import { findRanges } from "../discover";
-import { escapeHtml, readAttributes } from "../facts";
+import {
+  EMBED_DIRECTIVE,
+  EMBEDS_PLUGIN_ID,
+  canonicalEmbedUrl,
+  embedDirective,
+  embedSettingsSchema,
+  findEmbedIframes,
+  legacyEmbedUrl,
+  providerAllowed,
+  providerForUrl,
+  readEmbedDirective,
+  renderPending,
+  renderPlainLink,
+  type EmbedSettings
+} from "../embeds";
 import { registerPlugin } from "../registry";
 import type { Claim, ClientModule } from "../types";
 
-export const EMBEDS_PLUGIN_ID = "embeds";
+export { EMBEDS_PLUGIN_ID, embedDirective };
 
-const PROVIDERS = ["youtube", "vimeo"] as const;
-type Provider = (typeof PROVIDERS)[number];
-
-const ID: Record<Provider, RegExp> = {
-  youtube: /^[A-Za-z0-9_-]{6,32}$/,
-  vimeo: /^\d{3,14}$/
-};
-
-const settingsSchema = z.object({
-  providers: z
-    .array(z.enum(PROVIDERS))
-    .default([...PROVIDERS])
-    .describe("Which video services this site embeds."),
-  privacy: z
-    .boolean()
-    .default(true)
-    .describe("Use YouTube's privacy-enhanced address, youtube-nocookie.com."),
-  facade: z
-    .boolean()
-    .default(true)
-    .describe(
-      "Show a link until a visitor presses play. Off puts the player on the page as soon as the visitor grants consent."
-    ),
-  consent: z
-    .enum(["functional", "marketing"])
-    .default("functional")
-    .describe("The consent category a visitor must grant before the play button replaces the link.")
-});
-
-type Settings = z.output<typeof settingsSchema>;
-
-function watchUrl(provider: Provider, id: string): string {
-  return provider === "youtube"
-    ? `https://www.youtube.com/watch?v=${id}`
-    : `https://vimeo.com/${id}`;
-}
-
-function playerUrl(provider: Provider, id: string, privacy: boolean, autoplay: boolean): string {
-  const query = autoplay ? "?autoplay=1" : "";
-  if (provider === "youtube") {
-    return `https://www.youtube${privacy ? "-nocookie" : ""}.com/embed/${id}${query}`;
+/**
+ * Expand one embed directive for a build. An address the site did not allow
+ * becomes a plain link, and one that is not an address becomes nothing. The
+ * rest become a link in a marker that publish resolves through oEmbed.
+ */
+export function renderEmbed(attrs: string, settings: EmbedSettings): string {
+  const request = readEmbedDirective(attrs);
+  if (!request) return "";
+  const known = providerForUrl(request.url);
+  const host = new URL(request.url).hostname;
+  if (!providerAllowed(settings, known?.id ?? null, host)) {
+    return renderPlainLink(request.url, request.title);
   }
-  return `https://player.vimeo.com/video/${id}${query}`;
-}
-
-const DIRECTIVE = /<!--#embed\s+([^>]*?)-->/g;
-
-export function embedDirective(provider: string, id: string, title: string): string {
-  const name = title ? ` title="${escapeHtml(title)}"` : "";
-  return `<!--#embed provider="${provider}" id="${id}"${name} -->`;
-}
-
-/** Expand one embed directive. A provider the site has not allowed, or a bad id, becomes nothing. */
-export function renderEmbed(attrs: string, settings: Settings): string {
-  const read = readAttributes(attrs);
-  const provider = read.get("provider") as Provider | undefined;
-  const id = read.get("id") ?? "";
-  if (!provider || !PROVIDERS.includes(provider)) return "";
-  if (!ID[provider].test(id)) return "";
-  const title = (read.get("title") ?? "").trim();
-  const label = title || `${provider === "youtube" ? "YouTube" : "Vimeo"} video`;
-  if (!settings.providers.includes(provider)) {
-    return `<a class="fs-embed-link" href="${watchUrl(provider, id)}">Watch: ${escapeHtml(label)}</a>`;
-  }
-  return `<div class="fs-embed" data-provider="${provider}" data-id="${id}" data-title="${escapeHtml(label)}"><a class="fs-embed-link" href="${watchUrl(provider, id)}">Watch: ${escapeHtml(label)}</a></div>`;
+  return renderPending(request.url, request.title);
 }
 
 const PLAY_MODULE = `export default function (config, ctx) {
-  var boxes = document.querySelectorAll(".fs-embed[data-provider]");
+  var boxes = document.querySelectorAll('.fs-embed[data-embed="facade"]');
   Array.prototype.forEach.call(boxes, function (box) {
     if (box.getAttribute("data-ready")) return;
-    var template = config.players[box.getAttribute("data-provider")];
-    var id = box.getAttribute("data-id");
-    if (!template || !id) return;
+    var src = box.getAttribute("data-src") || "";
+    if (src.indexOf("https://") !== 0) return;
     box.setAttribute("data-ready", "1");
+    var title = box.getAttribute("data-title") || "Embedded content";
     var link = box.querySelector("a");
-    function showPlayer() {
+    function withAutoplay(address) {
+      var param = box.getAttribute("data-autoplay");
+      if (!param) return address;
+      return address + (address.indexOf("?") === -1 ? "?" : "&") + param;
+    }
+    function showPlayer(play) {
       if (!ctx.consent.has(config.consent)) return;
       var frame = document.createElement("iframe");
-      frame.src = template.replace("{id}", encodeURIComponent(id));
-      frame.title = box.getAttribute("data-title") || "Video";
-      frame.setAttribute("allow", "autoplay; fullscreen; picture-in-picture");
+      frame.src = play ? withAutoplay(src) : src;
+      frame.title = title;
+      frame.setAttribute("allow", "autoplay; fullscreen; picture-in-picture; encrypted-media");
       frame.setAttribute("allowfullscreen", "");
+      frame.setAttribute("referrerpolicy", "strict-origin-when-cross-origin");
+      frame.setAttribute("sandbox", "allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox");
       frame.className = "fs-embed-frame";
       box.textContent = "";
       box.appendChild(frame);
+      box.setAttribute("data-embed", "player");
     }
-    if (!config.facade) { showPlayer(); return; }
+    if (!config.facade) { showPlayer(false); return; }
     var button = document.createElement("button");
     button.type = "button";
     button.className = "fs-embed-play";
-    button.textContent = "Play: " + (box.getAttribute("data-title") || "video");
-    button.addEventListener("click", showPlayer);
+    var thumb = link ? link.querySelector("img") : null;
+    if (thumb) button.appendChild(thumb);
+    var label = document.createElement("span");
+    label.className = "fs-embed-play-label";
+    label.textContent = "Play: " + title;
+    button.appendChild(label);
+    button.addEventListener("click", function () { showPlayer(true); });
     if (link) {
       link.parentNode.insertBefore(button, link);
       link.hidden = true;
@@ -109,34 +82,7 @@ const PLAY_MODULE = `export default function (config, ctx) {
 }
 `;
 
-const IFRAME = /<iframe\b[^>]*?(?:\/>|>[\s\S]*?<\/iframe\s*>)/gi;
-
-function embeddedVideo(src: string): { provider: Provider; id: string } | null {
-  let url: URL;
-  try {
-    url = new URL(src, "https://flagstage.invalid");
-  } catch {
-    return null;
-  }
-  const host = url.hostname.toLowerCase();
-  const youtubeHosts = new Set([
-    "youtube.com",
-    "www.youtube.com",
-    "youtube-nocookie.com",
-    "www.youtube-nocookie.com"
-  ]);
-  if (youtubeHosts.has(host)) {
-    const id = /^\/embed\/([A-Za-z0-9_-]{6,32})(?:\/|$)/i.exec(url.pathname)?.[1];
-    return id ? { provider: "youtube", id } : null;
-  }
-  if (host === "player.vimeo.com") {
-    const id = /^\/video\/(\d{3,14})(?:\/|$)/i.exec(url.pathname)?.[1];
-    return id ? { provider: "vimeo", id } : null;
-  }
-  return null;
-}
-
-type Video = { provider: Provider; id: string; title: string };
+type Video = { url: string; title: string };
 
 function structuredVideo(data: unknown): Video | null {
   const found = new Map<string, Video>();
@@ -148,14 +94,12 @@ function structuredVideo(data: unknown): Video | null {
     seen.add(value);
     if (!Array.isArray(value)) {
       const record = value as Record<string, unknown>;
-      const provider = String(record.provider ?? "").toLowerCase() as Provider;
-      const id = String(record.id ?? "");
-      if (PROVIDERS.includes(provider) && ID[provider].test(id)) {
-        found.set(`${provider}:${id}`, {
-          provider,
-          id,
-          title: typeof record.title === "string" ? record.title : ""
-        });
+      const url = legacyEmbedUrl(
+        String(record.provider ?? "").toLowerCase(),
+        String(record.id ?? "")
+      );
+      if (url) {
+        found.set(url, { url, title: typeof record.title === "string" ? record.title : "" });
       }
     }
     pending.push(...Object.values(value));
@@ -163,72 +107,74 @@ function structuredVideo(data: unknown): Video | null {
   return found.size === 1 ? ([...found.values()][0] ?? null) : null;
 }
 
+/**
+ * The Embeds plugin is the site's switch and settings for core embeds. The
+ * oEmbed lookups, the facade markup, and the player rules are core code
+ * (`packages/plugins/src/embeds`, and the embed step of publish). This entry
+ * turns them on, gives a site the settings, writes the directive's fallback
+ * link at build time, and ships the play module.
+ */
 export const embedsPlugin = registerPlugin({
   id: EMBEDS_PLUGIN_ID,
   label: "Embeds",
-  description: "YouTube and Vimeo videos that load when a visitor presses play, after consent.",
-  settings: settingsSchema,
+  description:
+    "Videos, audio, and other media from services that support oEmbed. A thumbnail and play button stand in until a visitor presses play, after consent.",
+  settings: embedSettingsSchema,
   hooks: {
-    adminPage: { description: "Choose which video services the site embeds and when they load." },
+    adminPage: {
+      description:
+        "Choose which services the site embeds, whether players use each service's privacy mode, and when they load."
+    },
     transform(html, _page, { settings }) {
       if (!html.includes("<!--#embed")) return html;
-      return html.replace(DIRECTIVE, (_whole, attrs: string) =>
-        renderEmbed(attrs, settings as Settings)
+      return html.replace(EMBED_DIRECTIVE, (_whole, attrs: string) =>
+        renderEmbed(attrs, settings as EmbedSettings)
       );
     },
     client: ({ settings }): ClientModule[] => {
-      const value = settings as Settings;
+      const value = settings as EmbedSettings;
       return [
         {
           id: "play",
           source: PLAY_MODULE,
           consent: value.consent,
           when: "load",
-          config: {
-            facade: value.facade,
-            consent: value.consent,
-            players: Object.fromEntries(
-              value.providers.map((provider) => [
-                provider,
-                playerUrl(provider, "{id}", value.privacy, value.facade)
-              ])
-            )
-          }
+          config: { facade: value.facade, consent: value.consent }
         }
       ];
     },
     discover(page) {
       const claims = [];
-      for (const { region, match } of findRanges(page.html, IFRAME)) {
-        const attrs = readAttributes(/^<iframe\b([^>]*)/i.exec(match[0])?.[1] ?? "");
-        const src = attrs.get("src") ?? attrs.get("data-src") ?? "";
-        const video = embeddedVideo(src);
-        if (!video) continue;
-        const { provider, id } = video;
+      for (const item of findEmbedIframes(page.html)) {
         claims.push({
           confidence: 0.9,
-          region,
-          label: provider,
-          replacement: embedDirective(provider, id, attrs.get("title") ?? ""),
-          config: { providers: [provider] },
-          evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
+          region: { kind: "range" as const, start: item.start, end: item.end },
+          label: item.provider.id,
+          replacement: embedDirective(item.url, item.title),
+          config: {},
+          evidence: `${item.provider.label} embed ${item.url} on ${page.path}.`
         });
       }
       const implicit = [];
       for (const area of findAreas(page.html, ["video"])) {
-        const provider = String(area.config.provider ?? "").toLowerCase() as Provider;
-        const id = String(area.config.id ?? "");
-        if (!PROVIDERS.includes(provider) || !ID[provider].test(id)) {
+        const given = typeof area.config.url === "string" ? area.config.url : "";
+        const url =
+          canonicalEmbedUrl(given) ??
+          legacyEmbedUrl(
+            String(area.config.provider ?? "").toLowerCase(),
+            String(area.config.id ?? "")
+          );
+        if (!url) {
           if (Object.keys(area.config).length === 0) implicit.push(area);
           continue;
         }
         claims.push({
           confidence: 0.9,
           region: area.region,
-          label: provider,
-          replacement: embedDirective(provider, id, String(area.config.title ?? "")),
-          config: { providers: [provider] },
-          evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
+          label: providerForUrl(url)?.id ?? "embed",
+          replacement: embedDirective(url, String(area.config.title ?? "")),
+          config: {},
+          evidence: `Embed ${url} on ${page.path}.`
         });
       }
       const video = implicit.length === 1 ? structuredVideo(page.source?.data) : null;
@@ -237,36 +183,29 @@ export const embedsPlugin = registerPlugin({
         claims.push({
           confidence: 0.9,
           region: area.region,
-          label: video.provider,
-          replacement: embedDirective(video.provider, video.id, video.title),
-          config: { providers: [video.provider] },
-          evidence: `${video.provider === "youtube" ? "YouTube" : "Vimeo"} video ${video.id} on ${page.path}.`
+          label: providerForUrl(video.url)?.id ?? "embed",
+          replacement: embedDirective(video.url, video.title),
+          config: {},
+          evidence: `Embed ${video.url} on ${page.path}.`
         });
       }
       return claims;
     },
-    importHints(claims: Claim[]) {
-      const found = new Set<Provider>();
-      for (const claim of claims) {
-        for (const provider of (claim.config?.providers as Provider[] | undefined) ?? [])
-          found.add(provider);
-      }
-      return {
-        enabled: true,
-        settings: { providers: PROVIDERS.filter((provider) => found.has(provider)) }
-      };
+    importHints(_claims: Claim[]) {
+      return { enabled: true, settings: {} };
     },
     skills: () => [
       {
         slug: "embeds",
         name: "Embeds",
-        description: "How videos are embedded on this site.",
+        description: "How videos and other media are embedded on this site.",
         body: [
           "# Embeds",
           "",
-          'To add a video, write `<!--#embed provider="youtube" id="VIDEO_ID" title="What it shows" -->` where it should appear. Vimeo is `provider="vimeo"` with the numeric id.',
-          "- Do not paste an iframe. The build turns the line into a link that becomes a player after the visitor presses play.",
-          "- Which services are allowed is a setting of the Embeds plugin."
+          'To add a video, audio clip, or other media, write `<!--#embed url="https://www.youtube.com/watch?v=VIDEO_ID" title="What it shows" -->` where it should appear. Use the address of the media\'s own page. Any service that supports oEmbed works, including YouTube, Vimeo, Spotify, SoundCloud, Dailymotion, and Loom.',
+          "- Do not paste an iframe or a service's embed code. Publish looks the address up once, saves a thumbnail in the site, and writes a play button that loads the player only when a visitor presses it.",
+          "- If the address cannot be looked up, the page keeps a link card with the title.",
+          "- Which services are allowed, privacy mode, and the play button are settings of the Embeds plugin."
         ].join("\n")
       }
     ]

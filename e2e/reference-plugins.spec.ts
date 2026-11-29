@@ -125,7 +125,7 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
   await expect.poll(() => requests.some((url) => url.includes("gtm.js?id=GTM-E2E1234"))).toBe(true);
 
   await page.goto(`${live}/watch`);
-  await expect(page.getByRole("link", { name: "Watch: Venue tour" })).toHaveAttribute(
+  await expect(page.getByRole("link", { name: /Venue tour/ })).toHaveAttribute(
     "href",
     "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
   );
@@ -138,11 +138,11 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
   );
   const play = page.getByRole("button", { name: "Play: Venue tour" });
   await expect(play).toBeVisible();
-  await expect(page.getByRole("link", { name: "Watch: Venue tour" })).toBeHidden();
+  await expect(page.locator("a.fs-embed-link")).toBeHidden();
   await still(page, testInfo, "embed-play-button");
   await play.click();
   await expect(page.locator("iframe.fs-embed-frame")).toHaveAttribute(
     "src",
-    "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1"
+    "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?feature=oembed&autoplay=1"
   );
 });
