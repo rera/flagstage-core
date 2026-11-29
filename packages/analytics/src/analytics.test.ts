@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  analyticsStamp,
   expiredEventIds,
   injectAnalytics,
+  isBeaconPage,
   rollupVisits,
   pageviewsByDay,
   topPages,
   visitorHash,
-  visitsInRange
+  visitsInRange,
+  withAnalytics
 } from "./analytics";
 
 describe("analytics", () => {
@@ -59,6 +62,44 @@ describe("analytics", () => {
     const quiet = injectAnalytics(live, "https://app.example", "site-1", false);
     expect(quiet).not.toContain("/a.js");
     expect(quiet).toContain("<h1>Hi</h1>");
+  });
+
+  it("puts the beacon on pages a visitor can open and nowhere else", () => {
+    expect(isBeaconPage("index.html")).toBe(true);
+    expect(isBeaconPage("news/2026/index.html")).toBe(true);
+    expect(isBeaconPage("_inc/header.html")).toBe(false);
+    expect(isBeaconPage("_templates/page.html")).toBe(false);
+    expect(isBeaconPage(".flagstage/skills/site/SKILL.md")).toBe(false);
+    expect(isBeaconPage("assets/site.css")).toBe(false);
+    const encode = (text: string) => new TextEncoder().encode(text);
+    const files = new Map([
+      ["index.html", encode("<html><body>Home</body></html>")],
+      ["_inc/header.html", encode("<header></header>")],
+      ["assets/a.css", encode("body{}")]
+    ]);
+    const next = withAnalytics(files, true, "https://app.example", "site-1");
+    expect(new TextDecoder().decode(next.get("index.html"))).toContain('data-site="site-1"');
+    expect(new TextDecoder().decode(next.get("_inc/header.html"))).toBe("<header></header>");
+    expect(next.get("assets/a.css")).toBe(files.get("assets/a.css"));
+    const again = withAnalytics(next, true, "https://app.example", "site-1");
+    expect(
+      Buffer.compare(
+        again.get("index.html") ?? new Uint8Array(),
+        next.get("index.html") ?? new Uint8Array()
+      )
+    ).toBe(0);
+    const off = withAnalytics(next, false, "https://app.example", "site-1");
+    expect(new TextDecoder().decode(off.get("index.html"))).not.toContain("a.js");
+  });
+
+  it("names the beacon setting a tree of pages was written under", () => {
+    expect(analyticsStamp(true, "https://app.example")).toBe("v1:on:https://app.example");
+    expect(analyticsStamp(false, "https://app.example")).not.toBe(
+      analyticsStamp(true, "https://app.example")
+    );
+    expect(analyticsStamp(true, "https://other.example")).not.toBe(
+      analyticsStamp(true, "https://app.example")
+    );
   });
 
   it("drops raw events after 48 hours", () => {

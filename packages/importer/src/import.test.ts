@@ -14,7 +14,15 @@ import { describe, expect, it } from "vitest";
 import { updateImporterSettings, type Principal } from "@flagstage/core";
 import { account, importRun, leadForm, site, siteRedirect, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
-import type { BlobStore, StoredObject } from "@flagstage/storage";
+import {
+  openSource,
+  readOutputFile,
+  readOutputManifest,
+  readPublicFile,
+  snapshotPrefix,
+  type BlobStore,
+  type StoredObject
+} from "@flagstage/storage";
 
 import {
   approveImport,
@@ -160,8 +168,8 @@ describe("site import", () => {
         result: crawl
       });
       const prefix = `snapshots/site-1/${stored.snapshotId}/`;
-      const source = store.files.get(`${prefix}src/index.html`);
-      const built = store.files.get(`${prefix}out/index.html`);
+      const source = await (await openSource(store, prefix)).get("index.html");
+      const built = await readPublicFile(store, prefix, "/");
       expect(source).toBeTruthy();
       expect(built).toBeTruthy();
       const page = new TextDecoder().decode(built?.body);
@@ -189,9 +197,7 @@ describe("site import", () => {
           (row) => row.fromPath === "/?p=7" && row.toPath === "/hello" && row.source === "wordpress"
         )
       ).toBe(true);
-      expect([...store.files.keys()].some((key) => key.endsWith("wp-content/uploads/a.png"))).toBe(
-        true
-      );
+      expect((await openSource(store, prefix)).refs.has("wp-content/uploads/a.png")).toBe(true);
       const redirects = await db.select().from(siteRedirect);
       expect(redirects.some((row) => row.fromPath === "/?p=7" && row.toPath === "/hello")).toBe(
         true
@@ -213,7 +219,8 @@ describe("site import", () => {
       expect(after[0]?.currentSnapshotId).toBe(stored.snapshotId);
       expect(after[0]?.status).toBe("live");
       const map = JSON.parse(readFileSync(hostMapPath, "utf8")) as Record<string, string>;
-      expect(map["fixture.localhost"]).toBe(`snapshots/site-1/${stored.snapshotId}/out/`);
+      expect(map["fixture.localhost"]).toBe("live/site-1/");
+      expect(new TextDecoder().decode(store.files.get("live/site-1/index.html")?.body)).toBe(page);
       const run = await db.select().from(importRun);
       expect(run[0]?.status).toBe("preview");
     } finally {
@@ -330,12 +337,20 @@ describe("site import", () => {
       }
     });
     expect(stored.snapshotId).toBeTruthy();
-    const home = [...store.files.keys()].find((key) => key.endsWith("src/index.html"));
-    expect(new TextDecoder().decode(store.files.get(home ?? "")?.body)).toContain(
-      "from the fixture source"
-    );
-    expect([...store.files.keys()].some((key) => key.endsWith("out/index.html"))).toBe(true);
-    expect([...store.files.keys()].some((key) => key.endsWith("assets/mark.svg"))).toBe(true);
+    const home = await (
+      await openSource(store, snapshotPrefix("site-3", stored.snapshotId ?? ""))
+    ).get("index.html");
+    expect(new TextDecoder().decode(home?.body)).toContain("from the fixture source");
+    expect(
+      (await readOutputManifest(store, snapshotPrefix("site-3", stored.snapshotId ?? "")))?.files[
+        "index.html"
+      ]
+    ).toBeTruthy();
+    expect(
+      (await openSource(store, snapshotPrefix("site-3", stored.snapshotId ?? ""))).refs.has(
+        "assets/mark.svg"
+      )
+    ).toBe(true);
     const redirects = await db.select().from(siteRedirect);
     expect(
       redirects.some((row) => row.fromPath === "/old" && row.source === "fixture-source")
@@ -410,8 +425,10 @@ describe("site import", () => {
       }
     });
     expect(stored.snapshotId).toBeTruthy();
-    const home = [...store.files.keys()].find((key) => key.endsWith("src/index.html"));
-    expect(new TextDecoder().decode(store.files.get(home ?? "")?.body)).toContain("saved source");
+    const home = await (
+      await openSource(store, snapshotPrefix("site-saved", stored.snapshotId ?? ""))
+    ).get("index.html");
+    expect(new TextDecoder().decode(home?.body)).toContain("saved source");
     await client.close();
   });
 
@@ -582,38 +599,34 @@ describe("site import", () => {
     });
     expect(stored.snapshotId).toBeTruthy();
     const prefix = `snapshots/site-6/${stored.snapshotId}/`;
-    const include = store.files.get(`${prefix}src/_inc/header.html`);
+    const source = await openSource(store, prefix);
+    const include = await source.get("_inc/header.html");
     expect(new TextDecoder().decode(include?.body)).toBe(header);
-    const home = new TextDecoder().decode(store.files.get(`${prefix}src/index.html`)?.body);
+    const home = new TextDecoder().decode((await source.get("index.html"))?.body);
     expect(home).toContain('<!--#include virtual="/_inc/header.html" active="/news" -->');
     expect(home).toContain("<p>Home page</p>");
     expect(home).not.toContain("aria-current");
-    const tickets = new TextDecoder().decode(
-      store.files.get(`${prefix}src/tickets/index.html`)?.body
-    );
+    const tickets = new TextDecoder().decode((await source.get("tickets/index.html"))?.body);
     expect(tickets).toContain('<!--#include virtual="/_inc/header.html" active="/tickets" -->');
-    const homeOut = new TextDecoder().decode(store.files.get(`${prefix}out/index.html`)?.body);
+    const outputs = (await readOutputManifest(store, prefix)) ?? { files: {} };
+    const outputOf = async (key: string) =>
+      new TextDecoder().decode((await readOutputFile(store, prefix, outputs, key))?.body);
+    const homeOut = await outputOf("index.html");
     expect(homeOut).toContain('<a href="/news" class="active" aria-current="page">');
     expect(homeOut).toContain("<p>Home page</p>");
     expect(homeOut).not.toContain("<!--#include");
-    const ticketsOut = new TextDecoder().decode(
-      store.files.get(`${prefix}out/tickets/index.html`)?.body
-    );
+    const ticketsOut = await outputOf("tickets/index.html");
     expect(ticketsOut).toContain('<a href="/tickets" class="active" aria-current="page">');
     expect(ticketsOut).not.toContain('class="current"');
     expect(ticketsOut).not.toContain("<!--#include");
-    expect(store.files.has(`${prefix}out/_inc/header.html`)).toBe(false);
-    expect(store.files.has(`${prefix}src/_templates/page.html`)).toBe(true);
-    expect(store.files.has(`${prefix}src/.flagstage/skills/site/SKILL.md`)).toBe(true);
-    expect(store.files.has(`${prefix}src/.flagstage/drift.json`)).toBe(true);
-    expect([...store.files.keys()].some((key) => key.startsWith(`${prefix}out/_templates`))).toBe(
-      false
-    );
-    expect([...store.files.keys()].some((key) => key.startsWith(`${prefix}out/.flagstage`))).toBe(
-      false
-    );
+    expect(Object.keys(outputs.files).some((key) => key.startsWith("_inc/"))).toBe(false);
+    expect(source.refs.has("_templates/page.html")).toBe(true);
+    expect(source.refs.has(".flagstage/skills/site/SKILL.md")).toBe(true);
+    expect(source.refs.has(".flagstage/drift.json")).toBe(true);
+    expect(Object.keys(outputs.files).some((key) => key.startsWith("_templates/"))).toBe(false);
+    expect(Object.keys(outputs.files).some((key) => key.startsWith(".flagstage/"))).toBe(false);
     const skill = new TextDecoder().decode(
-      store.files.get(`${prefix}src/.flagstage/skills/site/SKILL.md`)?.body
+      (await source.get(".flagstage/skills/site/SKILL.md"))?.body
     );
     expect(skill).toContain("`/_inc/header.html`");
     expect(skill).toContain("Prefer an include when the same block is on many pages.");

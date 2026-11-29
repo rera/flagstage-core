@@ -27,7 +27,12 @@ export type ListedSkill = SkillFile & { slug: string; source: string };
 const skillDecoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
 export async function listSiteSkills(siteId: string): Promise<ListedSkill[]> {
-  const files = await readSiteFiles(database(), createBlobStore(loadConfig()), siteId);
+  const files = await readSiteFiles(
+    database(),
+    createBlobStore(loadConfig()),
+    siteId,
+    (path) => skillSlugFromPath(path) !== null
+  );
   if (!files) return [];
   const skills: ListedSkill[] = [];
   for (const [path, body] of files) {
@@ -96,8 +101,8 @@ export async function saveSiteSkill(input: {
   ) {
     return "denied";
   }
-  const files = await readSiteFiles(db, createBlobStore(loadConfig()), found.id);
   const path = skillPath(input.slug);
+  const files = await readSiteFiles(db, createBlobStore(loadConfig()), found.id, (p) => p === path);
   const original = files?.get(path);
   if (!original) return "missing";
   const current = parseSkillMarkdown(skillDecoder.decode(original), input.slug);

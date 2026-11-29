@@ -1,8 +1,11 @@
 export { armSchedule, disarmSchedule } from "./arm";
-export { invalidateDistribution, invalidatePublishedKeys, invalidationPaths } from "./invalidate";
+export { invalidateDistribution, invalidateLive, invalidationPaths } from "./invalidate";
 export type { InvalidationSend } from "./invalidate";
 export type { PublishChecks } from "@flagstage/sitebuild";
+export { LIVE_SYNC_CONCURRENCY, readLiveState, syncLive, syncSiteLive } from "./live";
+export type { LiveState, LiveSync } from "./live";
 export {
+  ensureOutput,
   ensureSourceLayout,
   materializeOutput,
   readManifest,

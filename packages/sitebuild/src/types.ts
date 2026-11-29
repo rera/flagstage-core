@@ -1,3 +1,21 @@
+import type { ListingArticle } from "./listings";
+
+/**
+ * What a build learned that the next build can reuse instead of reading the
+ * whole site again. It is derived from the source and holds no page content.
+ */
+export interface BuildIndex {
+  version: 1;
+  /** Shared fragments each stitched file names directly, as `/_inc/...` paths. */
+  includes: Record<string, string[]>;
+  /** Shared fragments each fragment names directly. */
+  nested: Record<string, string[]>;
+  /** Listing facts for each dated HTML page. Absent when the site has no listings config. */
+  articles?: Record<string, ListingArticle>;
+  /** Public keys the listings wrote, and that replaced a page of the same name. */
+  listings: string[];
+}
+
 /**
  * Content hashes of one build's public files.
  * JSON-serializable. Keys are relative paths using `/`, with no leading slash.
@@ -41,4 +59,5 @@ export interface BuildResult {
   files: number;
   /** Output files that contained include directives. */
   stitched: number;
+  index: BuildIndex;
 }

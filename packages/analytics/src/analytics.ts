@@ -25,6 +25,42 @@ export function injectAnalytics(
     : `${stripped}${tag}`;
 }
 
+const PRIVATE_SOURCE = new Set(["_inc", "_templates", ".flagstage"]);
+
+/** True for a page a visitor can open, which is where the beacon goes. */
+export function isBeaconPage(path: string): boolean {
+  if (!path.endsWith(".html")) return false;
+  return !path.split("/").some((part) => PRIVATE_SOURCE.has(part));
+}
+
+/**
+ * Names the beacon setting a tree of pages was written under: whether it is on
+ * and where it points. A snapshot that records this stamp has the beacon on
+ * every page the way that setting calls for, so an edit only has to touch the
+ * pages it changes. A snapshot with another stamp, or none, needs every page
+ * brought up to date once.
+ */
+export function analyticsStamp(enabled: boolean, appOrigin: string): string {
+  return `v1:${enabled ? "on" : "off"}:${appOrigin}`;
+}
+
+/** The pages with the beacon set as `enabled` says. Other files are returned as they are. */
+export function withAnalytics(
+  files: ReadonlyMap<string, Uint8Array>,
+  enabled: boolean,
+  appOrigin: string,
+  siteId: string
+): Map<string, Uint8Array> {
+  const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  const next = new Map(files);
+  for (const [path, body] of files) {
+    if (!isBeaconPage(path)) continue;
+    next.set(path, encoder.encode(injectAnalytics(decoder.decode(body), appOrigin, siteId, enabled)));
+  }
+  return next;
+}
+
 export function beaconSource(appOrigin: string): string {
   const endpoint = JSON.stringify(`${appOrigin}/a/collect`);
   return `!function(){var s=document.currentScript;if(!s)return;var id=s.dataset.site;if(!id)return;var body=JSON.stringify({site:id,path:location.pathname,referrer:document.referrer||""});navigator.sendBeacon(${endpoint},new Blob([body],{type:"application/json"}))}();`;

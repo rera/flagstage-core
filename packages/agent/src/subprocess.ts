@@ -13,11 +13,13 @@ import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { frameUntrusted } from "@flagstage/ai";
+import { hashBytes, mapLimit, SOURCE_CONCURRENCY } from "@flagstage/storage";
 
 import { buildPrompt } from "./prompt";
 import { SITE_EDIT_PLUGIN_SOURCE } from "./site-tools/plugin";
 import { startSiteToolServer } from "./site-tools/server";
 import type { ToolCallRecord } from "./site-tools/run";
+import { pathsForTool, type WorkspaceSource } from "./workspace";
 
 export interface AgentRunner {
   readonly name: "subprocess";
@@ -25,10 +27,16 @@ export interface AgentRunner {
     files: Map<string, Uint8Array>,
     request: string,
     guidance?: string,
-    context?: { accountSkills?: string }
+    context?: { accountSkills?: string; source?: WorkspaceSource }
   ): Promise<{
     changed: boolean;
+    /**
+     * The edited site. With `partial`, only the files that differ from the
+     * snapshot the editor started from, and `removed` lists what it deleted.
+     */
     files: Map<string, Uint8Array>;
+    removed?: string[];
+    partial?: boolean;
     toolLog?: ToolCallRecord[];
     reply?: string;
   }>;
@@ -58,21 +66,36 @@ export async function runSubprocessEdit(input: {
   env: Record<string, string>;
   timeoutMs: number;
   skillsDir?: string;
+  /**
+   * The snapshot `files` was taken from. When it is given, `files` may be only
+   * part of the site: the edit tools bring other pages in as they need them,
+   * and the result holds only what differs from the snapshot.
+   */
+  source?: WorkspaceSource;
 }): Promise<{
   changed: boolean;
   files: Map<string, Uint8Array>;
+  removed?: string[];
+  partial?: boolean;
   toolLog: ToolCallRecord[];
   reply?: string;
 }> {
   const dir = mkdtempSync(join(tmpdir(), "flagstage-turn-"));
   let tools: Awaited<ReturnType<typeof startSiteToolServer>> | undefined;
   try {
+    const loaded = new Set<string>();
     for (const [path, body] of input.files) {
       const full = join(dir, path);
       mkdirSync(dirname(full), { recursive: true });
       writeFileSync(full, body);
+      loaded.add(path);
     }
     mkdirSync(join(dir, ".flagstage"), { recursive: true });
+    const source = input.source;
+    const partial = source !== undefined && [...source.entries.keys()].some((p) => !loaded.has(p));
+    if (source && partial) {
+      writeFileSync(join(dir, ".flagstage", "files.txt"), [...source.entries.keys()].join("\n"));
+    }
     const model = input.env.AGENT_MODEL;
     const region = input.env.AWS_REGION ?? input.env.AWS_DEFAULT_REGION;
     if (model && region) {
@@ -94,9 +117,32 @@ export async function runSubprocessEdit(input: {
     }
     // Import writes this file. Package skills are copied beside it and do not replace it.
     const siteSkill = readSiteSkill(dir);
-    const prompt = buildPrompt(input.request, siteSkill, input.guidance, input.accountSkills);
+    const prompt = buildPrompt(
+      input.request,
+      siteSkill,
+      input.guidance,
+      input.accountSkills,
+      partial
+    );
     writeFileSync(join(dir, ".flagstage", "request.md"), prompt);
-    tools = await startSiteToolServer(dir);
+    tools = await startSiteToolServer(
+      dir,
+      source && partial
+        ? async (name, toolInput) => {
+            const wanted = pathsForTool(name, toolInput, source.entries).filter(
+              (path) => !loaded.has(path)
+            );
+            await mapLimit(wanted, SOURCE_CONCURRENCY, async (path) => {
+              const body = await source.read(path);
+              if (!body) return;
+              const full = join(dir, path);
+              mkdirSync(dirname(full), { recursive: true });
+              writeFileSync(full, body);
+              loaded.add(path);
+            });
+          }
+        : undefined
+    );
     writeFileSync(
       join(dir, ".flagstage", "tool-server.json"),
       JSON.stringify({ port: tools.port, token: tools.token })
@@ -144,17 +190,35 @@ export async function runSubprocessEdit(input: {
           : `The editor exited with status ${code}.`
       );
     }
+    const hidden = (path: string) =>
+      path === "opencode.json" ||
+      path === ".opencode" ||
+      path.startsWith(`.opencode${"/"}`) ||
+      path === ".flagstage" ||
+      path.startsWith(`.flagstage${"/"}`);
+    if (source) {
+      const differing = new Map<string, Uint8Array>();
+      const present = new Set<string>();
+      for (const path of walk(dir)) {
+        if (hidden(path)) continue;
+        present.add(path);
+        const body = new Uint8Array(readFileSync(join(dir, path)));
+        if (source.entries.get(path)?.hash === hashBytes(body)) continue;
+        differing.set(path, body);
+      }
+      const removed = [...loaded].filter((path) => !hidden(path) && !present.has(path)).sort();
+      return {
+        changed: differing.size > 0 || removed.length > 0,
+        files: differing,
+        removed,
+        partial: true,
+        toolLog: tools.calls,
+        reply: assistantReply(stdout)
+      };
+    }
     const next = new Map<string, Uint8Array>();
     for (const path of walk(dir)) {
-      if (
-        path === "opencode.json" ||
-        path === ".opencode" ||
-        path.startsWith(`.opencode${"/"}`) ||
-        path === ".flagstage" ||
-        path.startsWith(`.flagstage${"/"}`)
-      ) {
-        continue;
-      }
+      if (hidden(path)) continue;
       next.set(path, new Uint8Array(readFileSync(join(dir, path))));
     }
     // The editor workspace hides .flagstage from the returned snapshot. Put the
@@ -234,6 +298,7 @@ export function subprocessRunner(options: {
         request,
         guidance,
         accountSkills: context?.accountSkills,
+        source: context?.source,
         env: options.env,
         timeoutMs: options.timeoutMs,
         skillsDir: options.skillsDir

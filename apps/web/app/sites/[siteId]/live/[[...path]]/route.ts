@@ -3,10 +3,11 @@ import { eq } from "drizzle-orm";
 import { loadConfig } from "@flagstage/config";
 import { can, loadGrants } from "@flagstage/core";
 import { site, snapshot } from "@flagstage/db";
-import { createBlobStore, publicPrefixFor, resolveRequestPath } from "@flagstage/storage";
+import { createBlobStore } from "@flagstage/storage";
 
 import { currentSession } from "../../../../../src/auth";
 import { database } from "../../../../../src/guard";
+import { servePublicFile } from "../../../../../src/public-file";
 
 export async function GET(
   _request: Request,
@@ -40,11 +41,8 @@ export async function GET(
   const storagePrefix = snaps[0]?.storagePrefix;
   if (!storagePrefix) return new Response("Not found", { status: 404 });
   const store = createBlobStore(loadConfig());
-  const prefix = await publicPrefixFor(store, storagePrefix);
   const requestPath = path && path.length > 0 ? `/${path.join("/")}` : "/";
-  const resolved = resolveRequestPath(prefix, requestPath);
-  if (!resolved.ok) return new Response("Not found", { status: 404 });
-  const object = await store.get(resolved.key);
+  const object = await servePublicFile(store, storagePrefix, requestPath);
   if (!object) return new Response("Not found", { status: 404 });
   return new Response(Buffer.from(object.body), {
     headers: { "content-type": object.contentType, "cache-control": "no-store" }

@@ -17,16 +17,20 @@ export function buildPrompt(
   request: string,
   siteSkill?: string,
   guidance?: string,
-  accountSkills?: string
+  accountSkills?: string,
+  partial = false
 ): string {
   const account = accountSkills?.trim() ? `${accountSkills.trim()}\n\n` : "";
   const skill = siteSkill?.trim() ? `${siteSkill.trim()}\n\n` : "";
   const retry = guidance?.trim() ? `\n${guidance.trim()}\n` : "";
+  const scope = partial
+    ? `\nThis directory holds part of the site. .flagstage/files.txt lists every file. read_page and find_pages bring other pages in, and a tool without a glob looks at every page. The editor's own search sees only the pages already here.\n`
+    : "";
   return `You are editing a static website in this directory.
 
 ${account}${skill}Tools: find_pages, read_page, edit_include, set_meta, retag, replace_text, list_links.
 Prefer edit_include when the same block is on many pages. A tool previews until you pass its apply id.
-
+${scope}
 ${frameUntrusted(request, "change request")}
 
 Rules:

@@ -88,13 +88,13 @@ export class FsBlobStore implements BlobStore {
     await this.writeMeta(meta);
   }
 
-  async copy(fromKey: string, toKey: string): Promise<void> {
+  async copy(fromKey: string, toKey: string, options?: { contentType?: string }): Promise<void> {
     const from = this.pathFor(fromKey);
     const to = this.pathFor(toKey);
     await mkdir(dirname(to), { recursive: true });
     await copyFile(from, to);
     const meta = await this.readMeta();
-    meta[toKey] = meta[fromKey] ?? contentTypeForKey(toKey);
+    meta[toKey] = options?.contentType ?? meta[fromKey] ?? contentTypeForKey(toKey);
     await this.writeMeta(meta);
   }
 }
