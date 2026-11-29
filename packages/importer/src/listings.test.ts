@@ -605,6 +605,56 @@ describe("measured lists on the Pagination plugin", () => {
     }
   });
 
+  it("orients the pager by the site's numbering when the template comes from a list numbered the other way", async () => {
+    const blog = newestFirst(40, 10, "Blog", "/blog", {
+      path: (n) => (n === 1 ? "blog/index.html" : `blog/page/${n}/index.html`),
+      href: (n) => (n === 1 ? "/blog/" : `/blog/page/${n}/`)
+    });
+    const notesPage = (path: string, ids: number[], older: number | null, newer: number | null) =>
+      pageFile(
+        path,
+        shell(
+          "Notes",
+          "/notes",
+          `<main><h1>Notes</h1>${ids
+            .map(
+              (id) =>
+                `<article class="story-card"><h2><a href="/stories/${id}">Story ${id}</a></h2><p class="dek">Deck ${id}</p></article>`
+            )
+            .join(
+              ""
+            )}${pager(older ? `/notes/page/${older}/` : null, newer ? `/notes/page/${newer}/` : null)}</main>`
+        )
+      );
+    const notes = [1, 2, 3, 4].map((n) =>
+      notesPage(
+        `notes/page/${n}/index.html`,
+        Array.from({ length: 10 }, (_, i) => n * 10 - i),
+        n > 1 ? n - 1 : null,
+        n < 4 ? n + 1 : null
+      )
+    );
+    notes.push(
+      notesPage(
+        "notes/index.html",
+        Array.from({ length: 10 }, (_, i) => 40 - i),
+        3,
+        null
+      )
+    );
+    const { result } = await run([...stories(40), ...blog, ...notes]);
+    const settings = listingsOf(result);
+    expect(settings.numbering).toBe("fresh");
+    expect(settings.groups.map((group) => group.base)).toEqual(["/blog", "/notes"]);
+
+    const { out } = build(result);
+    const blogLanding = readFileSync(join(out, "blog/index.html"), "utf8");
+    expect(blogLanding).toMatch(/<a [^>]*href="\/blog\/page\/2\/"[^>]*>Older<\/a>/);
+    const notesSecond = readFileSync(join(out, "notes/page/2/index.html"), "utf8");
+    expect(notesSecond).toMatch(/<a [^>]*href="\/notes\/page\/3\/"[^>]*>Older<\/a>/);
+    expect(notesSecond).toMatch(/<a [^>]*href="\/notes\/"[^>]*>Newer<\/a>/);
+  });
+
   it("leaves the plugin entry and the crawled lists alone when a person set Pagination by hand", async () => {
     const pages = [
       ...stories(25),

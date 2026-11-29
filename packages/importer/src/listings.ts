@@ -216,7 +216,7 @@ export async function analyzeListings(
   const notes: FidelityItem[] = [];
   const groups: Group[] = [];
   const bases = new Set<string>();
-  let templateHtml: string | null = null;
+  let templateFamily: Measured | null = null;
   let templateScore = -1;
 
   const add = (family: Measured, batch: Measured[], token: "{section}" | "{tag}" | null) => {
@@ -231,10 +231,10 @@ export async function analyzeListings(
       }
     }
     groups.push({ list, families: batch });
-    const built = templateFor(family);
-    if (built.score > templateScore) {
-      templateScore = built.score;
-      templateHtml = built.template;
+    const score = family.pages.reduce((sum, page) => sum + page.linked.length, 0);
+    if (score > templateScore) {
+      templateScore = score;
+      templateFamily = family;
     }
   };
 
@@ -284,7 +284,9 @@ export async function analyzeListings(
   notes.sort((a, b) => a.page.localeCompare(b.page) || a.detail.localeCompare(b.detail));
   return {
     settings: result.settings,
-    templateHtml,
+    templateHtml: templateFamily
+      ? templateFor(templateFamily, keepsNumbers(templateFamily, result.settings.numbering))
+      : null,
     removePaths: [...remove].sort(),
     redirects: dedupeRedirects(redirects),
     notes
@@ -331,14 +333,17 @@ function listFor(family: Measured, token: "{section}" | "{tag}" | null): Measure
   };
 }
 
-function templateFor(family: Measured): { template: string; score: number } {
+/**
+ * The listing template every list shares. Its pager links are oriented by the
+ * site's numbering: a family that cannot keep its numbers counts from the
+ * other end there, so its crawled pager points the other way.
+ */
+function templateFor(family: Measured, keeps: boolean): string {
   const run = runForSelector(family.example, family.selector) ?? family.example.run;
   const found = family.example.pager;
-  const pager = family.inverted ? { ...found, prev: found.next, next: found.prev } : found;
-  return {
-    template: ensurePager(buildTemplate(family.example.html, run, pager)),
-    score: family.pages.reduce((sum, page) => sum + page.linked.length, 0)
-  };
+  const pager =
+    family.inverted === keeps ? { ...found, prev: found.next, next: found.prev } : found;
+  return ensurePager(buildTemplate(family.example.html, run, pager));
 }
 
 /** With stable numbering page 1 is the oldest, and with fresh numbering it is the newest. */
