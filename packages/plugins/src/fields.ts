@@ -67,11 +67,7 @@ function parse(template: string): Node[] {
     if (start > cursor) list.push({ kind: "text", text: template.slice(cursor, start) });
     cursor = start + match[0].length;
     if (body.startsWith("#if ") || body.startsWith("#unless ") || body.startsWith("#each ")) {
-      const kind = body.startsWith("#each")
-        ? "each"
-        : body.startsWith("#unless")
-          ? "unless"
-          : "if";
+      const kind = body.startsWith("#each") ? "each" : body.startsWith("#unless") ? "unless" : "if";
       const name = body.slice(body.indexOf(" ") + 1).trim();
       if (!NAME.test(name)) throw new TemplateError(`Not a field name: ${match[0]}`);
       const node: Node =

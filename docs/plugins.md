@@ -597,7 +597,7 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 | `seo`           | SEO                 | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts |
 | `redirects`     | Redirects           | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves     |
 | `related`       | Related content     | Related and recommended pages, from references first, then shared terms                                  |
-| `curated`       | Curated collections | Lists an editor pins by hand: a lead and top items                                                        |
+| `curated`       | Curated collections | Lists an editor pins by hand: a lead and top items                                                       |
 | `archives`      | Taxonomy archives   | A page for every term of a taxonomy, for the collections that opt in                                     |
 | `live`          | Live feed           | Newest-first feed and poller for posts that publish often, like a live blog                              |
 | `origin-routes` | Origin routes       | Selected paths, such as `/app/*`, that stay on an existing app origin                                    |
