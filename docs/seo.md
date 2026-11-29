@@ -22,10 +22,11 @@ To set a page's own values, ask the editor. It has two tools, `seo_get_page` and
 
 ## Imported sites
 
-The import runs two steps over every page (see `IMPORT_HTML_STEPS`): images, then SEO.
+The import runs two steps over every page (see `IMPORT_HTML_STEPS`): images, then SEO. They run after shared blocks are pulled out into `_inc/`, so a page may hold an include directive where a shared header or head tag was.
 
 - The source's titles, descriptions, canonicals, robots tags, and JSON-LD are kept as written.
 - The SEO step fills what the source left out and a person may want to edit: the title, the description, and `og:title`, `og:description`, and `og:type`. They are written into the page.
+- A page whose `<head>` holds an include directive is left for the publish, because the tags the include stands for cannot be seen from the page. The publish sees the finished page and fills what is still missing.
 - It writes nothing that depends on the site's address: no canonical, no `og:url`, no absolute image address, no structured data. The address can change after an import, and a publish adds all of those from `origin`.
 - Discovery sets `origin` from the home page's canonical link (or else the address most canonical links name, or else the address the site was imported from) and `productionHosts` to its host. It is the site's primary domain until someone changes it on the SEO page.
 

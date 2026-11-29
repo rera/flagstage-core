@@ -31,6 +31,7 @@ export type EnhanceMode = "import" | "publish";
 const TITLE = /<title\b([^>]*)>([\s\S]*?)<\/title\s*>/i;
 const TITLE_TEXT = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i;
 const HEAD_END = /<\/head\s*>/i;
+const INCLUDE = /<!--#include\b/i;
 
 function metaTag(kind: "name" | "property", key: string, value: string): string {
   return `<meta ${kind}="${key}" content="${escapeHtml(value)}">`;
@@ -55,6 +56,9 @@ export function enhanceHtml(
   const headEnd = HEAD_END.exec(html);
   if (!headEnd || !isHtmlPath(path) || isErrorPage(path) || isPrivatePath(path)) return html;
   const head = html.slice(0, headEnd.index);
+  // An import sees a shared head element as an include directive, and the tags
+  // it stands for could be any of the ones added here. A publish sees them.
+  if (mode === "import" && INCLUDE.test(head)) return html;
   const url = publicUrl(path);
   const seo = readFacts(path, html, settings);
   const meta = metaMap(html);

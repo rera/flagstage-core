@@ -8,6 +8,7 @@ import { PLUGINS_PATH, emptyAssetMap, parsePluginsFile } from "@flagstage/plugin
 import { buildSite } from "@flagstage/sitebuild";
 
 import { discoverForImport } from "./discovery";
+import { extractSharedBlocks } from "./extract";
 import { IMPORT_HTML_STEPS, runHtmlSteps } from "./html-steps";
 import type { CapturedFile, ImportResult } from "./types";
 
@@ -182,5 +183,45 @@ describe("SEO in an import", () => {
     expect(sitemap).toContain(`<loc>${SOURCE}/news/kept/</loc>`);
     expect(sitemap).not.toContain("/about/");
     expect(read("robots.txt")).toContain(`Sitemap: ${SOURCE}/sitemap.xml`);
+  });
+
+  it("runs after shared blocks leave the pages, and never repeats a tag a shared block carries", () => {
+    const shared =
+      '<meta name="description" content="Acme Harbor, ferries and moorings since 1904"><meta property="og:type" content="website"><meta name="twitter:card" content="summary">';
+    const pages = Array.from({ length: 8 }, (_, i) =>
+      file(
+        `p${i}/index.html`,
+        html(
+          shared,
+          `<header><a href="/">Home</a> <a href="/visit/">Visit</a></header><main><h1>Page ${i}</h1><p>${PARAGRAPH} ${i}</p></main><footer>Acme Harbor footer</footer>`
+        )
+      )
+    );
+    const base = result();
+    const extracted = extractSharedBlocks({ ...base, pages });
+    const includes = extracted.pages.filter((item) => item.path.startsWith("_inc/"));
+    expect(includes.length).toBeGreaterThan(0);
+    const stepped = runHtmlSteps(
+      extracted,
+      { sourceUrl: SOURCE, assets: emptyAssetMap(), canMakeVariants: false },
+      IMPORT_HTML_STEPS
+    );
+    const root = mkdtempSync(join(tmpdir(), "import-seo-shared-"));
+    roots.push(root);
+    const src = join(root, "src");
+    const built = join(root, "out");
+    for (const item of stepped.pages) {
+      const abs = join(src, item.path);
+      mkdirSync(dirname(abs), { recursive: true });
+      writeFileSync(abs, item.body);
+    }
+    buildSite({ sourceDir: src, outputDir: built });
+    for (let i = 0; i < 8; i += 1) {
+      const out = readFileSync(join(built, `p${i}/index.html`), "utf8");
+      expect(out.match(/name="description"/g)).toHaveLength(1);
+      expect(out.match(/property="og:type"/g)).toHaveLength(1);
+      expect(out.match(/name="twitter:card"/g)).toHaveLength(1);
+      expect(out).toContain(`<title>Page ${i}</title>`);
+    }
   });
 });

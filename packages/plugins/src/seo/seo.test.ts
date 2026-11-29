@@ -275,6 +275,21 @@ describe("the import step's share of the work", () => {
     expect(enhanceHtml(done, "a.html", settings(), "import")).toBe(done);
   });
 
+  it("adds nothing while the head holds an include, because the tags it stands for are not visible", () => {
+    const shared = bare(
+      "<h1>Harbor hours</h1><p>" + PARAGRAPH + "</p>",
+      '<!--#include virtual="/_inc/head-meta.html" -->'
+    );
+    expect(enhanceHtml(shared, "visit/index.html", settings(), "import")).toBe(shared);
+    const published = enhanceHtml(
+      shared.replace(/<!--#include[^>]*-->/, '<meta name="description" content="Shared">'),
+      "visit/index.html",
+      settings(),
+      "publish"
+    );
+    expect(published.match(/name="description"/g)).toHaveLength(1);
+  });
+
   it("does not repeat in the publish what it already put in the source", () => {
     const imported = enhanceHtml(source, "visit/index.html", settings(), "import");
     const published = enhanceHtml(imported, "visit/index.html", settings(), "publish");
