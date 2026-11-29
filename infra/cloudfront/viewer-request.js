@@ -2,11 +2,12 @@
 // Hostname keys have no slash. Redirect keys are the hostname plus the path.
 // A query string is part of the key, sorted and encoded, so /?p=ID matches.
 // Plugin edge rules are keys that start with "@" and carry the hostname:
-// "@e:host" lists the kinds present, "@r:host/path" is a redirect "status target",
-// "@w:host/path" a rewrite, "@q:host/path" JSON query-string rewrites, and
-// "@o:host" JSON origin routes. An origin route passes the request to another
-// origin and wins over every other rule. It matches the URI as sent, not decoded,
-// as the stack's CloudFront path patterns do.
+// "@e:host" lists the kinds present, "@r:host/path" is a redirect "status target"
+// ("301q" keeps the query string), "@p:host/dir/" one for "/dir/*" with $1 the
+// rest of the path, "@w:host/path" a rewrite, "@q:host/path" JSON query-string
+// rewrites, and "@o:host" JSON origin routes. An origin route passes the request
+// to another origin and wins over every other rule. It matches the URI as sent,
+// not decoded, as the stack's CloudFront path patterns do.
 // ROUTE_ORIGINS is true only in the copy on the stack's uncached origin route
 // behaviors. A cached behavior keys on the URI alone, and a routed request keeps
 // its URI, so routing there could fill another site's cache entry.
@@ -179,15 +180,53 @@ function redirectTo(status, target) {
   };
 }
 
+function storedRedirect(raw, capture, qs) {
+  var space = raw.indexOf(" ");
+  if (space < 1) return null;
+  var head = raw.substring(0, space);
+  var status = parseInt(head, 10);
+  if (!STATUS_TEXT[status]) return null;
+  var target = raw.substring(space + 1);
+  if (capture !== null) {
+    target = target.split("$1").join(capture);
+  }
+  target = target.replace(/[^\x21-\x7e]/g, function (char) {
+    return encodeURIComponent(char);
+  });
+  if (target.charAt(0) === "/") target = target.replace(/^[\/\\]{2,}/, "/");
+  if (head.indexOf("q") !== -1) {
+    var query = encodePairs(queryPairs(qs));
+    if (query) target += (target.indexOf("?") === -1 ? "?" : "&") + query;
+  }
+  return redirectTo(status, target);
+}
+
+// Look up each directory of the path, longest first, from the deepest stored
+// prefix, whose slash count follows the letters in "@e:host".
+async function prefixRedirect(host, rawPath, qs, deepest) {
+  var parts = rawPath.split("/");
+  for (var n = Math.min(parts.length - 1, deepest); n > 0; n--) {
+    var prefix = parts.slice(0, n).join("/") + "/";
+    var raw = await kvGet("@p:" + host + prefix);
+    if (raw) {
+      var response = storedRedirect(raw, rawPath.substring(prefix.length), qs);
+      if (response) return response;
+    }
+  }
+  return null;
+}
+
 // Returns a response for a redirect, a path to serve instead, or null.
-async function applyEdge(flags, host, path, qs) {
+async function applyEdge(flags, host, path, qs, rawPath) {
   var trimmed = trimSlash(path);
   var raw;
   if (flags.indexOf("r") !== -1) {
-    raw = await kvGet("@r:" + host + trimmed);
-    var space = raw.indexOf(" ");
-    if (space > 0)
-      return { response: redirectTo(Number(raw.substring(0, space)), raw.substring(space + 1)) };
+    var exact = storedRedirect(await kvGet("@r:" + host + trimmed), null, qs);
+    if (exact) return { response: exact };
+  }
+  if (flags.indexOf("p") !== -1) {
+    var pattern = await prefixRedirect(host, rawPath, qs, parseInt(flags.replace(/\D/g, ""), 10));
+    if (pattern) return { response: pattern };
   }
   if (flags.indexOf("w") !== -1) {
     raw = await kvGet("@w:" + host + trimmed);
@@ -270,7 +309,7 @@ async function handler(event) {
   var target = await redirectTarget(host, path, request.querystring);
   if (target) return moved(target);
   if (flags) {
-    var edge = await applyEdge(flags, host, path, request.querystring);
+    var edge = await applyEdge(flags, host, path, request.querystring, request.uri);
     if (edge && edge.response) return edge.response;
     if (edge && edge.uri) {
       uri = edge.uri.charAt(0) === "/" ? edge.uri : "/" + edge.uri;

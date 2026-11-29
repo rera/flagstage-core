@@ -611,7 +611,7 @@ export async function undoEditAction(formData: FormData) {
 export async function addDomainAction(formData: FormData) {
   const principal = await requirePrincipal();
   const siteId = String(formData.get("siteId") ?? "");
-  if (!(await allowedSite(principal, siteId, "domain.manage"))) redirect("/no-access");
+  if (!(await allowedSite(principal, siteId, "site.domains"))) redirect("/no-access");
   const config = loadConfig();
   const hostname = normalizeHostname(String(formData.get("hostname") ?? ""));
   if (!isValidHostname(hostname)) redirect(await siteHref(siteId, "/settings/domain"));
@@ -702,7 +702,7 @@ export async function saveEditSettingsAction(formData: FormData) {
 export async function recheckDomainAction(formData: FormData) {
   const principal = await requirePrincipal();
   const siteId = String(formData.get("siteId") ?? "");
-  if (!(await allowedSite(principal, siteId, "domain.manage"))) redirect("/no-access");
+  if (!(await allowedSite(principal, siteId, "site.domains"))) redirect("/no-access");
   const domainId = String(formData.get("domainId") ?? "");
   const rows = await database()
     .select()

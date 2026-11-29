@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 
 import { can } from "@flagstage/core";
 import { getPlugin } from "@flagstage/plugins";
@@ -13,6 +13,7 @@ import {
   setPluginSecretAction
 } from "../../../../../../../../src/plugin-actions";
 import {
+  DOMAIN_PLUGIN_IDS,
   loadSitePlugins,
   manageAction,
   readAction
@@ -55,6 +56,10 @@ export default async function PluginPage({
   const query = await searchParams;
   const { principal, site: found } = await requireSite(accountSlug, siteId);
   const base = `/a/${accountSlug}/sites/${found.id}`;
+  if (DOMAIN_PLUGIN_IDS.includes(pluginId)) {
+    const tab = pluginId === "redirects" ? "redirects" : "routing";
+    redirect(`${base}/settings/domain?tab=${tab}`);
+  }
   const { rows } = await loadSitePlugins({ siteId: found.id, base });
   const row = rows.find((item) => item.id === pluginId);
   const plugin = getPlugin(pluginId);

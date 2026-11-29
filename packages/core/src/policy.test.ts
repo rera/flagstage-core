@@ -27,7 +27,7 @@ function principal(partial: Partial<Principal>): Principal {
 const protectedActions = [
   "site.edit",
   "site.publish",
-  "domain.manage",
+  "site.domains",
   "site.people",
   "skill.edit",
   "skill.read",
@@ -44,7 +44,7 @@ const matrix: Record<string, Record<(typeof protectedActions)[number], boolean>>
   owner: {
     "site.edit": true,
     "site.publish": true,
-    "domain.manage": true,
+    "site.domains": true,
     "site.people": true,
     "skill.edit": true,
     "skill.read": true,
@@ -53,7 +53,7 @@ const matrix: Record<string, Record<(typeof protectedActions)[number], boolean>>
   editor: {
     "site.edit": true,
     "site.publish": true,
-    "domain.manage": false,
+    "site.domains": false,
     "site.people": false,
     "skill.edit": true,
     "skill.read": true,
@@ -62,7 +62,7 @@ const matrix: Record<string, Record<(typeof protectedActions)[number], boolean>>
   viewer: {
     "site.edit": false,
     "site.publish": false,
-    "domain.manage": false,
+    "site.domains": false,
     "site.people": false,
     "skill.edit": false,
     "skill.read": true,
@@ -71,7 +71,7 @@ const matrix: Record<string, Record<(typeof protectedActions)[number], boolean>>
   analyst: {
     "site.edit": false,
     "site.publish": false,
-    "domain.manage": false,
+    "site.domains": false,
     "site.people": false,
     "skill.edit": false,
     "skill.read": true,
@@ -92,7 +92,7 @@ describe("can()", () => {
       memberships: [{ accountId: account, role: "account_admin" }]
     });
     expect(can(user, "member.manage", { accountId: account })).toBe(true);
-    expect(can(user, "domain.manage", { accountId: account })).toBe(true);
+    expect(can(user, "site.domains", { accountId: account })).toBe(true);
     expect(can(user, "site.publish", { accountId: account })).toBe(true);
     expect(can(user, "org.manage", { accountId: account })).toBe(false);
     expect(can(user, "member.manage", { accountId: "other" })).toBe(false);
@@ -123,7 +123,7 @@ describe("can()", () => {
     expect(can(user, "site.manage", { accountId: account })).toBe(false);
     expect(can(user, "site.publish", { accountId: account })).toBe(false);
     expect(can(user, "member.manage", { accountId: account })).toBe(false);
-    expect(can(user, "domain.manage", { accountId: account })).toBe(false);
+    expect(can(user, "site.domains", { accountId: account })).toBe(false);
     expect(can(user, "skill.edit", { accountId: account, siteId: site })).toBe(false);
     expect(can(user, "site.people", { accountId: account, siteId: site })).toBe(false);
     expect(can(user, "org.manage", { accountId: account })).toBe(false);
@@ -154,7 +154,7 @@ describe("can()", () => {
     });
     expect(can(user, "site.edit", { accountId: account, siteId: site })).toBe(true);
     expect(can(user, "site.edit", { accountId: account, siteId: "other" })).toBe(false);
-    expect(can(user, "domain.manage", { accountId: account, siteId: site })).toBe(false);
+    expect(can(user, "site.domains", { accountId: account, siteId: site })).toBe(false);
   });
 
   it("denies a user with no account", () => {
