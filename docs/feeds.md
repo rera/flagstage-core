@@ -65,7 +65,7 @@ The feeds read the same index the other plugins use: the path, URL, title, descr
 
 - **Navigation** is read from the first `<nav>` in the `header` include (`_inc/header.html` by default), or from the whole include when it has no `<nav>`. A list becomes items, and a nested list becomes `children`, down to three levels. A link with no real address (`#`, `javascript:`) is dropped. The `active` and `aria-current` marks the build adds to a page are not part of an include and are not in the feed.
 - **Footer** is read from the `footer` include. Each list or `<nav>` becomes a group, titled by the heading before it or by the `<nav>`'s `aria-label`. Links outside a list become one group with no title. `text` holds the remaining text, one line per paragraph.
-- **Alerts** come from the plugin's `alerts` setting, which is stored for the site. Each has an `id`, a `message`, a `level` of `info`, `warning`, or `critical`, an optional `href`, and an optional window, `startsAt` and `endsAt`. The feed lists every alert with its window. It does not drop one that has ended, because the file is built when the site is published and not when it is read. The front end picks the ones that apply.
+- **Alerts** come from the plugin's `alerts` setting, which is stored for the site. Each has a unique `id`, a `message`, a `level` of `info`, `warning`, or `critical`, an optional `href`, and an optional window, `startsAt` and `endsAt`. The feed lists every alert with its window. It does not drop one that has ended, because the file is built when the site is published and not when it is read. The front end picks the ones that apply.
 
 A nested include inside the header or footer is filled in first. A missing include gives an empty menu or footer, not an error.
 
