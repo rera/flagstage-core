@@ -2,14 +2,34 @@
 
 # Deploy on AWS
 
-Edit `flagstage.config.json`, then run `./deploy.sh`. The script deploys the CloudFormation template. `ImageUri` defaults to `public.ecr.aws/rera/flagstage-core:0.1.0`. `LambdaImageUri` defaults to `public.ecr.aws/rera/flagstage-core:0.1.0-lambda`. `./deploy.sh --build` builds both images and pushes them to ECR in your account. Delegate the domain to the name servers the stack prints. Nothing in this repository runs that script. A GitHub release attaches the same template and puts a Launch stack link in the notes.
+Edit `flagstage.config.json`, then run `./deploy.sh`. The script deploys the CloudFormation template. Delegate the domain to the name servers the stack prints, unless you pass your own hosted zone. Nothing in this repository runs that script.
+
+## Container images
+
+No public image is released yet, so the template has no default for `ImageUri` or `LambdaImageUri`. Both are required. A deploy that leaves one out fails at parameter validation, before anything is created, and the message names the parameter. The same goes for an empty value or one with a space in it.
+
+`./deploy.sh` stops with a message of its own when it has no images. Give it one of these:
+
+```bash
+./deploy.sh --build
+```
+
+builds both images from this checkout and pushes them to an ECR repository in your account, then deploys them. Or deploy images you already pushed to ECR in the same account and region:
+
+```bash
+IMAGE_URI=123456789012.dkr.ecr.<region>.amazonaws.com/flagstage:abc1234 \
+LAMBDA_IMAGE_URI=123456789012.dkr.ecr.<region>.amazonaws.com/flagstage:abc1234-lambda \
+./deploy.sh
+```
+
+The Lambda image is the `lambda` target of `docker/Dockerfile`, tagged beside the web image. To ship your own config, brand, and plugins without rebuilding Core, build both images as [consumer images](../consumer-images.md) on top of Core's.
 
 Deploy the stack in us-east-1. CloudFront can only use a certificate from that region. The example config uses us-east-1.
 
 The stack creates:
 
-- A Route 53 hosted zone for `domain`, and the NS records to delegate.
-- An ACM certificate for the domain and `*.domain`, validated in that zone.
+- A Route 53 hosted zone for `domain`, and the NS records to delegate. Skipped when you pass `HostedZoneId`. See [Existing hosted zone and certificate](#existing-hosted-zone-and-certificate).
+- An ACM certificate for the domain and `*.domain`, validated in that zone. Skipped when you pass `CertificateArn`.
 - A VPC with two public and two private subnets, no NAT gateway.
 - One Fargate service for the web container, 1 vCPU and 2 GB, always on, with 100 GB of ephemeral disk. Go live downloads the snapshot onto that disk. Chat is one Lambda with 10 GB of ephemeral disk (the Lambda maximum; the default 512 MB is too small for the same download). Imports are one-off tasks in the same cluster, 2 vCPU and 4 GB, on the public subnets.
 - An application load balancer for the app hostname.
@@ -23,6 +43,28 @@ The stack creates:
 - A log group.
 
 The app is `https://{domain}`. A published site is `https://{slug}.{domain}`.
+
+## Existing hosted zone and certificate
+
+By default the stack creates a hosted zone and a certificate, so the domain has to be delegated to the new name servers before the certificate validates and the stack comes up. An account that already has a zone, such as a subdomain zone under an existing parent that is already delegated, can skip both with two optional parameters. Leave a parameter empty for the default.
+
+| Parameter        | Value                                                             | Effect                                                                                                                                         |
+| ---------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `HostedZoneId`   | The id of a public Route 53 zone, such as `Z0123456789ABCDEFGHIJ` | No zone is created. The alias, wildcard, certificate validation, and DKIM records go into that zone. The `NameServers` output is not produced. |
+| `CertificateArn` | An issued ACM certificate ARN, in the stack's region              | No certificate is created. CloudFront and the load balancer use that one.                                                                      |
+
+`./deploy.sh` passes them from `HOSTED_ZONE_ID` and `CERTIFICATE_ARN`:
+
+```bash
+HOSTED_ZONE_ID=Z0123456789ABCDEFGHIJ ./deploy.sh --build
+```
+
+Before you use them:
+
+- The zone has to be authoritative for `domain` on the public internet. A zone that exists but is not delegated passes template validation and never validates the certificate.
+- The zone must not already hold a record for `domain`, `*.domain`, or the three SES DKIM names. The stack creates them, and CloudFormation fails the stack when they exist.
+- A certificate you bring has to cover both `domain` and `*.domain`, and has to be in the region you deploy the stack to, which is the region named at the top of this page and the only one CloudFront reads certificates from. The same certificate serves the load balancer.
+- Choose at the first deploy. Adding `HostedZoneId` to a stack that created its own zone deletes that zone and its name servers. Adding `CertificateArn` replaces the created certificate on CloudFront and the load balancer. Give the same values on every deploy, as with the origin route paths.
 
 ## Algolia-compatible endpoints
 

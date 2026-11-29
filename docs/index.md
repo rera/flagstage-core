@@ -20,6 +20,7 @@ Flagstage Core is the self-hosted edition. An organization runs accounts. An acc
 | [Write your own importer](importers.md)          | Register a source and its detector          |
 | [Contentful importer](contentful-importer.md)    | Import a Contentful space                   |
 | [Consume Core as packages](packages.md)          | Published packages, site-private plugins    |
+| [Consumer images](consumer-images.md)            | Your config and brand on a Core image       |
 | [Write a plugin](plugins.md)                     | Hooks, settings, secrets, and discovery     |
 | [Images](images.md)                              | Sizes, modern formats, and lazy loading     |
 | [Alerts](alerts.md)                              | Site-wide notices and their JSON file       |

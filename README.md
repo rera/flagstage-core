@@ -11,7 +11,7 @@ Flagstage Core is self-hosted software for a team that runs many accounts and ma
 ## Quickstart
 
 1. Edit `flagstage.config.json`. Set the domain, the organization name, the first admin email, the Bedrock model id, the region, and the SES from-address. Logo and brand live in that file too.
-2. Use a release, or fork and customize. A release's notes include a Launch stack link for the CloudFormation template, with the public image pinned as `ImageUri`. From a checkout, `./deploy.sh` deploys that same public image (`public.ecr.aws/rera/flagstage-core:0.1.0`). `./deploy.sh --build` builds the image and pushes it to your own ECR. Deploy in us-east-1 so CloudFront can use the certificate.
+2. Use a release, or fork and customize. No public image is released yet, and the template has no default `ImageUri` or `LambdaImageUri`. From a checkout, `./deploy.sh --build` builds both images and pushes them to your own ECR, then deploys. To deploy images you already pushed, set `IMAGE_URI` and `LAMBDA_IMAGE_URI`. A deploy without images stops with a message. See [Deploy on AWS](docs/self-hosting/aws.md), which also says which region to deploy in.
 3. Delegate the domain to the name servers the script prints.
 
 The app is `https://{domain}`. A published site is `https://{slug}.{domain}`, served from S3 through CloudFront. The web log prints a one-time sign-in link for `adminEmail`. A first run has no accounts and no sites.
@@ -95,7 +95,7 @@ git add core
 
 Replace `vX.Y.Z` with the tag. The parent repository records that commit. To upgrade, fetch the new tag, check it out, and commit the submodule pointer again.
 
-Keep `flagstage.config.json` in the downstream repository. The image copies that filename from the build context, so copy the downstream file over a throwaway build directory. Do not commit it into the submodule.
+Keep `flagstage.config.json` in the downstream repository. Do not commit it into the submodule. The simplest way to use it is a thin image `FROM` the Core image, with the config, `brand/`, and plugins copied in and `FLAGSTAGE_CONFIG` set, so Core is not rebuilt. See [Consumer images](docs/consumer-images.md). Building Core again from a copy of the submodule with the downstream config copied over the root file, as below, also works.
 
 ```bash
 rm -rf /tmp/flagstage-build

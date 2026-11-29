@@ -7,7 +7,7 @@ Read `CHANGELOG.md` before you roll forward. [0.1.0](../CHANGELOG.md) is unrelea
 ## Application
 
 1. Pin an image tag or a git revision. Do not deploy `latest` and then expect to know what you are running.
-2. Run `./deploy.sh` again. It deploys the public image pinned in that version's template. A fork that built its own image runs `./deploy.sh --build`.
+2. Run `./deploy.sh` again. There is no published image yet, so build and push your own with `./deploy.sh --build`, or pass `IMAGE_URI` and `LAMBDA_IMAGE_URI` for images you already pushed. See [Deploy on AWS](self-hosting/aws.md#container-images).
 3. The new web container applies migrations at startup, behind one Postgres advisory lock, before it serves traffic. Chat and import tasks do not migrate.
 4. Wait until `GET /api/ready` returns 200. `/api/health` only means the process is up. `/api/ready` means it can reach the database.
 
