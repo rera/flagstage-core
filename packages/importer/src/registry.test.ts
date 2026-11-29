@@ -5,6 +5,8 @@ import {
   WORDPRESS_IMPORTER_ID,
   getImporter,
   listImporters,
+  CONTENTFUL_IMPORTER_ID,
+  detectImporter,
   publicImporter,
   registerImporter
 } from "./index";
@@ -17,6 +19,19 @@ describe("importer registry", () => {
     expect(await publicImporter.detect("https://example.com", async () => null)).toBeNull();
     expect(getImporter(WORDPRESS_IMPORTER_ID).label).toBe("WordPress");
     expect(listImporters()).toEqual(expect.arrayContaining(["public", "wordpress"]));
+  });
+
+  it("registers Contentful by name and never picks it from an address", async () => {
+    expect(getImporter(CONTENTFUL_IMPORTER_ID).label).toBe("Contentful");
+    expect(listImporters()).toContain("contentful");
+    const choice = await detectImporter("https://www.pga.com", async () => ({
+      status: 200,
+      body: new TextEncoder().encode(
+        '<img src="https://images.ctfassets.net/56u5qdsjym8c/a/b/c.jpg">'
+      ),
+      contentType: "text/html"
+    }));
+    expect(choice.id).toBe("public");
   });
 
   it("replaces a source when the same id is registered again", () => {

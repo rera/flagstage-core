@@ -1,4 +1,5 @@
 export { readImportCaps } from "./caps";
+export { defaultFetch } from "./fetch-page";
 export {
   crawlSite,
   CRAWLER_USER_AGENT,
@@ -20,6 +21,7 @@ export {
 } from "./discover";
 export { extractSharedBlocks } from "./extract";
 export { PUBLIC_IMPORTER_ID, publicImporter } from "./importers/public";
+export * from "./contentful";
 export { WORDPRESS_IMPORTER_ID, wordpressImporter } from "./importers/wordpress";
 export {
   DRIFT_MANIFEST_PATH,
@@ -36,11 +38,13 @@ export type {
   ImportStage,
   Importer,
   ImporterChoice,
-  ImporterMatch
+  ImporterMatch,
+  PreviousSource
 } from "./interface";
 export { approveImport, storeImport } from "./persist";
 export { detectImporter, getImporter, listImporters, registerImporter } from "./registry";
 export { runImport } from "./run";
+export { isSealed, openSecret, sealSecret } from "./secrets";
 export type {
   CapturedFile,
   FidelityItem,

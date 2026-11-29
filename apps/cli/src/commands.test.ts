@@ -67,6 +67,44 @@ function memoryStore(): BlobStore {
 }
 
 describe("flagstage commands", () => {
+  it("parses a Contentful import and dry run", () => {
+    expect(
+      parseCommand([
+        "import",
+        "https://www.pga.com",
+        "--account",
+        "pga",
+        "--source",
+        "contentful",
+        "--config",
+        "pga.json",
+        "--site",
+        "site-1"
+      ])
+    ).toEqual({
+      kind: "import",
+      url: "https://www.pga.com",
+      account: "pga",
+      name: undefined,
+      source: "contentful",
+      configFile: "pga.json",
+      site: "site-1"
+    });
+    expect(
+      parseCommand([
+        "contentful",
+        "dry-run",
+        "--url",
+        "https://www.pga.com",
+        "--config",
+        "pga.json"
+      ])
+    ).toEqual({ kind: "contentful-dry-run", url: "https://www.pga.com", configFile: "pga.json" });
+    expect(() => parseCommand(["contentful", "dry-run", "--config", "pga.json"])).toThrow(
+      /flagstage contentful dry-run/
+    );
+  });
+
   it("parses admin, account, and import", () => {
     expect(parseCommand(["admin", "add", "--email", "ops@example.com", "--name", "Ops"])).toEqual({
       kind: "admin-add",

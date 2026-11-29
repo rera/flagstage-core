@@ -8,7 +8,8 @@ export type InstalledImporter = {
 
 const detects: Record<string, string> = {
   public: "Public websites",
-  wordpress: "WordPress sites"
+  wordpress: "WordPress sites",
+  contentful: "Chosen by name. It reads a Contentful space through its API."
 };
 
 /**

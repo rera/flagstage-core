@@ -4,12 +4,13 @@ An importer is a registered source. It has an id, a label, a detector, and a `ru
 
 When a run does not pass `source`, detection runs every detector against the entered URL and picks the best match. The public crawler is the fallback. Its id is `public` and its label is `Public website`. Its detector does not match a site, and it has no WordPress knowledge.
 
-This repository ships two importers.
+This repository ships three importers.
 
-| Id          | Label          | Module                                         |
-| ----------- | -------------- | ---------------------------------------------- |
-| `public`    | Public website | `packages/importer/src/importers/public.ts`    |
-| `wordpress` | WordPress      | `packages/importer/src/importers/wordpress.ts` |
+| Id           | Label          | Module                                         |
+| ------------ | -------------- | ---------------------------------------------- |
+| `public`     | Public website | `packages/importer/src/importers/public.ts`    |
+| `wordpress`  | WordPress      | `packages/importer/src/importers/wordpress.ts` |
+| `contentful` | Contentful     | `packages/importer/src/contentful/importer.ts` |
 
 A fork adds another source as a new module plus one `registerImporter` call in `packages/importer/src/registry.ts`. A Squarespace importer, for example, lives in that module. It supplies its own detector. The generic crawler stays generic.
 
@@ -116,6 +117,8 @@ Return the pages as imported. `runImport` extracts shared blocks after `run` ret
 `options` carries `sourceUrl`, `appOrigin`, `siteId`, and `caps`. `runImport` calls `readImportCaps`, which is the only place that chooses the page and asset caps. Those come from platform importer settings (defaults 5,000 and 20,000). `maxDepth` is the depth passed for the run (`IMPORT_MAX_DEPTH`).
 
 `urls`, when set, is an explicit list of absolute URLs or same-origin paths to import.
+
+`config` is the importer's own settings. `runImport` reads it from `import_run.options.config`, and a caller can pass `config` to `runImport` to override it. Each importer validates its own shape. `secrets` holds named secrets for the run, such as the Contentful access token, in the clear and in memory only. `runImport` reads them from `import_run.options.secrets`, where each is sealed with AES-256-GCM under a key derived from `BETTER_AUTH_SECRET` (`sealSecret` and `openSecret`), and removes them from the row when the run ends, on success or failure. Pass `secrets` to `runImport` to skip the row. Never put a secret in `config`, and never log `secrets`. `previous` reads a file from the site's latest snapshot by its path, and is set when the run imports into a site that already has one. An importer uses it to make a re-import a delta. See [Contentful importer](contentful-importer.md).
 
 `fetchPage` reads one URL and returns `{ status, body, contentType }`, or null. `runImport` sets it. The default follows redirects, sends `User-Agent: FlagstageCrawler`, and calls `fetch`. The public crawler and the WordPress importer both require it.
 

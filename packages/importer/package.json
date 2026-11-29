@@ -19,7 +19,8 @@
     "@flagstage/publish": "workspace:*",
     "@flagstage/sitebuild": "workspace:*",
     "@flagstage/storage": "workspace:*",
-    "drizzle-orm": "^0.45.1"
+    "drizzle-orm": "^0.45.1",
+    "zod": "^3.25.76"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.3.14",
