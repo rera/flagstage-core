@@ -101,4 +101,5 @@ export * from "./types";
 export { z } from "zod";
 export { EMBEDS_PLUGIN_ID, embedDirective, embedsPlugin, renderEmbed } from "./builtin/embeds";
 export { TAGS_PLUGIN_ID, tagModules, tagsPlugin } from "./builtin/tags";
+export { LIVE_PLUGIN_ID, feedFiles, livePlugin } from "./builtin/live";
 export { ORIGIN_ROUTES_PLUGIN_ID, originRoutesPlugin } from "./builtin/origin-routes";
