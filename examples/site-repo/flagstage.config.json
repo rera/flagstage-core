@@ -1,0 +1,13 @@
+{
+  "domain": "sites.example.com",
+  "orgName": "Example Organization",
+  "adminEmail": "admin@example.com",
+  "bedrockModelId": "amazon.nova-micro-v1:0",
+  "region": "us-west-2",
+  "sesFrom": "Example Sites <noreply@sites.example.com>",
+  "brand": {
+    "name": "Example Sites",
+    "color": "#1f4d3a"
+  },
+  "plugins": ["./plugins/scoreboard.mjs"]
+}

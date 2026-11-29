@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "plugins": {
+    "scoreboard": {
+      "enabled": true,
+      "settings": { "heading": "Club Open results", "limit": 5 },
+      "source": "manual"
+    }
+  }
+}
