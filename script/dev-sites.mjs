@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
-import { edgeAction } from "./dev-sites-edge.mjs";
+import { edgeAction, edgeHeaders } from "./dev-sites-edge.mjs";
 
 const root = resolve(process.env.FS_STORAGE_DIR ?? ".data/storage");
 const port = Number(process.env.DEV_SITES_PORT ?? 8088);
@@ -84,32 +84,50 @@ const server = createServer((request, response) => {
   }
   const url = new URL(request.url ?? "/", "http://127.0.0.1");
   let pathname = url.pathname;
-  const action = edgeAction(edgeRules(prefix), pathname, url.searchParams);
+  const rules = edgeRules(prefix);
+  const extra = edgeHeaders(rules, host);
+  const send = (status, headers, body) => {
+    response.writeHead(status, { ...headers, ...extra });
+    response.end(body);
+  };
+  const fail = (status, page) => {
+    const normalized = prefix.endsWith("/") ? prefix : `${prefix}/`;
+    const file = resolve(root, `${normalized}${page}`);
+    if (file.startsWith(`${root}/`) && existsSync(file)) {
+      send(status, { "content-type": contentType(page) }, readFileSync(file));
+      return;
+    }
+    send(
+      status,
+      { "content-type": "text/plain; charset=utf-8" },
+      status === 410 ? "Gone" : "Not found"
+    );
+  };
+  const action = edgeAction(rules, pathname, url.searchParams);
+  if (action?.gone) {
+    fail(410, "410.html");
+    return;
+  }
   if (action?.redirect) {
-    response.writeHead(action.status, { location: action.redirect });
-    response.end();
+    send(action.status, { location: action.redirect });
     return;
   }
   if (action?.rewrite) pathname = action.rewrite;
   const key = keyFor(prefix, pathname);
   if (!key) {
-    response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-    response.end("Not found");
+    fail(404, "404.html");
     return;
   }
   const file = resolve(root, key);
   if (file !== root && !file.startsWith(`${root}/`)) {
-    response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-    response.end("Not found");
+    fail(404, "404.html");
     return;
   }
   if (!existsSync(file)) {
-    response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
-    response.end("Not found");
+    fail(404, "404.html");
     return;
   }
-  response.writeHead(200, { "content-type": contentType(key) });
-  response.end(readFileSync(file));
+  send(200, { "content-type": contentType(key) }, readFileSync(file));
 });
 
 server.listen(port, "127.0.0.1", () => {

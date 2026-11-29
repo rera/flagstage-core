@@ -45,6 +45,7 @@ import {
 import { analyticsStamp, isBeaconPage, withAnalytics } from "@flagstage/analytics";
 
 import { maybeAlertBudget } from "./budget";
+import { withMoveRedirects } from "./page-moves";
 import { formatAccountSkills } from "./prompt";
 import { checkTrust } from "./runner";
 import { customerReply } from "./site-tools/guard";
@@ -543,14 +544,17 @@ export async function postMessage(input: {
         .values({ id: randomUUID(), threadId, author: "system", body: reply });
       return finish("open", reply);
     }
-    const changes = await withBeacon({
-      changes: changesOf(outcome, files, source),
-      parent,
-      source,
-      enabled: sites[0]?.analyticsEnabled !== false,
-      appOrigin: input.appOrigin,
-      siteId: input.siteId
-    });
+    const changes = await withMoveRedirects(
+      await withBeacon({
+        changes: changesOf(outcome, files, source),
+        parent,
+        source,
+        enabled: sites[0]?.analyticsEnabled !== false,
+        appOrigin: input.appOrigin,
+        siteId: input.siteId
+      }),
+      source
+    );
     const resultId = await writeSnapshot({
       db,
       store: input.store,

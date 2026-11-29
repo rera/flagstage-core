@@ -55,7 +55,7 @@ function registerTestPlugins() {
 }
 
 beforeEach(() => {
-  for (const id of ["embeds", "tags", "pagination"]) unregisterPlugin(id);
+  for (const id of ["embeds", "tags", "pagination", "redirects", "seo"]) unregisterPlugin(id);
 });
 
 afterEach(() => {

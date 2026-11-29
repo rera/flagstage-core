@@ -1,5 +1,7 @@
 export type DevEdgeRule =
-  | { kind: "redirect"; from: string; to: string; status?: number }
+  | { kind: "redirect"; from: string; to: string; status?: number; keepQuery?: boolean }
+  | { kind: "gone"; from: string }
+  | { kind: "response-header"; name: string; value: string; unlessHosts?: string[] }
   | { kind: "rewrite"; from: string; to: string }
   | {
       kind: "query-rewrite";
@@ -10,7 +12,10 @@ export type DevEdgeRule =
       to: string;
     };
 
-export type DevEdgeAction = { redirect: string; status: number } | { rewrite: string } | null;
+export type DevEdgeAction =
+  { redirect: string; status: number } | { rewrite: string } | { gone: true } | null;
+
+export function edgeHeaders(rules: readonly DevEdgeRule[], host: string): Record<string, string>;
 
 export function edgeAction(
   rules: readonly DevEdgeRule[],

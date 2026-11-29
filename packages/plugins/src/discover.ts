@@ -404,7 +404,8 @@ function hintFor(
         siteId: options.siteId,
         defaults: plugin.settings.parse({}),
         paths: pages.map((page) => page.path),
-        readPage: (path) => byPath.get(path)?.html ?? null
+        readPage: (path) => byPath.get(path)?.html ?? null,
+        existing: options.existing?.plugins[plugin.id]?.settings
       }) ?? "declined"
     );
   } catch {

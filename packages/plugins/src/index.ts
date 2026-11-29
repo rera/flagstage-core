@@ -37,6 +37,7 @@ export {
 export {
   EDGE_FILE,
   parseEdgeRules,
+  edgeHeaders,
   resolveEdge,
   serializeEdgeRules,
   type EdgeAction
@@ -95,3 +96,21 @@ export * from "./types";
 export { z } from "zod";
 export { EMBEDS_PLUGIN_ID, embedDirective, embedsPlugin, renderEmbed } from "./builtin/embeds";
 export { TAGS_PLUGIN_ID, tagModules, tagsPlugin } from "./builtin/tags";
+export {
+  REDIRECTS_PLUGIN_ID,
+  REDIRECT_MAP_KIND,
+  followsMoves,
+  redirectsAfterMoves,
+  redirectsPlugin
+} from "./builtin/redirects";
+export { SEO_PLUGIN_ID, seoPlugin, type SeoFacts } from "./builtin/seo";
+export {
+  detectPageMoves,
+  formatRule,
+  makeRule,
+  mergeRules,
+  parseRedirectMap,
+  parseRuleLine,
+  parseRuleLines,
+  type RedirectRule
+} from "./redirect-rules";
