@@ -77,7 +77,8 @@ function widget(
   kind: AreaKind,
   evidence: string,
   inner = "",
-  tag: "div" | "span" = "div"
+  tag: "div" | "span" = "div",
+  extra: Record<string, unknown> = {}
 ): string {
   const area: DetectedArea = {
     id: `${kind}:${entry.id}`,
@@ -87,7 +88,7 @@ function widget(
     entryId: entry.id,
     page: env.page.path,
     evidence,
-    config: scalarConfig(entry)
+    config: { ...scalarConfig(entry), ...extra }
   };
   env.areas.add(area);
   return `<${tag} ${areaAttributes(area)}>${inner}</${tag}>`;
@@ -198,7 +199,10 @@ function renderBlock(entry: Resolved, env: RenderEnv): string {
   const provider = firstString(entry, ["provider", "platform"]);
   const videoId = firstString(entry, ["id", "videoId", "video_id"]);
   if (provider && videoId) {
-    return widget(entry, env, "video", `A ${provider} video (${videoId}) is embedded.`);
+    return widget(entry, env, "video", `A ${provider} video (${videoId}) is embedded.`, "", "div", {
+      provider,
+      id: videoId
+    });
   }
 
   for (const [key, value] of fields) {

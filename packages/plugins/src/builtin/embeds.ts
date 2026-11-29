@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { findAreas } from "../areas";
 import { findRanges } from "../discover";
 import { escapeHtml, readAttributes } from "../facts";
 import { registerPlugin } from "../registry";
@@ -135,6 +136,33 @@ function embeddedVideo(src: string): { provider: Provider; id: string } | null {
   return null;
 }
 
+type Video = { provider: Provider; id: string; title: string };
+
+function structuredVideo(data: unknown): Video | null {
+  const found = new Map<string, Video>();
+  const pending: unknown[] = [data];
+  const seen = new WeakSet<object>();
+  while (pending.length > 0) {
+    const value = pending.pop();
+    if (!value || typeof value !== "object" || seen.has(value)) continue;
+    seen.add(value);
+    if (!Array.isArray(value)) {
+      const record = value as Record<string, unknown>;
+      const provider = String(record.provider ?? "").toLowerCase() as Provider;
+      const id = String(record.id ?? "");
+      if (PROVIDERS.includes(provider) && ID[provider].test(id)) {
+        found.set(`${provider}:${id}`, {
+          provider,
+          id,
+          title: typeof record.title === "string" ? record.title : ""
+        });
+      }
+    }
+    pending.push(...Object.values(value));
+  }
+  return found.size === 1 ? ([...found.values()][0] ?? null) : null;
+}
+
 export const embedsPlugin = registerPlugin({
   id: EMBEDS_PLUGIN_ID,
   label: "Embeds",
@@ -184,6 +212,35 @@ export const embedsPlugin = registerPlugin({
           replacement: embedDirective(provider, id, attrs.get("title") ?? ""),
           config: { providers: [provider] },
           evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
+        });
+      }
+      const implicit = [];
+      for (const area of findAreas(page.html, ["video"])) {
+        const provider = String(area.config.provider ?? "").toLowerCase() as Provider;
+        const id = String(area.config.id ?? "");
+        if (!PROVIDERS.includes(provider) || !ID[provider].test(id)) {
+          if (Object.keys(area.config).length === 0) implicit.push(area);
+          continue;
+        }
+        claims.push({
+          confidence: 0.9,
+          region: area.region,
+          label: provider,
+          replacement: embedDirective(provider, id, String(area.config.title ?? "")),
+          config: { providers: [provider] },
+          evidence: `${provider === "youtube" ? "YouTube" : "Vimeo"} video ${id} on ${page.path}.`
+        });
+      }
+      const video = implicit.length === 1 ? structuredVideo(page.source?.data) : null;
+      const area = implicit[0];
+      if (video && area) {
+        claims.push({
+          confidence: 0.9,
+          region: area.region,
+          label: video.provider,
+          replacement: embedDirective(video.provider, video.id, video.title),
+          config: { providers: [video.provider] },
+          evidence: `${video.provider === "youtube" ? "YouTube" : "Vimeo"} video ${video.id} on ${page.path}.`
         });
       }
       return claims;
