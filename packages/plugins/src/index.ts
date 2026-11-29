@@ -36,10 +36,15 @@ export {
 } from "./build";
 export {
   EDGE_FILE,
+  matchesOriginPath,
   parseEdgeRules,
+  parseOrigin,
   resolveEdge,
+  resolveOrigin,
   serializeEdgeRules,
-  type EdgeAction
+  validOriginPath,
+  type EdgeAction,
+  type ParsedOrigin
 } from "./edge";
 export {
   LOADER_PATH,
@@ -88,12 +93,16 @@ export { FORMS_PLUGIN_ID, formsPlugin } from "./builtin/forms";
 export {
   PAGINATION_PLUGIN_ID,
   inferPager,
+  measuredListSettings,
   paginate,
   pageHref,
-  paginationPlugin
+  paginationPlugin,
+  type MeasuredList,
+  type MeasuredSettings
 } from "./builtin/pagination";
 export * from "./types";
 export { z } from "zod";
 export { EMBEDS_PLUGIN_ID, embedDirective, embedsPlugin, renderEmbed } from "./builtin/embeds";
 export { TAGS_PLUGIN_ID, tagModules, tagsPlugin } from "./builtin/tags";
 export { LIVE_PLUGIN_ID, feedFiles, livePlugin } from "./builtin/live";
+export { ORIGIN_ROUTES_PLUGIN_ID, originRoutesPlugin } from "./builtin/origin-routes";

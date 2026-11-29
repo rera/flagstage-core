@@ -241,6 +241,7 @@ consentDefaults: () => ({ functional: true })
 edge: () => [
   { kind: "redirect", from: "/old-news", to: "/news", status: 301 },
   { kind: "rewrite", from: "/shop", to: "/store/index.html" },
+  { kind: "origin", path: "/app/*", origin: "https://app.example.com" },
   {
     kind: "query-rewrite",
     path: "/stories",
@@ -254,7 +255,9 @@ edge: () => [
 
 A `query-rewrite` serves a numbered file for a query-string URL and leaves the visitor's URL alone. `?offset=24` with a size of 12 is page 3. Page one is the path itself.
 
-The build writes the rules to `/_flagstage/edge.json`. `resolveEdge(rules, pathname, query)` applies them. The app's preview and live-preview routes do, and so does `pnpm dev:sites`. See [What is not wired yet](#what-is-not-wired-yet) for CloudFront.
+An `origin` rule passes a path to another origin and returns that origin's response as it is. `path` is an exact path (`/app`) or a prefix (`/app/*`) with at least one segment, and `origin` is `https://host` with an optional port. `http` is accepted for `localhost`, so a route can be tried on a development machine. An origin rule wins over every other rule, and the first one that matches is used. `resolveOrigin(rules, pathname)` finds it. A static preview has nothing to pass the request to, so `resolveEdge` ignores origin rules.
+
+The build writes the rules to `/_flagstage/edge.json`. `resolveEdge(rules, pathname, query)` applies the rest. The app's preview and live-preview routes do, and so does `pnpm dev:sites`, which also proxies origin routes. On AWS, publish compiles the file into the CloudFront key value store after a site goes live, and the viewer-request function applies it. See [Plugin edge rules and origin routes](self-hosting/aws.md#plugin-edge-rules-and-origin-routes).
 
 ## Editor tools and skills
 
@@ -443,13 +446,14 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 
 ## Plugins that ship with Core
 
-| Id           | Label      | What it does                                                                 |
-| ------------ | ---------- | ---------------------------------------------------------------------------- |
-| `forms`      | Forms      | Submissions and notification emails for the site's forms                     |
-| `pagination` | Pagination | Dated pages as paged lists, in four modes, at path or query-string addresses |
-| `embeds`     | Embeds     | YouTube and Vimeo videos that become a player when a visitor presses play    |
-| `tags`       | Tags       | Marketing and tracking tags, gated and ordered by consent category           |
-| `live`       | Live feed  | Newest-first feed and poller for posts that publish often, like a live blog  |
+| Id              | Label         | What it does                                                                 |
+| --------------- | ------------- | ---------------------------------------------------------------------------- |
+| `forms`         | Forms         | Submissions and notification emails for the site's forms                     |
+| `pagination`    | Pagination    | Dated pages as paged lists, in four modes, at path or query-string addresses |
+| `embeds`        | Embeds        | YouTube and Vimeo videos that become a player when a visitor presses play    |
+| `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category           |
+| `live`          | Live feed     | Newest-first feed and poller for posts that publish often, like a live blog  |
+| `origin-routes` | Origin routes | Selected paths, such as `/app/*`, that stay on an existing app origin        |
 
 They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
 
@@ -459,7 +463,7 @@ Forms was the hard-coded card on the Plugins page. It is the first plugin on the
 
 ### Pagination
 
-Pagination builds lists of dated pages: a News list, a list per section, a list per tag. It replaces the pager and the starter listing defaults that the importer used to write.
+Pagination builds lists of dated pages: a News list, a list per section, a list per tag. It replaces the pager and the listing file that the importer used to write. An import sets it up from the lists it measured on the crawled site, so the page sizes and addresses stay as they were.
 
 | Setting     | Values                                   | Meaning                                                                       |
 | ----------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
@@ -477,10 +481,14 @@ Pagination builds lists of dated pages: a News list, a list per section, a list 
 - With stable numbering, the list's own address shows the newest full page, and the landing is not a numbered page. Stable numbering needs the `path` scheme.
 - Every page gets a canonical link and `rel=prev` and `rel=next`.
 - Load more and infinite scroll write `{base}/page/{n}/fragment.html` files and one small client module. The link to the next page works with no script, and the script appends the next fragment.
-- The template uses the listing syntax: `<!--#listing item -->` repeats an item, and `<!--#listing pager -->` is where the pager goes. A template with `prev` and `next` blocks and no pager marker keeps those blocks.
+- The template uses the listing syntax: `<!--#listing item -->` repeats an item, and `<!--#listing pager -->` is where the pager goes. A template with `prev` and `next` blocks and no pager marker keeps those blocks. `prev` is the page numbered one less, which is the newer page with fresh numbering and the older page with stable numbering.
 - Pages with no date are left out. A site that has `.flagstage/listings.json` is served by the older engine, and Pagination stands down.
 
-Discovery turns Pagination on when a site has two or more dated pages. It reads crawled pagers for the mode and address style. With at least two distinct `?offset=` boundaries, it infers page size from their common interval; one offset alone does not provide enough evidence to guess. The importer measures nothing else about pagers.
+Discovery turns Pagination on when a site has two or more dated pages. It reads crawled pagers for the mode and address style. With at least two distinct `?offset=` boundaries, it infers page size from their common interval; one offset alone does not provide enough evidence to guess.
+
+With no pager to read it starts a News list at `/news`. It adds a section list only when at least two dated pages name a section, and a tag list only when at least two have tags. They are ordinary entries in `groups`, so a site turns one off by removing it.
+
+When the importer measures a site's own list pages (see [Listings](importers.md#listings)), it hands them to the plugin with `measuredListSettings(lists)`. The plugin turns them into `pageSize`, `numbering`, `urlScheme`, and one `groups` entry per list, so the importer knows nothing of the plugin's schema. Newest-first lists get fresh numbering and oldest-first lists get stable numbering, so a crawled page number is the same page here, and a crawled `?page=` or `?offset=` address is still served.
 
 ### Embeds
 
@@ -517,12 +525,24 @@ A collection is one entry in the plugin's `collections` setting:
 - A post is a page with a publish time: JSON-LD `datePublished` or `article:published_time`, with the time and not only the day. Pages with no date are left out. Posts sort by that time, then by path.
 - The feed carries each post's id (its file path), URL, title, date, description, image, and the inside of its first `<article>`, or `<main>`, without the title, scripts, and comments. A body over 32,000 characters is left out and the poller shows the description.
 - `{base}/posts.json` holds the newest `pageSize` posts, `total`, and `older`, the address of the segment before them. `{base}/posts/{n}.json` are static segments of `pageSize` posts counted from the oldest, so a full segment never changes when a newer post arrives. Each segment links to the one before it.
-- Publishing one post writes the post page, `posts.json`, and at most one segment that did not exist yet. Editing or removing an older post rewrites the segments from that post on. The build still reads the whole site, because the incremental build does not call plugin hooks yet, but a publish uploads only the files whose bytes changed.
+- Publishing one post writes the post page, `posts.json`, and at most one segment that did not exist yet. Editing or removing an older post rewrites the segments from that post on. The incremental build indexes only the pages that changed and keeps the other posts' bodies from the last build, and a publish uploads only the files whose bytes changed.
 - To show a feed, put `<section data-flagstage-live="final-round"></section>` on a page. The module fills it with the newest posts, checks `posts.json` on the interval (with a conditional request, and not while the tab is hidden), puts new posts on top, and shows an Older posts button that reads the segments. A post is shown once, by its id, so a repeat in two files or two polls does not appear twice. If more posts arrive between two polls than one page holds, the list starts over from the newest.
 - Markup that is already in the section is used as it is: `[data-live-posts]` for the list and `[data-live-older]` for the button. Items in the list with `data-live-id` count as shown. The module fires a `flagstage:live` event on the section when it adds posts.
 - The module needs no consent: it only reads the site's own files.
 
 Discovery does not turn this plugin on. A site adds a collection in its Plugins page.
+
+### Origin routes
+
+Origin routes lets one host serve Flagstage pages and keep some paths on an app you already run. Each route is a path and an origin: `/app/*` and `https://app.example.com`. The plugin's page lists them as JSON, and each is checked when you save. A route is part of the site's draft and goes live with Go live.
+
+- A matching request goes to the origin with its method, headers, cookies, query string, and body. The origin's status, headers, and body come back as they are.
+- A route wins over a Flagstage page at the same path. Add both `/app` and `/app/*` to cover the path itself and everything under it.
+- Routes belong to one site. Another site on the same host or distribution is not affected.
+- `pnpm dev:sites` proxies the routes, so one can be tried with no AWS. An `http://localhost:PORT` origin works there. A deployed route needs `https`.
+- In a deployed stack, the path patterns a distribution passes through are set when the stack is deployed. A route outside them does not route, and the site serves the path. See [Plugin edge rules and origin routes](self-hosting/aws.md#plugin-edge-rules-and-origin-routes) for both deployment shapes.
+
+The plugin has no `discover`: a route is a choice about how a host is run, and an import has nothing to learn it from.
 
 ## Site-private plugins in a consuming site repo
 
@@ -584,6 +604,5 @@ COPY plugins /srv/plugins
 
 ## What is not wired yet
 
-- `generate` receives `changed`, and a full build always sets `all`. The incremental build in the open pull requests for #55 does not call plugin hooks yet. When it does, it passes the narrower set.
-- Edge rules are written to `/_flagstage/edge.json` and applied by the app's preview routes and `pnpm dev:sites`. Compiling them into the CloudFront viewer-request function and the key value store is a change to the stack, and is not part of this work.
+- `generate` receives `changed`. A full build sets `all`. The incremental build used by publish runs plugin hooks too and passes the pages it rebuilt or removed, with `all` false. It still calls `generate` with the whole index and writes every file, and only the files whose bytes differ are published, so a plugin that uses `changed` may skip work but must not leave a file out. A plugin that reads a file in `generate` gets the current source. The incremental build is used only while the plugin config and each plugin's `version` are the same as in the last build, so bump `version` when `index` or `transform` change. Facts a plugin adds with `index` are kept between builds as JSON.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.
