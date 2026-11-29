@@ -231,8 +231,13 @@ const NOSCRIPT = /<noscript\b[^>]*>[\s\S]*?<\/noscript\s*>/gi;
 type Found = { key: Platform["key"]; label: string; id: string };
 
 function classify(element: string): Found | null {
-  const gtm = /googletagmanager\.com\/(?:gtm\.js|ns\.html)\?id=(GTM-[A-Z0-9]{4,10})/.exec(element);
-  if (gtm?.[1]) return { key: "gtmContainerId", label: "Google Tag Manager", id: gtm[1] };
+  const gtm =
+    /googletagmanager\.com\/ns\.html\?id=(GTM-[A-Z0-9]{4,10})/.exec(element) ??
+    (/googletagmanager\.com\/gtm\.js/.test(element)
+      ? /['"](GTM-[A-Z0-9]{4,10})['"]|[?&]id=(GTM-[A-Z0-9]{4,10})/.exec(element)
+      : null);
+  const gtmId = gtm?.[1] ?? gtm?.[2];
+  if (gtmId) return { key: "gtmContainerId", label: "Google Tag Manager", id: gtmId };
   const gtagLoader = /googletagmanager\.com\/gtag\/js\?id=(G-[A-Z0-9]{4,12})/.exec(element);
   if (gtagLoader?.[1])
     return { key: "ga4MeasurementId", label: "Google Analytics 4", id: gtagLoader[1] };
