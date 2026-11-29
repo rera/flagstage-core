@@ -1,0 +1,14 @@
+{
+  "domain": "sites.acme.example.com",
+  "orgName": "Acme Hardware",
+  "adminEmail": "admin@acme.example.com",
+  "bedrockModelId": "amazon.nova-micro-v1:0",
+  "region": "us-west-2",
+  "sesFrom": "Acme Sites <noreply@sites.acme.example.com>",
+  "brand": {
+    "name": "Acme Sites",
+    "logo": "brand/logo.svg",
+    "color": "#b4361f"
+  },
+  "plugins": ["./plugins/banner.mjs"]
+}

@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Deploy the CloudFormation stack.
-# With no arguments, use the released public image pinned in the template.
-# ./deploy.sh --build builds the image and pushes it to your own ECR.
+# No public image is released yet, so the template has no default image.
+#   ./deploy.sh --build   builds both images and pushes them to your own ECR.
+#   IMAGE_URI=... LAMBDA_IMAGE_URI=... ./deploy.sh   deploys images you already pushed.
+# HOSTED_ZONE_ID and CERTIFICATE_ARN are optional. They point the stack at an existing
+# Route 53 hosted zone and an existing ACM certificate. Set them on every deploy, as
+# with ORIGIN_ROUTE_PATHS below.
 # Does not print secrets. The auth secret is created by the stack.
 set -euo pipefail
 
@@ -18,6 +22,21 @@ if [[ "${1:-}" == "--build" ]]; then
 elif [[ -n "${1:-}" ]]; then
   echo "Usage: ./deploy.sh [--build]" >&2
   exit 1
+fi
+
+if [[ "$build" == "0" ]]; then
+  if [[ -z "${IMAGE_URI:-}" || -z "${LAMBDA_IMAGE_URI:-}" ]]; then
+    cat >&2 <<'MSG'
+No container image to deploy. There is no published Flagstage Core image yet.
+Either build and push your own:
+  ./deploy.sh --build
+Or deploy images you already pushed to ECR in this account and region:
+  IMAGE_URI=<account>.dkr.ecr.<region>.amazonaws.com/flagstage:<tag> \
+  LAMBDA_IMAGE_URI=<account>.dkr.ecr.<region>.amazonaws.com/flagstage:<tag>-lambda \
+  ./deploy.sh
+MSG
+    exit 1
+  fi
 fi
 
 eval "$(
@@ -39,6 +58,13 @@ overrides=(
   "BedrockModelId=${MODEL}"
   "SesFrom=${SES_FROM}"
 )
+
+if [[ -n "${HOSTED_ZONE_ID:-}" ]]; then
+  overrides+=("HostedZoneId=${HOSTED_ZONE_ID}")
+fi
+if [[ -n "${CERTIFICATE_ARN:-}" ]]; then
+  overrides+=("CertificateArn=${CERTIFICATE_ARN}")
+fi
 
 # ORIGIN_ROUTE_PATHS="/app/*,/api/*" gives CloudFront up to four path patterns that
 # sites can keep on an existing app origin. Set it on every deploy: a parameter left
@@ -71,6 +97,8 @@ if [[ "$build" == "1" ]]; then
   docker build -f "$root/docker/Dockerfile" --target lambda -t "${image}-lambda" "$root"
   docker push "${image}-lambda"
   overrides+=("ImageUri=${image}" "LambdaImageUri=${image}-lambda")
+else
+  overrides+=("ImageUri=${IMAGE_URI}" "LambdaImageUri=${LAMBDA_IMAGE_URI}")
 fi
 
 aws cloudformation deploy \

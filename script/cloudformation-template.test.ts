@@ -1,0 +1,283 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { isMap, isScalar, isSeq, parseDocument, type Scalar } from "yaml";
+import { describe, expect, it } from "vitest";
+
+const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+type Node = unknown;
+type Template = {
+  Parameters: Record<string, { Default?: string; AllowedPattern?: string }>;
+  Conditions: Record<string, Node>;
+  Resources: Record<
+    string,
+    { Condition?: string; DependsOn?: string | string[]; Properties?: Node }
+  >;
+  Outputs: Record<string, { Condition?: string; Value: Node }>;
+};
+
+/** Reads the template with its short-form tags (`!Ref`, `!If`, ...) as their long-form objects. */
+function convert(node: unknown): Node {
+  let value: Node;
+  if (isScalar(node)) value = node.value;
+  else if (isSeq(node)) value = node.items.map(convert);
+  else if (isMap(node)) {
+    value = Object.fromEntries(
+      node.items.map((pair) => [String((pair.key as Scalar).value), convert(pair.value)])
+    );
+  } else return null;
+  const tag = (node as { tag?: string }).tag;
+  if (!tag?.startsWith("!")) return value;
+  if (tag === "!Ref") return { Ref: value };
+  if (tag === "!GetAtt" && typeof value === "string") return { "Fn::GetAtt": value.split(".") };
+  return { [`Fn::${tag.slice(1)}`]: value };
+}
+
+const template = convert(
+  parseDocument(readFileSync(join(root, "infra/cloudformation/template.yaml"), "utf8"), {
+    logLevel: "silent"
+  }).contents
+) as Template;
+
+function condition(name: string, params: Record<string, string>): boolean {
+  const walk = (node: Node): boolean | string => {
+    if (typeof node === "string") return node;
+    if (typeof node !== "object" || node === null) return String(node);
+    const entry = node as Record<string, Node>;
+    if ("Ref" in entry) return params[entry.Ref as string] ?? "";
+    if ("Fn::Equals" in entry) {
+      const [left, right] = entry["Fn::Equals"] as Node[];
+      return walk(left) === walk(right);
+    }
+    if ("Fn::Not" in entry) return !walk((entry["Fn::Not"] as Node[])[0]);
+    throw new Error(`Unsupported condition ${JSON.stringify(node)}`);
+  };
+  return walk(template.Conditions[name]) === true;
+}
+
+function parameterValues(overrides: Record<string, string>): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const [name, spec] of Object.entries(template.Parameters)) {
+    values[name] = overrides[name] ?? spec.Default ?? "";
+  }
+  return values;
+}
+
+/**
+ * Picks the branch of every `Fn::If` and swaps each parameter reference for its
+ * value. A reference to a resource stays as `{ Ref: name }` so the caller can see
+ * which resources are still needed.
+ */
+function resolve(node: Node, params: Record<string, string>): Node {
+  if (Array.isArray(node)) {
+    return node
+      .map((item) => resolve(item, params))
+      .filter((item) => !(isObject(item) && item.Ref === "AWS::NoValue"));
+  }
+  if (!isObject(node)) return node;
+  if ("Fn::If" in node) {
+    const [name, yes, no] = node["Fn::If"] as [string, Node, Node];
+    return resolve(condition(name, params) ? yes : no, params);
+  }
+  if ("Ref" in node && typeof node.Ref === "string" && node.Ref in template.Parameters) {
+    return params[node.Ref];
+  }
+  return Object.fromEntries(
+    Object.entries(node).map(([key, value]) => [key, resolve(value, params)])
+  );
+}
+
+function isObject(value: Node): value is Record<string, Node> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function referencedResources(node: Node, found = new Set<string>()): Set<string> {
+  if (typeof node === "string") return found;
+  if (Array.isArray(node)) {
+    node.forEach((item) => referencedResources(item, found));
+    return found;
+  }
+  if (!isObject(node)) return found;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "Ref" && typeof value === "string") found.add(value);
+    else if (key === "Fn::GetAtt") {
+      found.add((Array.isArray(value) ? String(value[0]) : String(value)).split(".")[0]);
+    } else if (key === "Fn::Sub") {
+      const [text, variables] = Array.isArray(value) ? value : [value, {}];
+      for (const match of String(text).matchAll(/\$\{([A-Za-z0-9:]+)(?:\.[A-Za-z0-9.]+)?\}/g)) {
+        if (!(match[1] in (variables as object))) found.add(match[1]);
+      }
+      referencedResources(variables, found);
+    } else referencedResources(value, found);
+  }
+  return found;
+}
+
+function evaluate(overrides: Record<string, string> = {}) {
+  const params = parameterValues(overrides);
+  const resources: Record<string, Node> = {};
+  for (const [name, resource] of Object.entries(template.Resources)) {
+    if (resource.Condition && !condition(resource.Condition, params)) continue;
+    resources[name] = resolve(resource.Properties ?? {}, params);
+  }
+  const outputs: Record<string, Node> = {};
+  for (const [name, output] of Object.entries(template.Outputs)) {
+    if (output.Condition && !condition(output.Condition, params)) continue;
+    outputs[name] = resolve(output.Value, params);
+  }
+  const missing: string[] = [];
+  const check = (owner: string, node: Node) => {
+    for (const name of referencedResources(node)) {
+      if (name in template.Parameters || name.startsWith("AWS::")) continue;
+      if (!(name in resources)) missing.push(`${owner} -> ${name}`);
+    }
+  };
+  for (const [name, properties] of Object.entries(resources)) {
+    check(name, properties);
+    const dependsOn = template.Resources[name].DependsOn ?? [];
+    for (const target of [dependsOn].flat()) {
+      if (!(target in resources)) missing.push(`${name} DependsOn ${target}`);
+    }
+  }
+  for (const [name, value] of Object.entries(outputs)) check(`output ${name}`, value);
+  return { params, resources, outputs, missing };
+}
+
+/** Each cycle in the resource graph CloudFormation builds from Ref, GetAtt, Sub, and DependsOn. */
+function dependencyCycles(resources: Record<string, Node>): string[] {
+  const edges = (name: string) =>
+    [
+      ...referencedResources(resources[name]),
+      ...[template.Resources[name].DependsOn ?? []].flat()
+    ].filter((target) => target in resources);
+  const cycles: string[] = [];
+  const state = new Map<string, "open" | "done">();
+  const visit = (name: string, path: string[]) => {
+    if (state.get(name) === "done") return;
+    if (state.get(name) === "open") {
+      cycles.push([...path.slice(path.indexOf(name)), name].join(" -> "));
+      return;
+    }
+    state.set(name, "open");
+    for (const target of edges(name)) visit(target, [...path, name]);
+    state.set(name, "done");
+  };
+  for (const name of Object.keys(resources)) visit(name, []);
+  return cycles;
+}
+
+const ZONE = "Z0123456789ABCDEFGHIJ";
+const CERT = "arn:aws:acm:eu-west-1:123456789012:certificate/11111111-2222-3333-4444-555555555555";
+const ZONE_RECORDS = ["AppAlias", "SitesAlias", "DkimRecord1", "DkimRecord2", "DkimRecord3"];
+
+function zoneOf(resource: Node): Node {
+  return (resource as { HostedZoneId: Node }).HostedZoneId;
+}
+
+function certificateUses(resources: Record<string, Node>): Node[] {
+  const distribution = resources.SitesDistribution as {
+    DistributionConfig: { ViewerCertificate: { AcmCertificateArn: Node } };
+  };
+  const listener = resources.HttpsListener as { Certificates: Array<{ CertificateArn: Node }> };
+  return [
+    distribution.DistributionConfig.ViewerCertificate.AcmCertificateArn,
+    listener.Certificates[0].CertificateArn
+  ];
+}
+
+const own = { Ref: "HostedZone" };
+const ownCertificate = { Ref: "Certificate" };
+
+describe("CloudFormation template parameters", () => {
+  it("keeps a zone and a certificate as the default", () => {
+    expect(template.Parameters.HostedZoneId.Default).toBe("");
+    expect(template.Parameters.CertificateArn.Default).toBe("");
+  });
+
+  it("has no default image, so a deploy without one fails at parameter validation", () => {
+    for (const name of ["ImageUri", "LambdaImageUri"]) {
+      expect(template.Parameters[name]).not.toHaveProperty("Default");
+      const pattern = new RegExp(template.Parameters[name].AllowedPattern ?? "");
+      expect(pattern.test("")).toBe(false);
+      expect(pattern.test(" ")).toBe(false);
+      expect(pattern.test("123456789012.dkr.ecr.eu-west-1.amazonaws.com/acme:abc1234")).toBe(true);
+    }
+  });
+
+  it("accepts only a hosted zone id or nothing", () => {
+    const pattern = new RegExp(template.Parameters.HostedZoneId.AllowedPattern ?? "");
+    expect(pattern.test("")).toBe(true);
+    expect(pattern.test(ZONE)).toBe(true);
+    expect(pattern.test("sites.example.com")).toBe(false);
+    expect(pattern.test("/hostedzone/" + ZONE)).toBe(false);
+  });
+
+  it("accepts only an ACM certificate ARN or nothing", () => {
+    const pattern = new RegExp(template.Parameters.CertificateArn.AllowedPattern ?? "");
+    expect(pattern.test("")).toBe(true);
+    expect(pattern.test(CERT)).toBe(true);
+    expect(pattern.test(CERT.replace(":acm:", ":iam:"))).toBe(false);
+    expect(pattern.test("11111111-2222-3333-4444-555555555555")).toBe(false);
+  });
+});
+
+describe("CloudFormation template conditions", () => {
+  it("creates the zone and the certificate by default", () => {
+    const { resources, outputs, missing } = evaluate();
+    expect(missing).toEqual([]);
+    expect(resources).toHaveProperty("HostedZone");
+    expect(resources).toHaveProperty("Certificate");
+    for (const name of ZONE_RECORDS) expect(zoneOf(resources[name])).toEqual(own);
+    expect(certificateUses(resources)).toEqual([ownCertificate, ownCertificate]);
+    expect(outputs).toHaveProperty("NameServers");
+    expect(outputs.HostedZoneId).toEqual(own);
+  });
+
+  it("writes into an existing zone and creates no zone when HostedZoneId is set", () => {
+    const { resources, outputs, missing } = evaluate({ HostedZoneId: ZONE });
+    expect(missing).toEqual([]);
+    expect(resources).not.toHaveProperty("HostedZone");
+    expect(resources).toHaveProperty("Certificate");
+    for (const name of ZONE_RECORDS) expect(zoneOf(resources[name])).toBe(ZONE);
+    const validation = (
+      resources.Certificate as { DomainValidationOptions: Array<{ HostedZoneId: Node }> }
+    ).DomainValidationOptions;
+    expect(validation.map((option) => option.HostedZoneId)).toEqual([ZONE, ZONE]);
+    expect(certificateUses(resources)).toEqual([ownCertificate, ownCertificate]);
+    expect(outputs).not.toHaveProperty("NameServers");
+    expect(outputs.HostedZoneId).toBe(ZONE);
+  });
+
+  it("uses an existing certificate and creates none when CertificateArn is set", () => {
+    const { resources, outputs, missing } = evaluate({ CertificateArn: CERT });
+    expect(missing).toEqual([]);
+    expect(resources).toHaveProperty("HostedZone");
+    expect(resources).not.toHaveProperty("Certificate");
+    expect(certificateUses(resources)).toEqual([CERT, CERT]);
+    for (const name of ZONE_RECORDS) expect(zoneOf(resources[name])).toEqual(own);
+    expect(outputs).toHaveProperty("NameServers");
+  });
+
+  it("skips both when both are set", () => {
+    const { resources, outputs, missing } = evaluate({ HostedZoneId: ZONE, CertificateArn: CERT });
+    expect(missing).toEqual([]);
+    expect(resources).not.toHaveProperty("HostedZone");
+    expect(resources).not.toHaveProperty("Certificate");
+    expect(certificateUses(resources)).toEqual([CERT, CERT]);
+    for (const name of ZONE_RECORDS) expect(zoneOf(resources[name])).toBe(ZONE);
+    expect(outputs).not.toHaveProperty("NameServers");
+  });
+
+  it("has no circular dependency, which CloudFormation rejects before creating anything", () => {
+    for (const overrides of [
+      {},
+      { HostedZoneId: ZONE },
+      { CertificateArn: CERT },
+      { HostedZoneId: ZONE, CertificateArn: CERT }
+    ]) {
+      expect(dependencyCycles(evaluate(overrides).resources)).toEqual([]);
+    }
+  });
+});
