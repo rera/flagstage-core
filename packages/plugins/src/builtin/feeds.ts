@@ -242,9 +242,8 @@ export function buildContentFeeds(
 /**
  * Headless JSON for a front end that keeps rendering some routes: the site's
  * navigation, footer, and alerts as `chrome.json`, and every page as a feed
- * under `_content/`. It reads only the build's index and the site's includes.
- * It never reads a page's draft state, because a build holds one snapshot and
- * the live host serves only the published one.
+ * under `_content/`. Everything is built from the snapshot being built, so the
+ * live host serves only published content.
  */
 export const feedsPlugin = registerPlugin({
   id: FEEDS_PLUGIN_ID,
