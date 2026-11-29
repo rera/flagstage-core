@@ -32,7 +32,7 @@ export async function startImport(job: {
     const { ECSClient, RunTaskCommand } = await import("@aws-sdk/client-ecs");
     const subnets = (process.env.IMPORT_SUBNETS ?? "").split(",").filter(Boolean);
     const securityGroups = (process.env.IMPORT_SECURITY_GROUPS ?? "").split(",").filter(Boolean);
-    await new ECSClient({}).send(
+    const started = await new ECSClient({}).send(
       new RunTaskCommand({
         cluster,
         taskDefinition,
@@ -54,6 +54,12 @@ export async function startImport(job: {
         }
       })
     );
+    if ((started.tasks ?? []).length === 0) {
+      const reasons = (started.failures ?? []).map((failure) => failure.reason).filter(Boolean);
+      throw new Error(
+        `The import task did not start${reasons.length > 0 ? `: ${reasons.join(", ")}` : ""}.`
+      );
+    }
     return;
   }
   const config = loadConfig();
