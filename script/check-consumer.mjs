@@ -17,20 +17,17 @@
 // dependency from this repository's node_modules.
 
 import { execFileSync } from "node:child_process";
-import {
-  cpSync,
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync
-} from "node:fs";
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { UMBRELLA, publishedPackages, root, tarballName } from "./lib/workspace.mjs";
+import {
+  UMBRELLA,
+  filesNamingScopedPackages,
+  publishedPackages,
+  root,
+  tarballName
+} from "./lib/workspace.mjs";
 
 const examples = ["site-consumer", "umbrella-consumer", "site-repo"];
 
@@ -49,13 +46,6 @@ for (const { manifest } of published) {
     process.exit(1);
   }
   tarballs[manifest.name] = `file:${file}`;
-}
-
-function sourceFiles(dir) {
-  return readdirSync(dir).flatMap((entry) => {
-    const path = join(dir, entry);
-    return statSync(path).isDirectory() ? sourceFiles(path) : [path];
-  });
 }
 
 /** `@flagstage/core` + `./skill-document` becomes `@flagstage/core/skill-document`. */
@@ -83,9 +73,7 @@ function checkExample(example) {
   if (umbrellaOnly) {
     const scoped = direct.filter((name) => name.startsWith("@flagstage/"));
     if (scoped.length > 0) throw new Error(`${example} must not depend on ${scoped.join(", ")}`);
-    const leaks = sourceFiles(join(stage, "src")).filter((file) =>
-      readFileSync(file, "utf8").includes("@flagstage/")
-    );
+    const leaks = filesNamingScopedPackages(stage);
     if (leaks.length > 0) throw new Error(`${example} names @flagstage/* in ${leaks.join(", ")}`);
   }
 
