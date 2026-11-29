@@ -115,8 +115,8 @@ describe("import HTML steps", () => {
     expect(out.pages[0]).toBe(original.pages[0]);
   });
 
-  it("starts with the image step", () => {
-    expect(IMPORT_HTML_STEPS.map((step) => step.id)).toEqual(["images"]);
+  it("runs the image step, then the SEO step", () => {
+    expect(IMPORT_HTML_STEPS.map((step) => step.id)).toEqual(["images", "seo"]);
   });
 });
 
