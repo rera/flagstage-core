@@ -110,7 +110,9 @@ async function batch(
   let message = "";
   try {
     const body = (await response.json()) as { message?: unknown };
-    if (typeof body.message === "string") message = ` ${body.message.slice(0, 200)}`;
+    if (typeof body.message === "string") {
+      message = ` ${body.message.split(key).join("[hidden]").slice(0, 200)}`;
+    }
   } catch {
     message = "";
   }

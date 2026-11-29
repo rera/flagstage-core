@@ -347,6 +347,20 @@ describe("publish to a provider", () => {
     expect(healthy.calls[0]?.actions).toHaveLength(101);
   });
 
+  it("scrubs the admin key before truncating a provider error", async () => {
+    const { files } = build(SITE, settings);
+    const prefix = "x".repeat(195);
+    const fetcher = (async () =>
+      new Response(JSON.stringify({ message: `${prefix}${ADMIN}` }), {
+        status: 403
+      })) as typeof fetch;
+
+    const [failed] = await run(files, { fetcher });
+
+    expect(failed?.ok).toBe(false);
+    expect(failed?.summary).not.toContain(ADMIN.slice(0, 5));
+  });
+
   it("starts over when the app or index changes, and does nothing for the native provider", async () => {
     const algolia = mockAlgolia();
     const { files } = build(SITE, settings);
