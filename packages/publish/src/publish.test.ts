@@ -277,7 +277,7 @@ describe("incremental build", () => {
     expect(incremental.manifest.files).toEqual(wholeBuild.manifest.files);
   });
 
-  it("does not bypass plugin build hooks on an incremental snapshot", async () => {
+  it("runs plugin build hooks on an incremental snapshot, and rebuilds everything when the plugin config changes", async () => {
     const pluginId = "publish-incremental-test";
     registerPlugin({
       id: pluginId,
@@ -295,11 +295,13 @@ describe("incremental build", () => {
       };
       const before = await snapshotOf(store, "plugin-a", {
         "index.html": "<p>Before</p>",
+        "about.html": "<p>About</p>",
         ...configured
       });
       await materializeOutput({ store, siteId: SITE, storagePrefix: before });
       const after = await snapshotOf(store, "plugin-b", {
         "index.html": "<p>After</p>",
+        "about.html": "<p>About</p>",
         ...configured
       });
 
@@ -310,8 +312,24 @@ describe("incremental build", () => {
         previousStoragePrefix: before
       });
 
-      expect(result.incremental).toBe(false);
+      expect(result.incremental).toBe(true);
+      expect(result.diff.changed).toEqual(["index.html"]);
       expect(await built(store, after, "index.html")).toBe("<p>After transformed</p>");
+      expect(await built(store, after, "about.html")).toBe("<p>About transformed</p>");
+
+      const off = await snapshotOf(store, "plugin-c", {
+        "index.html": "<p>After</p>",
+        "about.html": "<p>About</p>",
+        ".flagstage/plugins.json": JSON.stringify({ version: 1, plugins: {} })
+      });
+      const reconfigured = await materializeOutput({
+        store,
+        siteId: SITE,
+        storagePrefix: off,
+        previousStoragePrefix: after
+      });
+      expect(reconfigured.incremental).toBe(false);
+      expect(await built(store, off, "about.html")).toBe("<p>About</p>");
     } finally {
       unregisterPlugin(pluginId);
     }

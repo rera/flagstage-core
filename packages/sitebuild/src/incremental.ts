@@ -1,3 +1,5 @@
+import { PLUGINS_PATH, type GeneratedFile } from "@flagstage/plugins";
+
 import { SiteBuildError } from "./errors";
 import {
   articleFrom,
@@ -7,8 +9,8 @@ import {
 } from "./listings";
 import { diffManifests, manifestFrom, sha256 } from "./manifest";
 import { createStitcherWith, listIncludes, type IncludeReader } from "./stitch";
-import type { BuildDiff, BuildIndex, BuildManifest } from "./types";
-import { PRIVATE_DIRECTORIES } from "./build";
+import type { BuildDiff, BuildIndex, BuildManifest, BuildSiteOptions } from "./types";
+import { PRIVATE_DIRECTORIES, pluginBuildFor, withPlugins } from "./build";
 
 const INCLUDE_MARK = "<!--#include";
 const LISTINGS_PATH = ".flagstage/listings.json";
@@ -25,6 +27,8 @@ export interface IncrementalOptions {
   paths: ReadonlySet<string>;
   /** Bytes of a path in the new tree. */
   read(path: string): Promise<Buffer | null>;
+  /** The same site context a full build gets. */
+  plugins?: BuildSiteOptions["plugins"];
 }
 
 export interface IncrementalResult {
@@ -52,9 +56,16 @@ export function isPublicPath(rel: string): boolean {
  * only the ones whose bytes differ are reported. Pages nothing touched are
  * not read.
  *
+ * Plugins with build hooks take part. A rebuilt page is indexed and
+ * transformed again. The index records of the other pages are kept in the
+ * build index, so `generate` sees the whole site and writes every file it
+ * would write, and only the ones whose bytes differ are reported. The files a
+ * plugin reads while it generates are fetched as it asks for them.
+ *
  * The result is what {@link buildSite} would produce for the whole tree. It
  * returns null when the previous build does not hold enough to know that
- * (listings were switched on), and the caller builds the whole site.
+ * (listings were switched on, or the plugin config or a plugin's version
+ * changed), and the caller builds the whole site.
  */
 export async function buildIncremental(
   options: IncrementalOptions
@@ -69,13 +80,31 @@ export async function buildIncremental(
     return options.read(path);
   };
 
+  const fragments = new Map<string, string>();
+  const known = new Map<string, string | null>();
+  const wanted = new Set<string>();
+  const held = (path: string): string | null | undefined =>
+    known.has(path) ? known.get(path) : isFragment(path) ? fragments.get(`/${path}`) : undefined;
+  const configBytes = paths.has(PLUGINS_PATH) ? await readBytes(PLUGINS_PATH) : null;
+  const plugins = pluginBuildFor(
+    configBytes?.toString("utf8") ?? null,
+    options.plugins?.site,
+    (path) => {
+      if (path.startsWith("/") || path.split("/").includes("..")) return null;
+      const text = held(path);
+      if (text !== undefined) return text;
+      if (paths.has(path)) wanted.add(path);
+      return null;
+    }
+  );
+  if ((plugins?.fingerprint ?? null) !== (previous.index.plugins?.fingerprint ?? null)) return null;
+
   const includes = { ...previous.index.includes };
   const nested = { ...previous.index.nested };
   const articles: Record<string, ListingArticle> = { ...(previous.index.articles ?? {}) };
   const files = { ...previous.manifest.files };
   const rebuilt = new Map<string, Buffer>();
 
-  const fragments = new Map<string, string>();
   const stitch = lazyStitcher(fragments, paths, readBytes);
 
   const changedFragments = new Set<string>();
@@ -117,7 +146,16 @@ export async function buildIncremental(
     delete articles[path];
   }
 
-  async function rebuild(rel: string): Promise<void> {
+  if (plugins) {
+    const removedPages = new Set(options.removed);
+    plugins.seed(
+      (previous.index.plugins?.pages ?? []).filter(
+        (facts) => paths.has(facts.path) && !pages.has(facts.path) && !removedPages.has(facts.path)
+      )
+    );
+  }
+
+  async function rebuild(rel: string, indexed = true): Promise<void> {
     if (!paths.has(rel)) return;
     const body = await readBytes(rel);
     if (!body) return;
@@ -136,6 +174,13 @@ export async function buildIncremental(
       if (article) articles[rel] = article;
       else delete articles[rel];
     }
+    if (plugins && isHtml(rel)) {
+      const html = out.toString("utf8");
+      out = Buffer.from(
+        withPlugins(() => (indexed ? plugins.page(rel, html) : plugins.transform(rel, html))),
+        "utf8"
+      );
+    }
     rebuilt.set(rel, out);
     files[rel] = sha256(out);
   }
@@ -148,12 +193,26 @@ export async function buildIncremental(
     for (const file of renderListingsFrom(source, Object.values(articles))) {
       let text = file.html;
       if (text.includes(INCLUDE_MARK)) text = await stitch(text, file.rel);
+      if (plugins) text = withPlugins(() => plugins.transform(file.rel, text));
       listed.set(file.rel, Buffer.from(text, "utf8"));
+    }
+  }
+  if (plugins) {
+    const changedPages = new Set([...pages, ...options.removed].filter(isHtml));
+    for (const file of await generate(plugins, { all: false, paths: changedPages })) {
+      const replaced = (paths.has(file.path) && isPublicPath(file.path)) || listed.has(file.path);
+      if (replaced && !file.replaces) {
+        throw new SiteBuildError(
+          "bad-plugins",
+          `A plugin generated ${file.path}, which the site already has. (${PLUGINS_PATH})`
+        );
+      }
+      listed.set(file.path, Buffer.from(file.body));
     }
   }
   for (const key of previous.index.listings) {
     if (listed.has(key) || rebuilt.has(key)) continue;
-    if (paths.has(key) && isPublicPath(key)) await rebuild(key);
+    if (paths.has(key) && isPublicPath(key)) await rebuild(key, false);
     else delete files[key];
   }
   for (const [key, out] of listed) {
@@ -173,9 +232,46 @@ export async function buildIncremental(
     includes,
     nested,
     ...(wantsListings ? { articles } : {}),
-    listings: [...listed.keys()].sort()
+    listings: [...listed.keys()].sort(),
+    ...(plugins ? { plugins: { fingerprint: plugins.fingerprint, pages: plugins.indexed() } } : {})
   };
   return { manifest, diff, index, outputs, reads };
+
+  /**
+   * `finish` is synchronous, so a file a plugin reads that is not held yet is
+   * fetched and the run is made again. The hooks only read, so running one
+   * twice is safe.
+   */
+  async function generate(
+    run: NonNullable<typeof plugins>,
+    changed: { all: false; paths: ReadonlySet<string> }
+  ): Promise<GeneratedFile[]> {
+    const include = createStitcherWith((virtual, where) => {
+      const text = fragments.get(virtual);
+      if (text !== undefined) return text;
+      if (!paths.has(virtual.slice(1)) || known.get(virtual.slice(1)) === null) {
+        throw new SiteBuildError("missing-include", `Missing include "${virtual}" (from ${where})`);
+      }
+      wanted.add(virtual.slice(1));
+      throw new NeedFragment(virtual);
+    });
+    const prepare = (path: string, html: string) =>
+      html.includes(INCLUDE_MARK) ? include.stitch(html, path) : html;
+    for (;;) {
+      try {
+        const files = withPlugins(() => run.finish({ changed, prepare }));
+        if (wanted.size === 0) return files;
+      } catch (error) {
+        if (wanted.size === 0) throw error;
+      }
+      for (const path of [...wanted]) {
+        const text = (await readBytes(path))?.toString("utf8") ?? null;
+        if (text !== null && isFragment(path)) fragments.set(`/${path}`, text);
+        else known.set(path, text);
+      }
+      wanted.clear();
+    }
+  }
 }
 
 function isFragment(path: string): boolean {
