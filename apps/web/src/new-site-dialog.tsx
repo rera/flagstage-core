@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button, Field, Label, fieldClass } from "@flagstage/ui";
 
 import { importSiteAction } from "./actions";
+import { ContentfulFields } from "./contentful-fields";
 import { detectImporterAction, listImporterChoicesAction } from "./detect-importer";
 import { detectedHint } from "./import-review";
 import { ModalDialog } from "./modal-dialog";
@@ -88,7 +89,13 @@ export function NewSiteDialog({
       >
         New site
       </Button>
-      <ModalDialog dialogRef={dialog}>
+      <ModalDialog
+        dialogRef={dialog}
+        wide={selected === "contentful"}
+        cardClassName={
+          selected === "contentful" ? "max-h-[calc(100dvh-2rem)] overflow-y-auto" : undefined
+        }
+      >
         <form action={importSiteAction} className="space-y-4">
           <h2 className="text-lg font-semibold tracking-tight">New site</h2>
           <TimeZoneInput />
@@ -128,6 +135,7 @@ export function NewSiteDialog({
               </p>
             </div>
           ) : null}
+          {selected === "contentful" ? <ContentfulFields sourceUrl={url.trim()} /> : null}
           {people.length > 0 ? (
             <div className="space-y-2">
               <Label htmlFor="owner">Owner</Label>

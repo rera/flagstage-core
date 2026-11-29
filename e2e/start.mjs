@@ -298,8 +298,11 @@ const wordpress = createServer(async (req, res) => {
 });
 await new Promise((resolve) => wordpress.listen(Number(wpPort), "127.0.0.1", resolve));
 
+const contentfulPort = process.env.E2E_CONTENTFUL_PORT ?? "4002";
+
 const env = {
   ...process.env,
+  FLAGSTAGE_CONTENTFUL_API_BASE: `http://127.0.0.1:${contentfulPort}`,
   PATH: `${join(process.cwd(), "e2e/bin")}${delimiter}${process.env.PATH ?? ""}`,
   DATABASE_URL: databaseUrl,
   BETTER_AUTH_SECRET: process.env.BETTER_AUTH_SECRET ?? "local-dev-secret-that-is-long-enough",
@@ -349,6 +352,7 @@ const prepared = spawnSync(
 );
 if (prepared.status !== 0) process.exit(prepared.status ?? 1);
 
+start("node", ["--import", "tsx", "e2e/contentful-mock.ts"]);
 start("node", ["script/dev-sites.mjs"]);
 start("pnpm", [
   "--filter",
