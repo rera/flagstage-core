@@ -203,13 +203,13 @@ On the first Go live, a page that inlines or drops an include is reported as dri
 
 ## Listings
 
-When the import finds article pages, it writes `.flagstage/listings.json` and `_templates/listing.html`.
+When the import finds article pages, it writes `_templates/listing.html`. When it also measures the site's own list pages, it writes `.flagstage/listings.json`. Otherwise the [Pagination plugin](plugins.md#pagination) builds the lists.
 
 If the crawl has listing pages (a page that mostly links to dated articles, plus its paginated siblings), the file uses the measured page size for each group and that list's output paths. The template keeps the crawled item card and pager. Header and footer stay includes. A newest-first numbered URL whose articles would move is stored as a 301 to the landing page, and the crawled list is removed from the source. A list that is not covered stays as a normal page and is named in the fidelity report (`uncertain`, kind `listing`).
 
 A list whose measurements disagree is sent to `decide` in `@flagstage/ai`. Which model runs, whether it runs, and the confidence threshold are the platform importer settings in the database. The default model is Claude Haiku 4.5 on Bedrock (`global.anthropic.claude-haiku-4-5-20251001-v1:0`). The default threshold is 0.6. A platform admin changes the settings. There is no environment variable. When the decision model is off, the measured guess is used. The reply is kept only when the page size and the item selector match the crawl. If the model is unavailable or the reply does not match, the measured guess is used and the report says the decision was low confidence.
 
-If no list can be measured, the starter file uses page size 24 and paths `/news/page/{n}.html`, `/sections/{section}/page/{n}.html`, and `/tags/{tag}/page/{n}.html`.
+If no list can be measured, the importer writes no listings file. The Pagination plugin finds the dated pages itself, turns on with its own defaults (page size 24, one News list at `/news`), and takes over the pager. Its discovery reads the crawled pagers, so a site that paged with `?offset=12` keeps that address style and page size. The starter listing template holds `<!--#listing pager -->` where the plugin draws the pager. A site that has `.flagstage/listings.json` keeps using the older engine, and the plugin stands down.
 
 Edit `pageSize` on a group to change that list. For example, `"pageSize": 10` on the news group shows 10 per page.
 

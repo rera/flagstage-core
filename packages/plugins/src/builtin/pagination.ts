@@ -3,14 +3,7 @@ import { z } from "zod";
 import { findRanges } from "../discover";
 import { escapeHtml, extractPageFacts } from "../facts";
 import { registerPlugin } from "../registry";
-import type {
-  ClientModule,
-  Claim,
-  EdgeRule,
-  GeneratedFile,
-  PageFacts,
-  SiteIndex
-} from "../types";
+import type { ClientModule, Claim, EdgeRule, GeneratedFile, PageFacts, SiteIndex } from "../types";
 
 export const PAGINATION_PLUGIN_ID = "pagination";
 
@@ -32,7 +25,10 @@ const group = z.object({
     .string()
     .regex(/^\/[^?#]*$/, "A base path starts with / and has no query or fragment.")
     .refine((value) => value === "/" || !value.endsWith("/"), "A base path has no trailing slash.")
-    .refine((value) => !value.includes("//") && !value.split("/").includes(".."), "Not a safe path."),
+    .refine(
+      (value) => !value.includes("//") && !value.split("/").includes(".."),
+      "Not a safe path."
+    ),
   pageSize: z.number().int().min(1).max(200).optional()
 });
 
@@ -54,11 +50,15 @@ const settingsSchema = z
     canonical: z
       .enum(["self", "base"])
       .default("self")
-      .describe("Which address a page names as canonical. base points every page at the list's own address."),
+      .describe(
+        "Which address a page names as canonical. base points every page at the list's own address."
+      ),
     origin: z
       .string()
       .default("")
-      .describe("Public origin, such as https://www.example.com. Canonical and prev/next links use it when set."),
+      .describe(
+        "Public origin, such as https://www.example.com. Canonical and prev/next links use it when set."
+      ),
     template: z.string().default("_templates/listing.html"),
     groups: z.array(group).default([{ id: "news", title: "News", match: "all", base: "/news" }])
   })
@@ -87,7 +87,11 @@ const settingsSchema = z
     const seen = new Set<string>();
     for (const [index, entry] of value.groups.entries()) {
       if (seen.has(entry.id)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["groups", index, "id"], message: "Duplicate list id." });
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["groups", index, "id"],
+          message: "Duplicate list id."
+        });
       }
       seen.add(entry.id);
       const token = entry.match === "section" ? "{section}" : entry.match === "tag" ? "{tag}" : "";
@@ -217,7 +221,12 @@ function rootless(base: string): string {
 }
 
 /** The address a visitor uses for a page. */
-export function pageHref(settings: Pick<Settings, "urlScheme" | "numbering">, base: string, number: number, size: number): string {
+export function pageHref(
+  settings: Pick<Settings, "urlScheme" | "numbering">,
+  base: string,
+  number: number,
+  size: number
+): string {
   const root = rootless(base);
   const landing = settings.numbering === "fresh" ? number === 1 : number === 0;
   if (settings.urlScheme === "path") return landing ? `${root}/` : `${root}/page/${number}/`;
@@ -263,7 +272,10 @@ ${footer ? '<!--#include virtual="/_inc/footer.html" -->\n' : ""}</body>
 `;
 
 function replaceBlock(html: string, name: string, render: (inner: string) => string): string {
-  const pattern = new RegExp(`<!--#listing\\s+${name}\\s*-->([\\s\\S]*?)<!--#listing\\s+/${name}\\s*-->`, "g");
+  const pattern = new RegExp(
+    `<!--#listing\\s+${name}\\s*-->([\\s\\S]*?)<!--#listing\\s+/${name}\\s*-->`,
+    "g"
+  );
   return html.replace(pattern, (_whole, inner: string) => render(inner));
 }
 
@@ -324,7 +336,10 @@ function pagerHtml(model: PagerModel, numbering: Settings["numbering"]): string 
     for (const entry of numberWindow(model, landing)) {
       if (entry === "gap") parts.push('<span class="gap" aria-hidden="true">…</span>');
       else if (entry === model.current) parts.push(`<span aria-current="page">${entry}</span>`);
-      else parts.push(`<a href="${escapeHtml(model.href(entry))}" aria-label="Page ${entry}">${entry}</a>`);
+      else
+        parts.push(
+          `<a href="${escapeHtml(model.href(entry))}" aria-label="Page ${entry}">${entry}</a>`
+        );
     }
   }
   if (model.next) parts.push(`<a rel="next" href="${escapeHtml(model.next)}">Next</a>`);
@@ -397,7 +412,10 @@ function generateFiles(
   if (items.length === 0) return [];
   let template = readFile(settings.template);
   if (template === null || !/<!--#listing\s+item\s*-->/.test(template)) {
-    template = DEFAULT_TEMPLATE(readFile("_inc/header.html") !== null, readFile("_inc/footer.html") !== null);
+    template = DEFAULT_TEMPLATE(
+      readFile("_inc/header.html") !== null,
+      readFile("_inc/footer.html") !== null
+    );
   }
   const files: GeneratedFile[] = [];
   const claimed = new Map<string, string>();
@@ -418,9 +436,16 @@ function generateFiles(
     for (const bucket of bucketsFor(entry, items)) {
       const { pages, total } = paginate(bucket.items, size, settings.order, settings.numbering);
       if (pages.length === 0) continue;
-      const title = entry.title ? entry.title.replaceAll("{section}", bucket.label).replaceAll("{tag}", bucket.label) : bucket.label;
+      const title = entry.title
+        ? entry.title.replaceAll("{section}", bucket.label).replaceAll("{tag}", bucket.label)
+        : bucket.label;
       const href = (n: number) => pageHref(settings, bucket.base, n, size);
-      const baseHref = pageHref(settings, bucket.base, settings.numbering === "fresh" ? 1 : 0, size);
+      const baseHref = pageHref(
+        settings,
+        bucket.base,
+        settings.numbering === "fresh" ? 1 : 0,
+        size
+      );
       for (const page of pages) {
         const self = href(page.number);
         const prevHref = page.prev === null ? null : href(page.prev);
@@ -436,9 +461,13 @@ function generateFiles(
         };
         const head: string[] = [];
         const canonical = settings.canonical === "base" ? baseHref : self;
-        head.push(`<link rel="canonical" href="${escapeHtml(absolute(settings.origin, canonical))}">`);
-        if (prevHref) head.push(`<link rel="prev" href="${escapeHtml(absolute(settings.origin, prevHref))}">`);
-        if (nextHref) head.push(`<link rel="next" href="${escapeHtml(absolute(settings.origin, nextHref))}">`);
+        head.push(
+          `<link rel="canonical" href="${escapeHtml(absolute(settings.origin, canonical))}">`
+        );
+        if (prevHref)
+          head.push(`<link rel="prev" href="${escapeHtml(absolute(settings.origin, prevHref))}">`);
+        if (nextHref)
+          head.push(`<link rel="next" href="${escapeHtml(absolute(settings.origin, nextHref))}">`);
         const shown = page.number === 0 ? 1 : page.number;
         const html = render({
           template,
@@ -451,7 +480,9 @@ function generateFiles(
           next: nextHref ?? "",
           items: page.items,
           pager: pagerHtml(model, settings.numbering),
-          head: /rel=["']canonical["']/i.test(template) ? head.slice(1).join("\n") : head.join("\n"),
+          head: /rel=["']canonical["']/i.test(template)
+            ? head.slice(1).join("\n")
+            : head.join("\n"),
           more
         });
         put(pageFile(settings, bucket.base, page.number), html, `${entry.id} page ${shown}`);
@@ -461,7 +492,11 @@ function generateFiles(
             page.next === null
               ? ""
               : `<template data-listing-next data-fragment="${escapeHtml(fragmentHref(bucket.base, page.next))}" data-href="${escapeHtml(href(page.next))}"></template>`;
-          put(fragmentFile(bucket.base, page.number), `${body}${tail}`, `${entry.id} fragment ${page.number}`);
+          put(
+            fragmentFile(bucket.base, page.number),
+            `${body}${tail}`,
+            `${entry.id} fragment ${page.number}`
+          );
         }
       }
     }
@@ -494,7 +529,11 @@ function edgeRules(settings: Settings, index: SiteIndex): EdgeRule[] {
 function rowsOnly(template: string, items: Item[], title: string, base: string): string {
   const match = /<!--#listing\s+item\s*-->([\s\S]*?)<!--#listing\s+\/item\s*-->/.exec(template);
   const inner = match?.[1] ?? "";
-  return items.map((item) => fill(inner, { ...itemValues(item), title: escapeHtml(title), path: escapeHtml(base) })).join("");
+  return items
+    .map((item) =>
+      fill(inner, { ...itemValues(item), title: escapeHtml(title), path: escapeHtml(base) })
+    )
+    .join("");
 }
 
 const LOAD_MORE_MODULE = `export default function () {
@@ -547,13 +586,22 @@ export function inferPager(html: string): Inferred | null {
     return {
       href: href?.[1] ?? href?.[2] ?? "",
       rel: /\brel\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase() ?? "",
-      text: (match[2] ?? "").replace(/<[^>]*>/g, "").replace(/\s+/g, " ").trim()
+      text: (match[2] ?? "")
+        .replace(/<[^>]*>/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
     };
   });
-  const pagerHrefs = anchors.filter((anchor) => /\/page\/\d+|[?&](?:offset|page|paged)=\d+/i.test(anchor.href));
+  const pagerHrefs = anchors.filter((anchor) =>
+    /\/page\/\d+|[?&](?:offset|page|paged)=\d+/i.test(anchor.href)
+  );
   const links = [...html.matchAll(/<link\b[^>]*\brel\s*=\s*["'](next|prev)["'][^>]*>/gi)].length;
-  const relAnchors = anchors.filter((anchor) => anchor.rel === "next" || anchor.rel === "prev").length;
-  const stepWords = anchors.filter((anchor) => /^(next|previous|prev|older|newer)\b/i.test(anchor.text)).length;
+  const relAnchors = anchors.filter(
+    (anchor) => anchor.rel === "next" || anchor.rel === "prev"
+  ).length;
+  const stepWords = anchors.filter((anchor) =>
+    /^(next|previous|prev|older|newer)\b/i.test(anchor.text)
+  ).length;
   let mode: Mode | undefined;
   if (/infinite[-_ ]?scroll|data-infinite/i.test(html)) mode = "infinite";
   else if (/<(?:a|button)\b[^>]*>\s*(?:load|show|view)\s+more\b/i.test(html)) mode = "load-more";
@@ -564,7 +612,9 @@ export function inferPager(html: string): Inferred | null {
   if (/\/page\/\d+/i.test(joined)) scheme = "path";
   else if (/[?&]offset=\d+/i.test(joined)) scheme = "offset";
   else if (/[?&](?:page|paged)=\d+/i.test(joined)) scheme = "page";
-  const offsets = [...joined.matchAll(/[?&]offset=(\d+)/gi)].map((match) => Number(match[1])).filter((n) => n > 0);
+  const offsets = [...joined.matchAll(/[?&]offset=(\d+)/gi)]
+    .map((match) => Number(match[1]))
+    .filter((n) => n > 0);
   const size = offsets.length > 0 ? Math.min(...offsets) : undefined;
   if (!mode && !scheme) return null;
   return {
@@ -575,7 +625,10 @@ export function inferPager(html: string): Inferred | null {
   };
 }
 
-function mostCommon<T extends string | number>(claims: Claim[], pick: (claim: Claim) => T | undefined): T | undefined {
+function mostCommon<T extends string | number>(
+  claims: Claim[],
+  pick: (claim: Claim) => T | undefined
+): T | undefined {
   const counts = new Map<T, number>();
   for (const claim of claims) {
     const value = pick(claim);
@@ -592,16 +645,21 @@ export const paginationPlugin = registerPlugin({
   settings: settingsSchema,
   hooks: {
     adminPage: {
-      description: "Choose how lists of dated pages are split into pages, and where each list lives."
+      description:
+        "Choose how lists of dated pages are split into pages, and where each list lives."
     },
     claimedPaths: ({ settings, readFile }) => {
       if (readFile(LEGACY_LISTINGS) !== null) return [];
       return (settings as Settings).groups.flatMap((entry) => {
         const root = rootless(entry.base).replace(/^\//, "");
-        return [root ? `${root}/index.html` : "index.html", `${root ? `${root}/` : ""}page/{n}/index.html`];
+        return [
+          root ? `${root}/index.html` : "index.html",
+          `${root ? `${root}/` : ""}page/{n}/index.html`
+        ];
       });
     },
-    generate: ({ settings, index, readFile }) => generateFiles(settings as Settings, index, readFile),
+    generate: ({ settings, index, readFile }) =>
+      generateFiles(settings as Settings, index, readFile),
     edge: ({ settings, index, readFile }) =>
       readFile(LEGACY_LISTINGS) !== null ? [] : edgeRules(settings as Settings, index),
     client: ({ settings }): ClientModule[] => {
@@ -643,7 +701,10 @@ export const paginationPlugin = registerPlugin({
       if (dated.length < 2) return null;
       const pagers = claims.filter((claim) => claim.label === "pager");
       const mode = mostCommon(pagers, (claim) => claim.config?.mode as Mode | undefined);
-      const urlScheme = mostCommon(pagers, (claim) => claim.config?.urlScheme as Scheme | undefined);
+      const urlScheme = mostCommon(
+        pagers,
+        (claim) => claim.config?.urlScheme as Scheme | undefined
+      );
       const pageSize = mostCommon(pagers, (claim) => claim.config?.pageSize as number | undefined);
       return {
         enabled: true,

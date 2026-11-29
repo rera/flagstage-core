@@ -500,13 +500,14 @@ function renderSkill(
     typeLines.length > 0 && left > 0
       ? `\n${left} pages did not match these templates. Leave them as they are.\n`
       : "";
-  const pluginListings = hasArticles && !measuredListings
-    ? `
+  const pluginListings =
+    hasArticles && !measuredListings
+      ? `
 ## Listings
 
 Dated articles can be listed by the Pagination plugin. Dates, titles, sections, and tags come from JSON-LD (\`Article\`, \`NewsArticle\`, \`BlogPosting\`) or from \`og:title\`, \`article:published_time\`, \`article:section\`, and \`article:tag\`. A page with no date is left out. The plugin is set up in Plugins, and its own skill says how to change the page size, the pager, and the addresses. Do not hand-write the generated pages.
 `
-    : "";
+      : "";
   const listings = measuredListings
     ? `
 ## Listings

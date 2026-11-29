@@ -44,7 +44,11 @@ describe("generated files that replace a page", () => {
       settings: z.object({ replace: z.boolean().default(false) }),
       hooks: {
         generate: ({ settings }) => [
-          { path: "news/index.html", body: "<html><body>generated</body></html>", replaces: settings.replace }
+          {
+            path: "news/index.html",
+            body: "<html><body>generated</body></html>",
+            replaces: settings.replace
+          }
         ],
         claimedPaths: () => ["news/index.html", "news/page/{n}/index.html"]
       }
@@ -53,10 +57,17 @@ describe("generated files that replace a page", () => {
     write(src, "news/index.html", page("Crawled list"));
     write(src, ".flagstage/plugins.json", config({ clash: { enabled: true } }));
     expect(() => buildSite({ sourceDir: src, outputDir: out })).toThrow(/already has/);
-    write(src, ".flagstage/plugins.json", config({ clash: { enabled: true, settings: { replace: true } } }));
+    write(
+      src,
+      ".flagstage/plugins.json",
+      config({ clash: { enabled: true, settings: { replace: true } } })
+    );
     buildSite({ sourceDir: src, outputDir: out });
     expect(readFileSync(join(out, "news/index.html"), "utf8")).toContain("generated");
-    const covered = listingMatcher(null, pluginClaimedPaths(readFileSync(join(src, ".flagstage/plugins.json"), "utf8"), () => null));
+    const covered = listingMatcher(
+      null,
+      pluginClaimedPaths(readFileSync(join(src, ".flagstage/plugins.json"), "utf8"), () => null)
+    );
     expect(covered("news/index.html")).toBe(true);
     expect(covered("news/page/7/index.html")).toBe(true);
     expect(covered("about/index.html")).toBe(false);

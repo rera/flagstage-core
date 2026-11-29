@@ -39,7 +39,9 @@ const settingsSchema = z.object({
 type Settings = z.output<typeof settingsSchema>;
 
 function watchUrl(provider: Provider, id: string): string {
-  return provider === "youtube" ? `https://www.youtube.com/watch?v=${id}` : `https://vimeo.com/${id}`;
+  return provider === "youtube"
+    ? `https://www.youtube.com/watch?v=${id}`
+    : `https://vimeo.com/${id}`;
 }
 
 function playerUrl(provider: Provider, id: string, privacy: boolean, autoplay: boolean): string {
@@ -62,7 +64,8 @@ export function renderEmbed(attrs: string, settings: Settings): string {
   const read = readAttributes(attrs);
   const provider = read.get("provider") as Provider | undefined;
   const id = read.get("id") ?? "";
-  if (!provider || !PROVIDERS.includes(provider) || !settings.providers.includes(provider)) return "";
+  if (!provider || !PROVIDERS.includes(provider) || !settings.providers.includes(provider))
+    return "";
   if (!ID[provider].test(id)) return "";
   const title = (read.get("title") ?? "").trim();
   const label = title || `${provider === "youtube" ? "YouTube" : "Vimeo"} video`;
@@ -116,7 +119,9 @@ export const embedsPlugin = registerPlugin({
     adminPage: { description: "Choose which video services the site embeds and when they load." },
     transform(html, _page, { settings }) {
       if (!html.includes("<!--#embed")) return html;
-      return html.replace(DIRECTIVE, (_whole, attrs: string) => renderEmbed(attrs, settings as Settings));
+      return html.replace(DIRECTIVE, (_whole, attrs: string) =>
+        renderEmbed(attrs, settings as Settings)
+      );
     },
     client: ({ settings }): ClientModule[] => {
       const value = settings as Settings;
@@ -162,9 +167,13 @@ export const embedsPlugin = registerPlugin({
     importHints(claims: Claim[]) {
       const found = new Set<Provider>();
       for (const claim of claims) {
-        for (const provider of (claim.config?.providers as Provider[] | undefined) ?? []) found.add(provider);
+        for (const provider of (claim.config?.providers as Provider[] | undefined) ?? [])
+          found.add(provider);
       }
-      return { enabled: true, settings: { providers: PROVIDERS.filter((provider) => found.has(provider)) } };
+      return {
+        enabled: true,
+        settings: { providers: PROVIDERS.filter((provider) => found.has(provider)) }
+      };
     },
     skills: () => [
       {

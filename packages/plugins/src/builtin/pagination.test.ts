@@ -20,14 +20,23 @@ function article(day: number, extra: { section?: string; tags?: string[] } = {})
   return `<!doctype html><html><head><title>Story ${day}</title><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body><h1>Story ${day}</h1></body></html>`;
 }
 
-function build(settings: Record<string, unknown>, days: number[], files: Record<string, string> = {}, tagsFor?: (day: number) => { section?: string; tags?: string[] }) {
-  const config = JSON.stringify({ version: 1, plugins: { pagination: { enabled: true, settings } } });
+function build(
+  settings: Record<string, unknown>,
+  days: number[],
+  files: Record<string, string> = {},
+  tagsFor?: (day: number) => { section?: string; tags?: string[] }
+) {
+  const config = JSON.stringify({
+    version: 1,
+    plugins: { pagination: { enabled: true, settings } }
+  });
   const pb = PluginBuild.create({
     configText: config,
     readFile: (path) => files[path] ?? null
   });
   if (!pb) throw new Error("expected a build");
-  for (const day of days) pb.page(`stories/s${String(day).padStart(2, "0")}.html`, article(day, tagsFor?.(day)));
+  for (const day of days)
+    pb.page(`stories/s${String(day).padStart(2, "0")}.html`, article(day, tagsFor?.(day)));
   const out = new Map(pb.finish().map((file) => [file.path, String(file.body)]));
   return out;
 }
@@ -52,7 +61,9 @@ describe("paginate", () => {
 
   it("stable numbering numbers from the oldest and adds a full landing page of the newest", () => {
     const { pages } = paginate(items, 4, "newest-first", "stable");
-    const byNumber = Object.fromEntries(pages.map((page) => [page.number, page.items.map((item: { time: number }) => item.time)]));
+    const byNumber = Object.fromEntries(
+      pages.map((page) => [page.number, page.items.map((item: { time: number }) => item.time)])
+    );
     expect(byNumber[1]).toEqual([4, 3, 2, 1]);
     expect(byNumber[3]).toEqual([10, 9]);
     expect(byNumber[0]).toEqual([10, 9, 8, 7]);
@@ -82,7 +93,11 @@ describe("addresses", () => {
 describe("generated pages", () => {
   it("writes the landing at the base and numbered pages under /page/n/", () => {
     const out = build({ pageSize: 4 }, days(10));
-    expect([...out.keys()].sort()).toEqual(["news/index.html", "news/page/2/index.html", "news/page/3/index.html"]);
+    expect([...out.keys()].sort()).toEqual([
+      "news/index.html",
+      "news/page/2/index.html",
+      "news/page/3/index.html"
+    ]);
     expect(ids(out.get("news/index.html") ?? "")).toEqual([10, 9, 8, 7]);
     expect(ids(out.get("news/page/3/index.html") ?? "")).toEqual([2, 1]);
   });
@@ -105,7 +120,7 @@ describe("generated pages", () => {
     const page2 = out.get("news/page/2/index.html") ?? "";
     expect(page2).toContain('rel="prev"');
     expect(page2).toContain('rel="next"');
-    expect(page2).not.toContain("aria-label=\"Page");
+    expect(page2).not.toContain('aria-label="Page');
     expect(build({ pageSize: 50 }, days(3)).get("news/index.html")).not.toContain('class="pager"');
   });
 
@@ -118,14 +133,24 @@ describe("generated pages", () => {
     expect(page2.indexOf("canonical")).toBeLessThan(page2.indexOf("</head>"));
     const landing = out.get("news/index.html") ?? "";
     expect(landing).not.toContain('rel="prev"');
-    const base = build({ pageSize: 4, canonical: "base" }, days(10)).get("news/page/3/index.html") ?? "";
+    const base =
+      build({ pageSize: 4, canonical: "base" }, days(10)).get("news/page/3/index.html") ?? "";
     expect(base).toContain('<link rel="canonical" href="/news/">');
   });
 
   it("uses ?offset= addresses with a matching edge rule, and files stay under /page/n/", () => {
     const config = JSON.stringify({
       version: 1,
-      plugins: { pagination: { enabled: true, settings: { pageSize: 12, urlScheme: "offset", groups: [{ id: "all", title: "All stories", match: "all", base: "/stories/all" }] } } }
+      plugins: {
+        pagination: {
+          enabled: true,
+          settings: {
+            pageSize: 12,
+            urlScheme: "offset",
+            groups: [{ id: "all", title: "All stories", match: "all", base: "/stories/all" }]
+          }
+        }
+      }
     });
     const pb = PluginBuild.create({ configText: config, readFile: () => null });
     for (const day of days(30)) pb?.page(`s${day}.html`, article(day));
@@ -135,7 +160,14 @@ describe("generated pages", () => {
     expect(landing).toContain('<link rel="next" href="/stories/all?offset=12">');
     const edge = JSON.parse(files.get("_flagstage/edge.json") ?? "{}").rules;
     expect(edge).toEqual([
-      { kind: "query-rewrite", path: "/stories/all", param: "offset", mode: "offset", size: 12, to: "/stories/all/page/{n}/" }
+      {
+        kind: "query-rewrite",
+        path: "/stories/all",
+        param: "offset",
+        mode: "offset",
+        size: 12,
+        to: "/stories/all/page/{n}/"
+      }
     ]);
     expect(resolveEdge(edge, "/stories/all", new URLSearchParams("offset=24"))).toEqual({
       type: "rewrite",
@@ -146,7 +178,12 @@ describe("generated pages", () => {
 
   it("makes sections and tags into their own lists", () => {
     const out = build(
-      { pageSize: 2, groups: [{ id: "sections", title: "{section}", match: "section", base: "/sections/{section}" }] },
+      {
+        pageSize: 2,
+        groups: [
+          { id: "sections", title: "{section}", match: "section", base: "/sections/{section}" }
+        ]
+      },
       days(6),
       {},
       (day) => ({ section: day % 2 ? "Golf Tips" : "Events" })
@@ -175,7 +212,9 @@ describe("generated pages", () => {
     expect(out.get("news/index.html")).toContain('<a rel="next" href="/news/page/2/">Older</a>');
     expect(out.get("news/index.html")).not.toContain('class="pager"');
     const bare = `<html><head></head><body><main><!--#listing item -->{{headline}}<!--#listing /item --></main></body></html>`;
-    const appended = build({ pageSize: 5 }, days(8), { "_templates/listing.html": bare }).get("news/index.html") ?? "";
+    const appended =
+      build({ pageSize: 5 }, days(8), { "_templates/listing.html": bare }).get("news/index.html") ??
+      "";
     expect(appended.indexOf('class="pager"')).toBeGreaterThan(appended.indexOf("Story 08"));
     expect(appended.indexOf('class="pager"')).toBeLessThan(appended.indexOf("</main>"));
   });
@@ -202,9 +241,15 @@ describe("load more and infinite", () => {
     expect(landing).toContain("<template data-listing-end></template>");
     const fragment = out.get("news/page/2/fragment.html") ?? "";
     expect(ids(fragment)).toEqual([6, 5, 4, 3]);
-    expect(fragment).toContain('<template data-listing-next data-fragment="/news/page/3/fragment.html" data-href="/news/page/3/">');
+    expect(fragment).toContain(
+      '<template data-listing-next data-fragment="/news/page/3/fragment.html" data-href="/news/page/3/">'
+    );
     expect(out.get("news/page/3/fragment.html")).not.toContain("data-listing-next");
-    expect([...out.keys()].some((path) => /^_flagstage\/m\/pagination\/load-more\.[0-9a-f]{10}\.js$/.test(path))).toBe(true);
+    expect(
+      [...out.keys()].some((path) =>
+        /^_flagstage\/m\/pagination\/load-more\.[0-9a-f]{10}\.js$/.test(path)
+      )
+    ).toBe(true);
     expect(landing).toContain('<script src="/_flagstage/islands.js" defer></script>');
   });
 
@@ -224,10 +269,22 @@ describe("settings", () => {
   const schema = () => getPlugin("pagination")?.settings;
 
   it("has sensible defaults and describes its form fields", () => {
-    expect(schema()?.parse({})).toMatchObject({ mode: "numbered", pageSize: 24, order: "newest-first", numbering: "fresh", urlScheme: "path" });
+    expect(schema()?.parse({})).toMatchObject({
+      mode: "numbered",
+      pageSize: 24,
+      order: "newest-first",
+      numbering: "fresh",
+      urlScheme: "path"
+    });
     const fields = describeSettings(schema()!);
-    expect(fields.find((field) => field.name === "mode")).toMatchObject({ type: "choice", choices: ["numbered", "prev-next", "load-more", "infinite"] });
-    expect(fields.find((field) => field.name === "pageSize")).toMatchObject({ type: "number", defaultValue: 24 });
+    expect(fields.find((field) => field.name === "mode")).toMatchObject({
+      type: "choice",
+      choices: ["numbered", "prev-next", "load-more", "infinite"]
+    });
+    expect(fields.find((field) => field.name === "pageSize")).toMatchObject({
+      type: "number",
+      defaultValue: 24
+    });
     expect(fields.find((field) => field.name === "groups")?.type).toBe("json");
   });
 
@@ -237,9 +294,18 @@ describe("settings", () => {
     expect(check({ numbering: "stable", mode: "infinite" })?.success).toBe(false);
     expect(check({ origin: "https://example.com/path" })?.success).toBe(false);
     expect(check({ groups: [{ id: "x", match: "tag", base: "/tags" }] })?.success).toBe(false);
-    expect(check({ groups: [{ id: "x", match: "all", base: "/tags/{tag}" }] })?.success).toBe(false);
+    expect(check({ groups: [{ id: "x", match: "all", base: "/tags/{tag}" }] })?.success).toBe(
+      false
+    );
     expect(check({ groups: [{ id: "x", base: "/news/" }] })?.success).toBe(false);
-    expect(check({ groups: [{ id: "x", base: "/a" }, { id: "x", base: "/b" }] })?.success).toBe(false);
+    expect(
+      check({
+        groups: [
+          { id: "x", base: "/a" },
+          { id: "x", base: "/b" }
+        ]
+      })?.success
+    ).toBe(false);
     expect(check({ pageSize: 0 })?.success).toBe(false);
   });
 });
@@ -256,9 +322,15 @@ describe("inferPager", () => {
   });
 
   it("reads previous and next links, load more buttons, and infinite scroll", () => {
-    expect(inferPager('<link rel="next" href="/blog?page=2"><a href="/blog?page=2">Older posts</a>')).toMatchObject({ mode: "prev-next", scheme: "page" });
-    expect(inferPager('<button class="x">Load more stories</button>')).toMatchObject({ mode: "load-more" });
-    expect(inferPager('<div class="infinite-scroll"></div><a href="/a/page/2/">next</a>')).toMatchObject({ mode: "infinite" });
+    expect(
+      inferPager('<link rel="next" href="/blog?page=2"><a href="/blog?page=2">Older posts</a>')
+    ).toMatchObject({ mode: "prev-next", scheme: "page" });
+    expect(inferPager('<button class="x">Load more stories</button>')).toMatchObject({
+      mode: "load-more"
+    });
+    expect(
+      inferPager('<div class="infinite-scroll"></div><a href="/a/page/2/">next</a>')
+    ).toMatchObject({ mode: "infinite" });
   });
 
   it("returns null for a page with no pager", () => {
@@ -274,7 +346,11 @@ describe("discovery", () => {
       path: "news/index.html",
       html: `<nav class="pagination"><a href="/news?offset=12">2</a><a href="/news?offset=24">3</a></nav>`
     };
-    const result = discoverPlugins({ importer: "public", only: ["pagination"], pages: [dated(1), dated(2), dated(3), pager] });
+    const result = discoverPlugins({
+      importer: "public",
+      only: ["pagination"],
+      pages: [dated(1), dated(2), dated(3), pager]
+    });
     expect(result.config.plugins.pagination).toEqual({
       enabled: true,
       settings: { mode: "numbered", urlScheme: "offset", pageSize: 12 },
@@ -284,12 +360,20 @@ describe("discovery", () => {
   });
 
   it("falls back to the plugin's own defaults when there is no pager to read", () => {
-    const result = discoverPlugins({ importer: "wordpress", only: ["pagination"], pages: [dated(1), dated(2)] });
+    const result = discoverPlugins({
+      importer: "wordpress",
+      only: ["pagination"],
+      pages: [dated(1), dated(2)]
+    });
     expect(result.config.plugins.pagination?.settings).toEqual({});
   });
 
   it("declines a site with one dated page", () => {
-    const result = discoverPlugins({ importer: "public", only: ["pagination"], pages: [dated(1), { path: "about/index.html", html: "<p>x</p>" }] });
+    const result = discoverPlugins({
+      importer: "public",
+      only: ["pagination"],
+      pages: [dated(1), { path: "about/index.html", html: "<p>x</p>" }]
+    });
     expect(result.config.plugins.pagination).toBeUndefined();
     expect(result.report.rejected[0]?.reason).toMatch(/declined/);
   });
@@ -298,10 +382,25 @@ describe("discovery", () => {
 describe("the editor tool", () => {
   it("changes settings through setSettings and refuses a bad value", async () => {
     const { runPluginTool } = await import("../agent");
-    const files = new Map<string, string>([[".flagstage/plugins.json", JSON.stringify({ version: 1, plugins: { pagination: { enabled: true } } })]]);
-    const io = { read: (p: string) => files.get(p) ?? null, write: (p: string, t: string) => void files.set(p, t), list: () => [] };
-    expect(runPluginTool("pagination_set_pagination", { mode: "load-more", pageSize: 12 }, io)?.error).toBeUndefined();
-    expect(JSON.parse(files.get(".flagstage/plugins.json") ?? "{}").plugins.pagination.settings).toMatchObject({ mode: "load-more", pageSize: 12 });
-    expect(runPluginTool("pagination_set_pagination", { pageSize: 0 }, io)?.error).toMatch(/pageSize/);
+    const files = new Map<string, string>([
+      [
+        ".flagstage/plugins.json",
+        JSON.stringify({ version: 1, plugins: { pagination: { enabled: true } } })
+      ]
+    ]);
+    const io = {
+      read: (p: string) => files.get(p) ?? null,
+      write: (p: string, t: string) => void files.set(p, t),
+      list: () => []
+    };
+    expect(
+      runPluginTool("pagination_set_pagination", { mode: "load-more", pageSize: 12 }, io)?.error
+    ).toBeUndefined();
+    expect(
+      JSON.parse(files.get(".flagstage/plugins.json") ?? "{}").plugins.pagination.settings
+    ).toMatchObject({ mode: "load-more", pageSize: 12 });
+    expect(runPluginTool("pagination_set_pagination", { pageSize: 0 }, io)?.error).toMatch(
+      /pageSize/
+    );
   });
 });

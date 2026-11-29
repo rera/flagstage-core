@@ -14,6 +14,7 @@ A plugin adds one capability to a site: a pager, an embed, a tag manager, a sear
 - [Edge rules](#edge-rules)
 - [Editor tools and skills](#editor-tools-and-skills)
 - [Import discovery](#import-discovery)
+- [Plugins that ship with Core](#plugins-that-ship-with-core)
 - [Site-private plugins in a consuming site repo](#site-private-plugins-in-a-consuming-site-repo)
 - [Plugin API version](#plugin-api-version)
 - [Test a plugin](#test-a-plugin)
@@ -331,12 +332,12 @@ type DiscoverClaim = {
 
 A region is `{ kind: "range", start, end }`, a character range in `page.html`, or `{ kind: "entry", id, type?, field? }`, a reference to a structured entry when there is no HTML to cut. `findRanges(html, regex)` returns ranges for every match. A `replacement` needs a `range`. The plugin emits config, not logic: the replacement is a directive, and the plugin's `transform` expands it at build time.
 
-An embed plugin that takes over YouTube iframes:
+A video plugin that takes over YouTube iframes. The built-in Embeds plugin does this and more:
 
 ```ts
 registerPlugin({
-  id: "embeds",
-  label: "Embeds",
+  id: "clips",
+  label: "Clips",
   settings: z.object({ providers: z.array(z.string()).default([]) }),
   hooks: {
     discover(page) {
@@ -347,7 +348,7 @@ registerPlugin({
         confidence: 0.9,
         region,
         label: "youtube",
-        replacement: `<!--#embed provider="youtube" id="${match[1]}" -->`,
+        replacement: `<!--#clip provider="youtube" id="${match[1]}" -->`,
         config: { providers: ["youtube"] },
         evidence: `YouTube video ${match[1]} on ${page.path}.`
       }));
@@ -418,6 +419,63 @@ By default the accepted claims' `config` are merged, highest confidence first, a
 Discovery reads the registry as it is when it runs. A plugin added after the first import finds its content on the next run, and `rediscoverFiles(files, { importer })` runs discovery on a stored snapshot's source with no new crawl. `discovery.json` records which plugins ran and their versions, so the report names the plugins that are new or have a new `version`, in `learned`.
 
 A `runImport` call takes `existingPlugins`, the site's current config. An entry whose `source` is `manual` is not changed, though its claims still replace regions. An entry from an earlier import is refreshed. An entry for a plugin that found nothing is left as it was.
+
+## Plugins that ship with Core
+
+| Id           | Label      | What it does                                                                 |
+| ------------ | ---------- | ---------------------------------------------------------------------------- |
+| `forms`      | Forms      | Submissions and notification emails for the site's forms                     |
+| `pagination` | Pagination | Dated pages as paged lists, in four modes, at path or query-string addresses |
+| `embeds`     | Embeds     | YouTube and Vimeo videos that become a player when a visitor presses play    |
+| `tags`       | Tags       | Marketing and tracking tags, gated and ordered by consent category           |
+
+They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
+
+### Forms
+
+Forms was the hard-coded card on the Plugins page. It is the first plugin on the framework: on by default, with its own admin tabs (`forms-submissions` and `forms-settings`), `form.read` and `form.manage` permissions, a skill, and a `discover` that notes which pages have forms posting to the site endpoint. Submissions and notification emails are Postgres rows, so they keep their own pages. A forms connector, such as a webhook or a CRM, follows the same pattern: register a plugin, discover the markup it handles, and add a tab.
+
+### Pagination
+
+Pagination builds lists of dated pages: a News list, a list per section, a list per tag. It replaces the pager and the starter listing defaults that the importer used to write.
+
+| Setting     | Values                                   | Meaning                                                                       |
+| ----------- | ---------------------------------------- | ----------------------------------------------------------------------------- |
+| `mode`      | numbered, prev-next, load-more, infinite | How visitors move                                                             |
+| `pageSize`  | 1 to 200, default 24                     | Items per page, and per list with `groups[].pageSize`                         |
+| `order`     | newest-first, oldest-first               | Order of the items                                                            |
+| `numbering` | fresh, stable                            | fresh: page 1 is the newest. stable: page 1 is the oldest and keeps its items |
+| `urlScheme` | path, offset, page                       | `/news/page/2/`, `/news?offset=24`, or `/news?page=2`                         |
+| `canonical` | self, base                               | Which address a page names as canonical                                       |
+| `origin`    | `https://www.example.com`                | Makes canonical and prev/next links absolute                                  |
+| `template`  | `_templates/listing.html`                | The list page template                                                        |
+| `groups`    | list of `{ id, title, match, base }`     | `match` is all, section, or tag. A section or tag base holds its token        |
+
+- Page files are always `{base}/index.html` and `{base}/page/{n}/index.html`. With `offset` or `page`, a `query-rewrite` edge rule maps the query string to those files, and the pager links use the query-string address.
+- With stable numbering, the list's own address shows the newest full page, and the landing is not a numbered page. Stable numbering needs the `path` scheme.
+- Every page gets a canonical link and `rel=prev` and `rel=next`.
+- Load more and infinite scroll write `{base}/page/{n}/fragment.html` files and one small client module. The link to the next page works with no script, and the script appends the next fragment.
+- The template uses the listing syntax: `<!--#listing item -->` repeats an item, and `<!--#listing pager -->` is where the pager goes. A template with `prev` and `next` blocks and no pager marker keeps those blocks.
+- Pages with no date are left out. A site that has `.flagstage/listings.json` is served by the older engine, and Pagination stands down.
+
+Discovery turns Pagination on when a site has two or more dated pages. It reads crawled pagers for the mode, the address style, and the page size from the smallest `?offset=`. The importer measures nothing else about pagers.
+
+### Embeds
+
+Embeds takes YouTube and Vimeo iframes. Discovery replaces each with `<!--#embed provider="youtube" id="..." title="..." -->`, and `transform` turns that into a link to the video. The link stays in the page and in the publish check. After the visitor has granted the plugin's consent category (`functional` by default, or `marketing`), a play button appears, and pressing it swaps in the player. Nothing loads from the video service before that. Turning `facade` off puts the player on the page. `privacy` uses `youtube-nocookie.com`.
+
+### Tags
+
+Tags is for the people who add tracking and marketing tags from SaaS and social platforms. Each platform is one field: a Google Tag Manager container id, a Google Analytics 4 id, a Meta pixel id, a TikTok pixel id, a LinkedIn partner id, an Amplitude API key. Other tags, such as chat widgets and popups, go in `customTags` with a script address or inline code and a consent category.
+
+- Every tag is a browser module behind the one consent loader. Analytics tags (GA4, Amplitude) wait for analytics consent. Marketing tags wait for marketing consent. A custom tag names its category.
+- Tags load in order: functional, then analytics, then marketing, then by each tag's `order`.
+- `consentMode` is `opt-in`, where analytics and marketing tags wait for the visitor, or `opt-out`, where they run until the visitor declines. A consent banner calls `flagstage.consent.set({ analytics: true, marketing: false })`.
+- An id is checked against the platform's shape before it can reach a page.
+- Discovery finds each platform's snippet, including the Tag Manager and Meta `noscript` images, removes it from the page, and records its id. The vendor script then loads through the plugin, after consent.
+- The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
+
+Flagstage's own analytics beacon is not routed through Tags yet.
 
 ## Site-private plugins in a consuming site repo
 

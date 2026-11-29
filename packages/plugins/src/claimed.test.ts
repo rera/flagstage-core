@@ -26,14 +26,28 @@ describe("pluginClaimedPaths", () => {
         }),
         () => null
       )
-    ).toEqual(["index.html", "page/{n}/index.html", "tags/{tag}/index.html", "tags/{tag}/page/{n}/index.html"]);
+    ).toEqual([
+      "index.html",
+      "page/{n}/index.html",
+      "tags/{tag}/index.html",
+      "tags/{tag}/page/{n}/index.html"
+    ]);
   });
 
   it("is empty when the plugin is off, the config is bad, or the older listing engine owns the paths", () => {
     expect(pluginClaimedPaths(null, () => null)).toEqual([]);
     expect(pluginClaimedPaths(config({ pagination: { enabled: false } }), () => null)).toEqual([]);
     expect(pluginClaimedPaths("{", () => null)).toEqual([]);
-    expect(pluginClaimedPaths(config({ pagination: { enabled: true, settings: { pageSize: 0 } } }), () => null)).toEqual([]);
-    expect(pluginClaimedPaths(config({ pagination: { enabled: true } }), (path) => (path === ".flagstage/listings.json" ? "{}" : null))).toEqual([]);
+    expect(
+      pluginClaimedPaths(
+        config({ pagination: { enabled: true, settings: { pageSize: 0 } } }),
+        () => null
+      )
+    ).toEqual([]);
+    expect(
+      pluginClaimedPaths(config({ pagination: { enabled: true } }), (path) =>
+        path === ".flagstage/listings.json" ? "{}" : null
+      )
+    ).toEqual([]);
   });
 });

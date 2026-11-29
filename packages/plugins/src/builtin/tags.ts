@@ -14,7 +14,10 @@ const CONSENT_RANK: Record<ConsentCategory, number> = {
 };
 
 const optionalId = (pattern: RegExp, hint: string) =>
-  z.string().default("").refine((value) => value === "" || pattern.test(value), hint);
+  z
+    .string()
+    .default("")
+    .refine((value) => value === "" || pattern.test(value), hint);
 
 const customTag = z.object({
   id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, "Use lowercase letters, digits, and dashes."),
@@ -38,24 +41,32 @@ const settingsSchema = z
       .describe(
         "opt-in: analytics and marketing tags wait until the visitor agrees. opt-out: they run until the visitor declines."
       ),
-    gtmContainerId: optionalId(/^GTM-[A-Z0-9]{4,10}$/, "A Google Tag Manager id looks like GTM-ABC1234.").describe(
+    gtmContainerId: optionalId(
+      /^GTM-[A-Z0-9]{4,10}$/,
+      "A Google Tag Manager id looks like GTM-ABC1234."
+    ).describe(
       "Google Tag Manager container id, such as GTM-ABC1234. Runs after marketing consent."
     ),
-    ga4MeasurementId: optionalId(/^G-[A-Z0-9]{4,12}$/, "A Google Analytics 4 id looks like G-ABC1234567.").describe(
+    ga4MeasurementId: optionalId(
+      /^G-[A-Z0-9]{4,12}$/,
+      "A Google Analytics 4 id looks like G-ABC1234567."
+    ).describe(
       "Google Analytics 4 measurement id, such as G-ABC1234567. Runs after analytics consent."
     ),
     metaPixelId: optionalId(/^\d{6,20}$/, "A Meta pixel id is a number.").describe(
       "Meta (Facebook and Instagram) pixel id. Runs after marketing consent."
     ),
-    tiktokPixelId: optionalId(/^[A-Z0-9]{8,32}$/, "A TikTok pixel id is capital letters and digits.").describe(
-      "TikTok pixel id. Runs after marketing consent."
-    ),
+    tiktokPixelId: optionalId(
+      /^[A-Z0-9]{8,32}$/,
+      "A TikTok pixel id is capital letters and digits."
+    ).describe("TikTok pixel id. Runs after marketing consent."),
     linkedinPartnerId: optionalId(/^\d{3,12}$/, "A LinkedIn partner id is a number.").describe(
       "LinkedIn Insight Tag partner id. Runs after marketing consent."
     ),
-    amplitudeApiKey: optionalId(/^[a-f0-9]{32}$/, "An Amplitude API key is 32 letters and digits.").describe(
-      "Amplitude project API key. Runs after analytics consent."
-    ),
+    amplitudeApiKey: optionalId(
+      /^[a-f0-9]{32}$/,
+      "An Amplitude API key is 32 letters and digits."
+    ).describe("Amplitude project API key. Runs after analytics consent."),
     customTags: z
       .array(customTag)
       .default([])
@@ -81,7 +92,11 @@ const settingsSchema = z
         });
       }
       if (seen.has(tag.id)) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["customTags", index, "id"], message: "Duplicate tag id." });
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["customTags", index, "id"],
+          message: "Duplicate tag id."
+        });
       }
       seen.add(tag.id);
     }
@@ -219,16 +234,20 @@ function classify(element: string): Found | null {
   const gtm = /googletagmanager\.com\/(?:gtm\.js|ns\.html)\?id=(GTM-[A-Z0-9]{4,10})/.exec(element);
   if (gtm?.[1]) return { key: "gtmContainerId", label: "Google Tag Manager", id: gtm[1] };
   const gtagLoader = /googletagmanager\.com\/gtag\/js\?id=(G-[A-Z0-9]{4,12})/.exec(element);
-  if (gtagLoader?.[1]) return { key: "ga4MeasurementId", label: "Google Analytics 4", id: gtagLoader[1] };
+  if (gtagLoader?.[1])
+    return { key: "ga4MeasurementId", label: "Google Analytics 4", id: gtagLoader[1] };
   const gtagConfig = /gtag\(\s*['"]config['"]\s*,\s*['"](G-[A-Z0-9]{4,12})['"]/.exec(element);
-  if (gtagConfig?.[1]) return { key: "ga4MeasurementId", label: "Google Analytics 4", id: gtagConfig[1] };
+  if (gtagConfig?.[1])
+    return { key: "ga4MeasurementId", label: "Google Analytics 4", id: gtagConfig[1] };
   const meta =
-    /fbq\(\s*['"]init['"]\s*,\s*['"]?(\d{6,20})['"]?/.exec(element) ?? /facebook\.com\/tr\?id=(\d{6,20})/.exec(element);
+    /fbq\(\s*['"]init['"]\s*,\s*['"]?(\d{6,20})['"]?/.exec(element) ??
+    /facebook\.com\/tr\?id=(\d{6,20})/.exec(element);
   if (meta?.[1]) return { key: "metaPixelId", label: "Meta pixel", id: meta[1] };
   const tiktok = /ttq\.load\(\s*['"]([A-Z0-9]{8,32})['"]/.exec(element);
   if (tiktok?.[1]) return { key: "tiktokPixelId", label: "TikTok pixel", id: tiktok[1] };
   const linkedin = /_linkedin_partner_id\s*=\s*['"]?(\d{3,12})['"]?/.exec(element);
-  if (linkedin?.[1]) return { key: "linkedinPartnerId", label: "LinkedIn Insight Tag", id: linkedin[1] };
+  if (linkedin?.[1])
+    return { key: "linkedinPartnerId", label: "LinkedIn Insight Tag", id: linkedin[1] };
   const amplitude = /cdn\.amplitude\.com\/script\/([a-f0-9]{32})\.js/.exec(element);
   if (amplitude?.[1]) return { key: "amplitudeApiKey", label: "Amplitude", id: amplitude[1] };
   return null;
@@ -276,7 +295,10 @@ export const tagsPlugin = registerPlugin({
         input: {
           type: "object",
           properties: {
-            platform: { type: "string", enum: ["gtm", "ga4", "meta", "tiktok", "linkedin", "amplitude"] },
+            platform: {
+              type: "string",
+              enum: ["gtm", "ga4", "meta", "tiktok", "linkedin", "amplitude"]
+            },
             id: { type: "string" }
           },
           required: ["platform", "id"],
@@ -284,7 +306,9 @@ export const tagsPlugin = registerPlugin({
         },
         run: ({ input, settings, setSettings }) => {
           const call = input as { platform?: string; id?: string };
-          const platform = PLATFORMS.find((entry) => entry.id === TOOL_PLATFORMS[call.platform ?? ""]);
+          const platform = PLATFORMS.find(
+            (entry) => entry.id === TOOL_PLATFORMS[call.platform ?? ""]
+          );
           if (!platform || typeof call.id !== "string") {
             return { body: null, error: "Give a platform and an id." };
           }

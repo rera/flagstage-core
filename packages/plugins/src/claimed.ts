@@ -19,7 +19,9 @@ export function pluginClaimedPaths(
   const paths: string[] = [];
   for (const item of resolved) {
     if (!item.enabled) continue;
-    paths.push(...(item.plugin.hooks.claimedPaths?.({ settings: item.settings, site, readFile }) ?? []));
+    paths.push(
+      ...(item.plugin.hooks.claimedPaths?.({ settings: item.settings, site, readFile }) ?? [])
+    );
   }
   return paths;
 }

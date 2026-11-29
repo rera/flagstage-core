@@ -6,7 +6,12 @@ import { dirname, join } from "node:path";
 import { buildSite } from "@flagstage/sitebuild";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { discoverForImport, extractSharedBlocks, type CapturedFile, type ImportResult } from "./index";
+import {
+  discoverForImport,
+  extractSharedBlocks,
+  type CapturedFile,
+  type ImportResult
+} from "./index";
 import {
   DRIFT_MANIFEST_PATH,
   LISTINGS_PATH,
