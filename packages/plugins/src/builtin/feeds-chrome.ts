@@ -50,6 +50,7 @@ function parse(html: string): Element {
   let cursor = 0;
   for (const match of html.matchAll(pattern)) {
     const at = match.index ?? 0;
+    if (at < cursor) continue;
     if (at > cursor) top().children.push(html.slice(cursor, at));
     cursor = at + match[0].length;
     const name = match[2]?.toLowerCase();

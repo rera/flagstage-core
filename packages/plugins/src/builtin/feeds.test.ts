@@ -165,6 +165,18 @@ describe("navigation and footer from an include", () => {
     ]);
   });
 
+  it("ignores markup inside elements that do not render page chrome", () => {
+    const hidden = [
+      "<script>const example = '<nav><a href=\"/script\">Script</a></nav>';</script>",
+      "<style>.example::after { content: '<nav><a href=\"/style\">Style</a></nav>'; }</style>",
+      '<template><nav><a href="/template">Template</a></nav></template>',
+      '<noscript><nav><a href="/noscript">No script</a></nav></noscript>'
+    ].join("");
+    expect(
+      navigationFrom(`${hidden}<header><nav><a href="/real">Real</a></nav></header>`)
+    ).toEqual([{ label: "Real", href: "/real" }]);
+  });
+
   it("keeps a parent that is only a label, and drops placeholders and script links", () => {
     const html = `<nav><ul><li><button>Play</button><ul><li><a href="/golf">Golf</a></li></ul></li><li><a href="#">Soon</a></li><li><a href="javascript:void(0)">Run</a></li></ul></nav>`;
     expect(navigationFrom(html)).toEqual([
