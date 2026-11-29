@@ -145,12 +145,14 @@ The `publish` job downloads the tarballs the `build` job made and does not check
 
 The fallback is a token, for the first publish only. npm can configure a trusted publisher only on a package that already exists, so the first publish of each package cannot use OIDC. Token mode is off unless a run asks for it: the `token-fallback` input on a dispatch, or the repository variable `NPM_TOKEN_FALLBACK=true` for a tag run. In token mode the job needs the `NPM_TOKEN` secret and fails if it is empty. It writes no token to disk.
 
-The workflow publishes with `--provenance` and publishes `flagstage` last because it depends on the others. Before it publishes anything, it looks up every version on npm. A version that is already there is skipped only when its `dist.integrity` equals the SHA-512 of the tarball the `build` job made. A different tarball under the same name and version fails the run with nothing published, because it means someone else published that version. That check also makes it safe to re-run a release that stopped partway. Use "Re-run failed jobs", within the artifact's seven-day retention, so the `publish` job gets the same tarballs. Do not use "Re-run all jobs": `pnpm pack` does not write byte-identical tarballs (the order of rewritten `workspace:` dependencies varies), so the versions already on npm would no longer match and the run would stop.
+The workflow publishes with `--provenance`. `flagstage` goes last because it depends on the others, except on its first release, when it goes first: it is the only unscoped name, so it is the only one npm can refuse or someone else can hold, and a refusal then stops the run before any `@flagstage/*` package is out.
+
+Before it publishes anything, the workflow checks what it can. In token mode it runs `npm whoami` and stops if the token does not authenticate. In OIDC mode it stops if any package it would publish is not on npm yet, because trusted publishing cannot create a package. It also looks up every version on npm. A version that is already there is skipped only when its `dist.integrity` equals the SHA-512 of the tarball the `build` job made. A different tarball under the same name and version fails the run with nothing published, because it means someone else published that version. That check also makes it safe to re-run a release that stopped partway. Use "Re-run failed jobs", within the artifact's seven-day retention, so the `publish` job gets the same tarballs. Do not use "Re-run all jobs": `pnpm pack` does not write byte-identical tarballs (the order of rewritten `workspace:` dependencies varies), so the versions already on npm would no longer match and the run would stop.
 
 Names to know before the first publish:
 
 - The `flagstage` npm organization exists and owns the `@flagstage` scope.
-- The unscoped name `flagstage`. `npm view flagstage` returns 404, so it looks free, but npm can still reject a name that is too close to an existing one. If it does, publish the umbrella as `@flagstage/all`. Rename `packages/flagstage` to `packages/all` with that name, set `UMBRELLA` in `script/lib/workspace.mjs`, update the fixed group in `.changeset/config.json`, and change the `flagstage/...` imports in the docs and the umbrella example.
+- The unscoped name `flagstage`. `npm view flagstage` returns 404, so it looks free, but npm can still reject a name that is too close to an existing one, and anyone can claim it before the first release. The first release publishes it before anything else, so either case stops that run with nothing published. Then publish the umbrella as `@flagstage/all`. Rename `packages/flagstage` to `packages/all` with that name, set `UMBRELLA` in `script/lib/workspace.mjs`, change the `flagstage` name in the `Publish` step of `publish-packages.yml`, update the fixed group in `.changeset/config.json`, and change the `flagstage/...` imports in the docs and the umbrella example.
 
 ### Release security checklist
 
@@ -176,14 +178,14 @@ Forks and pull requests:
 
 First publish, with a short-lived token:
 
-1. [ ] On npm, create a granular access token with read and write on packages, limited to the `flagstage` organization, with the shortest expiry that covers the release (one day). The unscoped `flagstage` package does not exist yet, so a token cannot be limited to it. Create that token for the one run and revoke it right after.
+1. [ ] On npm, create a granular access token. Under "Packages and scopes", give it read and write on **All packages**. A token limited to the `@flagstage` scope cannot create the unscoped `flagstage`, and the "Organizations" permission grants no publish rights at all. Neither works for the first release. "All packages" can write every package your npm account can, so give it the shortest expiry npm allows, create it for this one run, and revoke it right after (step 5). If npm offers to let the token bypass two-factor authentication, allow it, because the workflow cannot answer a one-time password prompt. If the run fails before publishing because the token does not authenticate, nothing is on npm yet: fix the token and run again.
 2. [ ] Add it as the `NPM_TOKEN` secret of the `release` environment.
 3. [ ] Run the workflow on the `v*` tag in token mode: set the repository variable `NPM_TOKEN_FALLBACK` to `true` before pushing the tag, or dispatch on the tag with `dry-run` off and `token-fallback` on. Approve the `release` environment. Check the provenance badge on each package page.
 4. [ ] For each of the eleven packages, open its npm settings, add a trusted publisher of type GitHub Actions, and enter owner `rera`, repository `flagstage-core`, workflow `publish-packages.yml`, and environment `release`. The eleven are `@flagstage/ai`, `auth`, `config`, `core`, `db`, `domains`, `importer`, `publish`, `sitebuild`, `storage`, and `flagstage`.
 5. [ ] Revoke the token on npm, delete the `NPM_TOKEN` secret, and delete the `NPM_TOKEN_FALLBACK` variable.
 6. [ ] On each package, set publishing access to require two-factor authentication and disallow tokens. After that, only a trusted publisher or a person with 2FA can publish.
 
-Later releases use OIDC only. A new package added to the fixed group needs steps 1 to 6 again for that package alone.
+Later releases use OIDC only. A new package added to the fixed group needs steps 1 to 6 again for that package alone. An OIDC run that includes a package npm does not have yet stops before it publishes anything.
 
 Why npm:
 

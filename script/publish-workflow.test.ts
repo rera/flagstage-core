@@ -139,3 +139,50 @@ describe("publish step, a version that is already on npm", () => {
     expect(run.published).toEqual([]);
   });
 });
+
+describe("publish step, order and authentication", () => {
+  it("publishes the umbrella last once it is on npm", () => {
+    packTarballs();
+    for (const name of packageNames) onRegistry(name);
+
+    const run = runPublish();
+
+    expect(run.status, run.output).toBe(0);
+    expect(run.published).toEqual(["@flagstage/core", "@flagstage/db", "flagstage"]);
+  });
+
+  it("publishes the umbrella first on its first release, so a refused name publishes nothing else", () => {
+    packTarballs();
+
+    const run = runPublish({ AUTH_MODE: "token", NODE_AUTH_TOKEN: "test-token" });
+
+    expect(run.status, run.output).toBe(0);
+    expect(run.published).toEqual(["flagstage", "@flagstage/core", "@flagstage/db"]);
+  });
+
+  it("refuses OIDC for a package that is not on npm yet, publishing nothing", () => {
+    packTarballs();
+    onRegistry("@flagstage/core");
+    onRegistry("flagstage");
+
+    const run = runPublish();
+
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain("@flagstage/db is not on npm yet");
+    expect(run.published).toEqual([]);
+  });
+
+  it("stops before publishing when the token does not authenticate", () => {
+    packTarballs();
+
+    const run = runPublish({
+      AUTH_MODE: "token",
+      NODE_AUTH_TOKEN: "expired-token",
+      WHOAMI_FAILS: "1"
+    });
+
+    expect(run.status).not.toBe(0);
+    expect(run.output).toContain("NPM_TOKEN does not authenticate");
+    expect(run.published).toEqual([]);
+  });
+});
