@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 
 import { createHash } from "node:crypto";
 
-import { PLUGINS_PATH, parsePluginsFile, resolvePlugins } from "@flagstage/plugins";
+import { PLUGINS_PATH } from "@flagstage/plugins";
 import {
   BASELINE_PATH,
   COVERED_PATH,
@@ -39,8 +39,6 @@ import {
 export { ensureSourceLayout };
 
 const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-const PLUGIN_BUILD_HOOKS = ["index", "generate", "transform", "edge", "client"] as const;
 
 /** How many snapshot objects a publish reads from storage at once. */
 export const SNAPSHOT_DOWNLOAD_CONCURRENCY = 8;
@@ -65,7 +63,8 @@ export async function readManifest(
  *
  * When the previous snapshot left a build index and both sources have
  * manifests, only what the source changes reach is read and rebuilt: the
- * changed pages, the pages that name a changed fragment, and the listings.
+ * changed pages, the pages that name a changed fragment, and the listings
+ * and other files plugins generate.
  * Otherwise the whole source is read, and the index it leaves lets the next
  * build be incremental.
  *
@@ -96,15 +95,14 @@ export async function materializeOutput(input: {
     for (const hash of Object.values(known.files)) stored.add(hash);
   }
 
-  const next = (await hasPluginBuildHooks(input.store, sourceManifest))
-    ? null
-    : await incrementalBuild({
-        store: input.store,
-        pool,
-        previous,
-        previousPrefix,
-        source: sourceManifest
-      });
+  const next = await incrementalBuild({
+    store: input.store,
+    siteId: input.siteId,
+    pool,
+    previous,
+    previousPrefix,
+    source: sourceManifest
+  });
   if (next) {
     await mapLimit(
       [...next.outputs].filter(([, body]) => !stored.has(sha256(body))),
@@ -223,6 +221,7 @@ async function readBuildIndex(
 
 async function incrementalBuild(input: {
   store: BlobStore;
+  siteId: string;
   pool: string;
   previous: OutputManifest | null;
   previousPrefix: string | null;
@@ -252,22 +251,9 @@ async function incrementalBuild(input: {
     read: async (path) => {
       const object = await open.get(path);
       return object ? Buffer.from(object.body) : null;
-    }
+    },
+    plugins: { site: { siteId: input.siteId, appOrigin: process.env.APP_URL } }
   });
-}
-
-async function hasPluginBuildHooks(
-  store: BlobStore,
-  source: SourceManifest | null
-): Promise<boolean> {
-  if (!source) return false;
-  const object = await sourceFromManifest(store, source).get(PLUGINS_PATH);
-  const config = parsePluginsFile(object ? decoder.decode(object.body) : null);
-  return resolvePlugins(config).some(
-    (item) =>
-      item.enabled &&
-      PLUGIN_BUILD_HOOKS.some((hook) => typeof item.plugin.hooks[hook] === "function")
-  );
 }
 
 /**
@@ -420,6 +406,7 @@ function isReviewSupport(path: string, covered: boolean): boolean {
     path === ".flagstage/drift.json" ||
     (path === BASELINE_PATH && !covered) ||
     path === COVERED_PATH ||
+    path === PLUGINS_PATH ||
     path === ".flagstage/listings.json"
   );
 }

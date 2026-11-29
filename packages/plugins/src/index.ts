@@ -93,9 +93,12 @@ export { FORMS_PLUGIN_ID, formsPlugin } from "./builtin/forms";
 export {
   PAGINATION_PLUGIN_ID,
   inferPager,
+  measuredListSettings,
   paginate,
   pageHref,
-  paginationPlugin
+  paginationPlugin,
+  type MeasuredList,
+  type MeasuredSettings
 } from "./builtin/pagination";
 export * from "./types";
 export { z } from "zod";

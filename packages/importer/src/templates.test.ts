@@ -14,7 +14,6 @@ import {
 } from "./index";
 import {
   DRIFT_MANIFEST_PATH,
-  LISTINGS_PATH,
   scaffoldSite,
   SITE_SKILL_PATH,
   type DriftManifest
@@ -258,7 +257,7 @@ describe("page types", () => {
     expect(skill).not.toContain("_inc/nav.html");
     expect(skill).toContain("Pagination plugin");
     expect(skill).not.toContain("listings.json");
-    expect(files.has(LISTINGS_PATH)).toBe(false);
+    expect(files.has(".flagstage/listings.json")).toBe(false);
     const listingTemplate = files.get("_templates/listing.html") ?? "";
     expect(listingTemplate).toContain("<!--#listing pager -->");
     expect(listingTemplate).not.toContain('rel="prev"');
@@ -373,7 +372,7 @@ describe("page types", () => {
     expect(skill).toContain("Prefer an include when the same block is on many pages.");
     expect(skill).toContain("find_pages");
     expect(skill).not.toContain("listings.json");
-    expect(result.pages.some((file) => file.path === LISTINGS_PATH)).toBe(false);
+    expect(result.pages.some((file) => file.path === ".flagstage/listings.json")).toBe(false);
     const manifest = JSON.parse(
       text(result.pages.find((file) => file.path === DRIFT_MANIFEST_PATH))
     ) as DriftManifest;
