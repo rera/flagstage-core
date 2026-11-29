@@ -212,7 +212,7 @@ describe("generated corpus", () => {
     const thirdMs = performance.now() - thirdStarted;
     expect(third.diff.changed).toEqual([target]);
     expect(third.diff.removed).toEqual([]);
-    expect(third.diff.unchanged).toHaveLength(PAGE_COUNT + 2);
+    expect(third.diff.unchanged).toHaveLength(PAGE_COUNT + 3);
     expect(readFileSync(join(out, target), "utf8")).toContain("<!-- article 00100 updated -->");
     expect(readFileSync(join(out, target), "utf8")).not.toContain("<!--#include");
 
