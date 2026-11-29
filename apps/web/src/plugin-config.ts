@@ -6,7 +6,9 @@ import { ACTIONS, can, pluginSecretNames, type Action, type Principal } from "@f
 import { site, snapshot } from "@flagstage/db";
 import {
   DISCOVERY_PATH,
+  ORIGIN_ROUTES_PLUGIN_ID,
   PLUGINS_PATH,
+  REDIRECTS_PLUGIN_ID,
   PluginConfigError,
   describeSettings,
   getPlugin,
@@ -58,11 +60,20 @@ function permission(value: string | undefined, fallback: Action): Action {
   return (ACTIONS as readonly string[]).includes(value ?? "") ? (value as Action) : fallback;
 }
 
+/**
+ * Plugins that the Domains page owns. Their settings are read and changed
+ * there, by people who can change the site's domain, and are not listed with
+ * the other plugins.
+ */
+export const DOMAIN_PLUGIN_IDS: readonly string[] = [REDIRECTS_PLUGIN_ID, ORIGIN_ROUTES_PLUGIN_ID];
+
 export function readAction(plugin: Plugin): Action {
+  if (DOMAIN_PLUGIN_IDS.includes(plugin.id)) return "site.domains";
   return permission(plugin.hooks.adminPage?.read, "site.read");
 }
 
 export function manageAction(plugin: Plugin): Action {
+  if (DOMAIN_PLUGIN_IDS.includes(plugin.id)) return "site.domains";
   return permission(plugin.hooks.adminPage?.manage, "site.edit");
 }
 
@@ -211,4 +222,15 @@ export async function readLivePluginsFile(siteId: string): Promise<PluginsFile |
   const file = await readSnapshotPluginsFile(createBlobStore(loadConfig()), prefix);
   liveCache.set(siteId, { snapshotId, file });
   return file;
+}
+
+/** The plugin config in the site's draft, which is the live site's until something is saved. */
+export async function readDraftPluginsFile(siteId: string): Promise<PluginsFile> {
+  const files = await readSiteFiles(
+    database(),
+    createBlobStore(loadConfig()),
+    siteId,
+    (path) => path === PLUGINS_PATH
+  );
+  return parsePluginsFile(text(files, PLUGINS_PATH));
 }

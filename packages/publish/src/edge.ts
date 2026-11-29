@@ -1,6 +1,12 @@
 import type { Database } from "@flagstage/db";
 import { normalizeHostname, type KeyValueBatch } from "@flagstage/domains";
-import { EDGE_FILE, parseEdgeRules, parseOrigin, type EdgeRule } from "@flagstage/plugins";
+import {
+  EDGE_FILE,
+  edgePrefix,
+  parseEdgeRules,
+  parseOrigin,
+  type EdgeRule
+} from "@flagstage/plugins";
 import { readPublicFile, type BlobStore } from "@flagstage/storage";
 
 import { KVS_LIMITS, RedirectMapError, siteHosts, type RedirectLimits } from "./redirects";
@@ -11,8 +17,14 @@ import { KVS_LIMITS, RedirectMapError, siteHosts, type RedirectLimits } from "./
  * rules cannot reach another site on the same distribution. Each key starts
  * with `@`, which no hostname or redirect key does.
  *
- * - `@e:{host}`: which kinds the host has, as letters from `rwqo`.
- * - `@r:{host}{path}`: `{status} {target}`.
+ * - `@e:{host}`: which kinds the host has, as letters from `rpwqo`. With `p`,
+ *   the letters are followed by the slash count of the deepest prefix, which
+ *   is where the function starts looking prefixes up.
+ * - `@r:{host}{path}`: `{status} {target}`. A `q` after the status, as in
+ *   `301q`, passes the visitor's query string on to the target.
+ * - `@p:{host}{prefix}`: the same for a pattern with one `*` at the end. The
+ *   prefix is the path before the `*`, ending in a slash, and `$1` in the
+ *   target is the rest of the path.
  * - `@w:{host}{path}`: the target path.
  * - `@q:{host}{path}`: JSON list of query-string rewrites for that path.
  * - `@o:{host}`: JSON list of origin routes, in order.
@@ -20,6 +32,7 @@ import { KVS_LIMITS, RedirectMapError, siteHosts, type RedirectLimits } from "./
 export const EDGE_KEY_PREFIX = {
   flags: "@e:",
   redirect: "@r:",
+  prefix: "@p:",
   rewrite: "@w:",
   query: "@q:",
   origin: "@o:"
@@ -27,10 +40,15 @@ export const EDGE_KEY_PREFIX = {
 
 const ALL_PREFIXES = Object.values(EDGE_KEY_PREFIX);
 
-export type EdgeFlags = "r" | "w" | "q" | "o";
+export type EdgeFlags = "r" | "p" | "w" | "q" | "o";
 
 function trimSlash(path: string): string {
   return path.length > 1 ? path.replace(/\/+$/, "") : path;
+}
+
+/** A target whose host a `*` would fill in. A request would never match it, so no key is written. */
+function fillsHost(target: string): boolean {
+  return /^(?:[a-z][a-z0-9+.-]*:)?\/\/[^/?#]*\$\d/i.test(target);
 }
 
 function show(value: string): string {
@@ -59,6 +77,7 @@ export function planEdgeKeys(
     const flags = new Set<EdgeFlags>();
     const queries = new Map<string, QueryEntry[]>();
     const origins: OriginEntry[] = [];
+    let deepest = 0;
     const put = (key: string, value: string) => {
       if (desired.has(key)) return;
       if (bytes(key) > limits.maxKeyBytes) {
@@ -74,10 +93,14 @@ export function planEdgeKeys(
       desired.set(key, value);
     };
     for (const rule of rules) {
-      // The function looks redirects up by exact path, so patterns and query
-      // conditions would only be keys that never match.
+      // The function looks redirects up by exact path or by a prefix with one
+      // trailing wildcard, so other patterns and query conditions would only
+      // be keys that never match.
       if (rule.kind === "gone" || rule.kind === "response-header") continue;
-      if (rule.kind === "redirect" && /[*?]/.test(rule.from)) continue;
+      if (rule.kind === "redirect" && rule.from.includes("?")) continue;
+      if (rule.kind === "redirect" && rule.from.includes("*")) {
+        if (edgePrefix(rule.from) === null || fillsHost(rule.to)) continue;
+      }
       // A request path always starts with "/". Without it, the host and the
       // path would run together and could spell another hostname's key.
       if (
@@ -87,11 +110,16 @@ export function planEdgeKeys(
         continue;
       }
       if (rule.kind === "redirect") {
-        flags.add("r");
-        put(
-          `${EDGE_KEY_PREFIX.redirect}${host}${trimSlash(rule.from)}`,
-          `${rule.status ?? 301} ${rule.to}`
-        );
+        const value = `${rule.status ?? 301}${rule.keepQuery ? "q" : ""} ${rule.to}`;
+        const prefix = edgePrefix(rule.from);
+        if (prefix !== null) {
+          flags.add("p");
+          deepest = Math.max(deepest, prefix.split("/").length - 1);
+          put(`${EDGE_KEY_PREFIX.prefix}${host}${prefix}`, value);
+        } else {
+          flags.add("r");
+          put(`${EDGE_KEY_PREFIX.redirect}${host}${trimSlash(rule.from)}`, value);
+        }
       } else if (rule.kind === "rewrite") {
         flags.add("w");
         put(`${EDGE_KEY_PREFIX.rewrite}${host}${trimSlash(rule.from)}`, rule.to);
@@ -121,7 +149,9 @@ export function planEdgeKeys(
       put(`${EDGE_KEY_PREFIX.query}${host}${path}`, JSON.stringify(list));
     }
     if (origins.length > 0) put(`${EDGE_KEY_PREFIX.origin}${host}`, JSON.stringify(origins));
-    if (flags.size > 0) put(`${EDGE_KEY_PREFIX.flags}${host}`, [...flags].sort().join(""));
+    if (flags.size > 0) {
+      put(`${EDGE_KEY_PREFIX.flags}${host}`, `${[...flags].sort().join("")}${deepest || ""}`);
+    }
   }
   let total = 0;
   for (const [key, value] of desired) total += bytes(key) + bytes(value);

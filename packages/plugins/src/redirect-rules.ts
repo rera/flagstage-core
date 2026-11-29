@@ -88,8 +88,48 @@ export function makeRule(from: string, to: string, status = 301): RedirectRule |
       return `${path} uses $${match[1]} but has ${stars} wildcard${stars === 1 ? "" : "s"}.`;
     }
   }
+  if (/\$\d/.test(destinationHost(destination))) {
+    return `${path} cannot fill in the host of "${to}". Put the * in the path, such as https://example.org/$1.`;
+  }
   if (stars === 0 && destination === path) return `${path} redirects to itself.`;
   return { from: path, to: destination, status: status as RedirectRule["status"] };
+}
+
+/** The host part of an absolute target, or an empty string for a path. */
+function destinationHost(destination: string): string {
+  const match = /^https?:\/\/([^/?#]*)/i.exec(destination);
+  return match?.[1] ?? "";
+}
+
+/**
+ * The part of a rule's address before its `*`, when the rule is a single
+ * trailing wildcard such as `/old/*`. A CloudFront key value store can only
+ * look a prefix up, so this is the one pattern shape it applies.
+ */
+export function edgePrefix(from: string): string | null {
+  const at = from.indexOf("*");
+  if (at === -1 || at !== from.length - 1 || !from.endsWith("/*")) return null;
+  return from.slice(0, -1);
+}
+
+/**
+ * Why the CloudFront adapter cannot apply a rule, or null when it can. It
+ * applies exact addresses and one trailing wildcard (`/old/*`), with any
+ * redirect status and `keepQuery`. Anything else would be accepted on save and
+ * then have no effect, so a site on that adapter is told at save time.
+ */
+export function unsupportedOnEdge(rule: RedirectRule): string | null {
+  if (rule.status === 410) {
+    return `${rule.from} answers 410. The CloudFront host does not serve a gone page yet, so use a redirect.`;
+  }
+  if (rule.from.includes("?")) {
+    return `${rule.from} matches a query string. The CloudFront host redirects on the path only.`;
+  }
+  const stars = rule.from.split("*").length - 1;
+  if (stars > 0 && edgePrefix(rule.from) === null) {
+    return `${rule.from} has a * the CloudFront host cannot apply. Use one * at the end of a path, such as /old/*.`;
+  }
+  return null;
 }
 
 /**
@@ -171,11 +211,24 @@ export function parseRedirectMap(text: string): {
   return parseRuleLines(body.split(/\r?\n/));
 }
 
-/** The lines of a rule list, with the ones that do not parse reported. */
-export function validateRuleLines(lines: readonly string[]): string | null {
-  const { errors } = parseRuleLines(lines);
-  const first = errors[0];
-  return first ? `Rule ${first.line}: ${first.message}` : null;
+/**
+ * The lines of a rule list, with the ones that do not parse reported. With
+ * `edge`, a rule the CloudFront adapter cannot apply is reported too.
+ */
+export function validateRuleLines(
+  lines: readonly string[],
+  options: { edge?: boolean } = {}
+): string | null {
+  const first = parseRuleLines(lines).errors[0];
+  if (first) return `Rule ${first.line}: ${first.message}`;
+  if (!options.edge) return null;
+  for (const [index, line] of lines.entries()) {
+    const parsed = parseRuleLine(line);
+    if (parsed === null || typeof parsed === "string") continue;
+    const problem = unsupportedOnEdge(parsed);
+    if (problem) return `Rule ${index + 1}: ${problem}`;
+  }
+  return null;
 }
 
 function key(from: string): string {

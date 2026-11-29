@@ -166,6 +166,32 @@ export {
 } from "./builtin/feeds-schema";
 export { ORIGIN_ROUTES_PLUGIN_ID, originRoutesPlugin } from "./builtin/origin-routes";
 export {
+  MAX_ORIGIN_ROUTES,
+  addRedirect,
+  addRedirects,
+  addRoute,
+  checkRoute,
+  readRedirectLines,
+  readRedirectOptions,
+  readRoutes,
+  redirectChanges,
+  redirectRows,
+  removeRedirect,
+  removeRoute,
+  replaceRedirect,
+  routeChanges,
+  setRouteEnabled,
+  summarizeDomains,
+  updateRoute,
+  withRoutes,
+  type ChangeState,
+  type DomainSummary,
+  type OriginRoute,
+  type RedirectOptions,
+  type RedirectInput,
+  type RedirectRow
+} from "./domain-settings";
+export {
   REDIRECTS_PLUGIN_ID,
   REDIRECT_MAP_KIND,
   followsMoves,
@@ -181,5 +207,8 @@ export {
   parseRedirectMap,
   parseRuleLine,
   parseRuleLines,
+  edgePrefix,
+  unsupportedOnEdge,
+  validateRuleLines,
   type RedirectRule
 } from "./redirect-rules";

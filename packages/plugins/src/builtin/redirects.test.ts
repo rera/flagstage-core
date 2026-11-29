@@ -54,6 +54,18 @@ describe("edge rules", () => {
     ]);
   });
 
+  it("puts the pattern with the longer fixed start first, so every host picks the same one", () => {
+    const { rules } = build({
+      rules: ["/a/* /one/$1", "/a/b/* /two/$1", "/a/b/c/* /three/$1"],
+      keepQuery: false
+    });
+    expect(rules.map((rule: { from: string }) => rule.from)).toEqual([
+      "/a/b/c/*",
+      "/a/b/*",
+      "/a/*"
+    ]);
+  });
+
   it("leaves the query string alone when keepQuery is off", () => {
     expect(build({ rules: ["/a /b"], keepQuery: false }).rules).toEqual([
       { kind: "redirect", from: "/a", to: "/b" }

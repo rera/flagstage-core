@@ -41,7 +41,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
   await expect(page.getByRole("link", { name: "Make changes", exact: true })).toBeVisible();
   await expect(siteNav.getByRole("link", { name: "Forms" })).toHaveCount(0);
   await expect(siteNav.getByRole("link", { name: "People", exact: true })).toHaveCount(0);
-  await expect(siteNav.getByRole("link", { name: "Domain", exact: true })).toHaveCount(0);
+  await expect(siteNav.getByRole("link", { name: "Domains", exact: true })).toHaveCount(0);
   await expect(page.getByText("ACCOUNT", { exact: true })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Account" })).toHaveCount(0);
 
@@ -139,7 +139,7 @@ test("settings tabs have their own urls and old paths redirect", async ({ page }
   await page.goto(`${site}/skills`);
   await expect(page).toHaveURL(/\/settings\/skills$/);
   const tabs = page.getByRole("navigation", { name: "Settings" });
-  await expect(tabs.getByRole("link")).toHaveText(["People", "Skills", "Domain", "Settings"]);
+  await expect(tabs.getByRole("link")).toHaveText(["People", "Skills", "Domains", "Settings"]);
   await expect(tabs.getByRole("link", { name: "Skills" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "Skills", level: 2 })).toBeVisible();
 
@@ -149,10 +149,10 @@ test("settings tabs have their own urls and old paths redirect", async ({ page }
 
   await page
     .getByRole("navigation", { name: "Settings" })
-    .getByRole("link", { name: "Domain" })
+    .getByRole("link", { name: "Domains" })
     .click();
   await expect(page).toHaveURL(/\/settings\/domain$/);
-  await expect(page.getByRole("heading", { name: "Domain", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Domains", level: 2 })).toBeVisible();
 
   await page
     .getByRole("navigation", { name: "Settings" })
@@ -276,7 +276,7 @@ test("writes sidebar stills", async ({ browser }, testInfo) => {
   await expect(page.getByRole("heading", { name: "Skills", level: 2 })).toBeVisible();
   await still(page, "settings-tab-skills");
   await page.goto(`${site}/settings/domain`);
-  await expect(page.getByRole("heading", { name: "Domain", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Domains", level: 2 })).toBeVisible();
   await still(page, "settings-tab-domain");
   await page.goto(`${site}/settings`);
   await expect(page.getByRole("heading", { name: "Site settings" })).toBeVisible();

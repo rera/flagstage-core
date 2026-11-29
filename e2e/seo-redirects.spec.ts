@@ -118,16 +118,13 @@ test("SEO files, a wildcard redirect, 404 and 410 pages, noindex, and a moved pa
   await still(page, testInfo, "seo-settings");
 
   await page.goto(`${siteBase}/plugins`);
-  await page
-    .getByRole("listitem")
-    .filter({ hasText: "Redirects" })
-    .getByRole("button", { name: "Turn on" })
-    .click();
-  await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
-  await page.goto(`${siteBase}/plugins/redirects`);
+  await expect(page.getByRole("listitem").filter({ hasText: "Redirects" })).toHaveCount(0);
+  await page.goto(`${siteBase}/settings/domain?tab=redirects`);
+  await expect(page.getByText("No redirects yet.")).toBeVisible();
   const bulk = Array.from({ length: 300 }, (_, i) => `/legacy-${i} /current-${i}`);
+  await page.getByText("Paste a redirect map").click();
   await page
-    .getByLabel("Rules")
+    .getByLabel("Redirect map")
     .fill(
       [
         "/old-stories/* /story/$1",
@@ -137,13 +134,18 @@ test("SEO files, a wildcard redirect, 404 and 410 pages, noindex, and a moved pa
         ...bulk
       ].join("\n")
     );
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
-  await page.getByLabel("Rules").fill("/old-stories/* /story/$1\nnot a rule");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.getByText(/Rule 2/)).toBeVisible();
-  await page.goto(`${siteBase}/plugins/redirects`);
-  await expect(page.getByLabel("Rules")).toHaveValue(/\/retired 410/);
+  await page.getByRole("button", { name: "Add redirects" }).click();
+  await expect(page.getByText("Saved to your draft. Apply changes to put it live.")).toBeVisible();
+  await page.getByText("Paste a redirect map").click();
+  await page.getByLabel("Redirect map").fill("/another/* /story/$1\nnot a rule");
+  await page.getByRole("button", { name: "Add redirects" }).click();
+  await expect(page.getByText(/Line 2/)).toBeVisible();
+  await page.goto(`${siteBase}/settings/domain?tab=redirects`);
+  await expect(page.getByRole("row").filter({ hasText: "/retired" })).toContainText("Gone");
+  await expect(page.getByRole("row").filter({ hasText: "/another/*" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Apply changes" })).toContainText(
+    "303 changes are waiting."
+  );
   await still(page, testInfo, "redirects-settings");
 
   await publishEdit(page, siteBase);
