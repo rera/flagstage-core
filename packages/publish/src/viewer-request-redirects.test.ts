@@ -55,7 +55,9 @@ function send(uri: string, search = "") {
       querystring[name] = { value };
     }
   }
-  return handler({ request: { headers: { host: { value: "www.example.com" } }, uri, querystring } });
+  return handler({
+    request: { headers: { host: { value: "www.example.com" } }, uri, querystring }
+  });
 }
 
 function edgeFor(lines: string[], keepQuery: boolean): EdgeRule[] {
