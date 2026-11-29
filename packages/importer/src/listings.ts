@@ -19,8 +19,9 @@ import type { FidelityItem, RedirectRule } from "./types";
  * crawled page number: newest-first lists use fresh numbering and oldest-first
  * lists use stable numbering. A crawled address the plugin does not serve
  * becomes a 301 to the same page. Lists numbered the other way from the
- * site's first list cannot keep their numbers, so they become 301s to the
- * landing page.
+ * site's first list cannot keep their numbers: their pages count from the
+ * other end, and crawled addresses the plugin does not write become 301s to
+ * the landing page.
  *
  * When the measurements disagree, `decide` is called. The reply is kept only
  * when it matches a size and a selector we actually saw. Otherwise the
@@ -271,7 +272,7 @@ export async function analyzeListings(
         notes.push({
           page: family.example.path,
           kind: "listing",
-          detail: `Page numbers of ${family.example.path} cannot be kept next to the site's other lists, so its numbered pages redirect to the landing page.`
+          detail: `Page numbers of ${family.example.path} cannot be kept next to the site's other lists, so its pages now count from the other end, and crawled addresses the plugin does not write redirect to the landing page.`
         });
       }
       for (const path of family.pages.map((page) => page.path)) remove.add(path);
@@ -347,8 +348,9 @@ function keepsNumbers(family: Measured, numbering: "fresh" | "stable"): boolean 
 
 /**
  * A 301 from each crawled page to the same page in the plugin's list. A page
- * whose address is already the plugin's gets none. A list that cannot keep its
- * numbers sends every page to the landing page.
+ * whose address is already the plugin's gets none, because the host checks
+ * redirects before files and the 301 would hide the generated page. A list
+ * that cannot keep its numbers sends its other pages to the landing page.
  */
 function redirectsFor(
   family: Measured,
@@ -362,10 +364,12 @@ function redirectsFor(
   const redirects: RedirectRule[] = [];
   for (const page of family.pages) {
     const numbered = patternOf(page.path) !== null;
-    const to =
-      keeps && numbered && page.number >= 1 ? pageHref(settings, base, page.number, size) : landing;
+    const own =
+      numbered && page.number >= 1 ? pageHref(settings, base, page.number, size) : landing;
+    const to = keeps ? own : landing;
     const from = siteUrl(page.path);
-    if (!sameUrl(from, to)) redirects.push({ fromPath: from, toPath: to, source: "listing" });
+    if (sameUrl(from, own) || sameUrl(from, to)) continue;
+    redirects.push({ fromPath: from, toPath: to, source: "listing" });
   }
   return redirects;
 }

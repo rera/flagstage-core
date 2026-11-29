@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -551,7 +551,7 @@ describe("measured lists on the Pagination plugin", () => {
     expect(result.pages.some((file) => file.path === "news/page/2.html")).toBe(false);
   });
 
-  it("sends a list that cannot keep its numbers to the landing page and says so", async () => {
+  it("keeps a list that cannot keep its numbers reachable, sends only unserved addresses to the landing page, and says so", async () => {
     const archive = newestFirst(25, 10, "Archive", "/archive", {
       path: (n) => (n === 1 ? "archive/index.html" : `archive/page/${n}/index.html`),
       href: (n) => (n === 1 ? "/archive/" : `/archive/page/${n}/`)
@@ -589,12 +589,20 @@ describe("measured lists on the Pagination plugin", () => {
       "/notes"
     ]);
     const listing = result.redirects.filter((redirect) => redirect.source === "listing");
-    expect(listing).toEqual(
-      expect.arrayContaining([
-        { fromPath: "/notes/page/1/", toPath: "/notes/", source: "listing" },
-        { fromPath: "/notes/page/2/", toPath: "/notes/", source: "listing" }
-      ])
-    );
+    expect(listing).toEqual([{ fromPath: "/notes/page/1/", toPath: "/notes/", source: "listing" }]);
+    expect(
+      result.report.uncertain.some(
+        (item) =>
+          item.page.startsWith("notes/page/") && item.detail.includes("count from the other end")
+      )
+    ).toBe(true);
+
+    const { out } = build(result);
+    expect(readFileSync(join(out, "notes/index.html"), "utf8")).toContain('href="/notes/page/2/"');
+    for (const redirect of listing) {
+      const file = `${redirect.fromPath.slice(1)}${redirect.fromPath.endsWith("/") ? "index.html" : ""}`;
+      expect(existsSync(join(out, file)), `${redirect.fromPath} hides a built page`).toBe(false);
+    }
   });
 
   it("leaves the plugin entry and the crawled lists alone when a person set Pagination by hand", async () => {
