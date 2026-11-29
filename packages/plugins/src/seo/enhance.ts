@@ -8,7 +8,15 @@ import {
   titleFromPath
 } from "./content";
 import { readFacts } from "./facts";
-import { absolute, isErrorPage, isPrivatePath, metaMap, textOf } from "./html";
+import {
+  absolute,
+  isErrorPage,
+  isPrivatePath,
+  metaEntry,
+  metaMap,
+  tagPattern,
+  textOf
+} from "./html";
 import type { SeoSettings } from "./settings";
 import {
   articleData,
@@ -37,6 +45,23 @@ function metaTag(kind: "name" | "property", key: string, value: string): string 
   return `<meta ${kind}="${key}" content="${escapeHtml(value)}">`;
 }
 
+/**
+ * Put `tag` where the head has an empty `<meta>` for `key`, which says
+ * nothing and would otherwise be followed by a second tag of the same name.
+ * Null when the head has none.
+ */
+function fillEmpty(html: string, key: string, tag: string): string | null {
+  const end = HEAD_END.exec(html)?.index ?? 0;
+  let filled = false;
+  const head = html.slice(0, end).replace(tagPattern("meta"), (existing, raw: string) => {
+    const entry = metaEntry(raw);
+    if (filled || entry.key !== key || entry.content !== "") return existing;
+    filled = true;
+    return tag;
+  });
+  return filled ? head + html.slice(end) : null;
+}
+
 function isAbsolute(value: string): boolean {
   return /^https?:\/\//i.test(value);
 }
@@ -44,7 +69,8 @@ function isAbsolute(value: string): boolean {
 /**
  * Add what a page is missing to its `<head>`. A tag the page has is never
  * changed, so an author's title, description, canonical, or structured data
- * is the page's own override of the defaults. Running it again on its
+ * is the page's own override of the defaults. An empty `<title>` or `<meta>`
+ * says nothing, so it is filled where it is. Running it again on its
  * output changes nothing.
  */
 export function enhanceHtml(
@@ -80,6 +106,12 @@ export function enhanceHtml(
 
   let out = html;
   const parts: string[] = [];
+  const addMeta = (kind: "name" | "property", key: string, value: string) => {
+    const tag = metaTag(kind, key, value);
+    const filled = fillEmpty(out, key, tag);
+    if (filled === null) parts.push(tag);
+    else out = filled;
+  };
 
   if (settings.metaTags) {
     if (title && !existingTitle) {
@@ -92,15 +124,15 @@ export function enhanceHtml(
       } else parts.push(`<title>${escapeHtml(title)}</title>`);
     }
     if (description && !meta.has("description")) {
-      parts.push(metaTag("name", "description", description));
+      addMeta("name", "description", description);
     }
     if (!seo.noindex) {
-      if (title && !meta.has("og:title")) parts.push(metaTag("property", "og:title", title));
+      if (title && !meta.has("og:title")) addMeta("property", "og:title", title);
       if (description && !meta.has("og:description")) {
-        parts.push(metaTag("property", "og:description", description));
+        addMeta("property", "og:description", description);
       }
       if (!meta.has("og:type")) {
-        parts.push(metaTag("property", "og:type", seo.kind === "Article" ? "article" : "website"));
+        addMeta("property", "og:type", seo.kind === "Article" ? "article" : "website");
       }
     }
   }
@@ -110,27 +142,25 @@ export function enhanceHtml(
   const shownImage = absolute(origin, image);
 
   if (publish && settings.metaTags && !seo.noindex) {
-    if (self && !meta.has("og:url")) parts.push(metaTag("property", "og:url", self));
+    if (self && !meta.has("og:url")) addMeta("property", "og:url", self);
     if (settings.siteName && !meta.has("og:site_name")) {
-      parts.push(metaTag("property", "og:site_name", settings.siteName));
+      addMeta("property", "og:site_name", settings.siteName);
     }
     if (isAbsolute(shownImage) && !meta.has("og:image")) {
-      parts.push(metaTag("property", "og:image", shownImage));
+      addMeta("property", "og:image", shownImage);
     }
     if (!meta.has("twitter:card")) {
-      parts.push(
-        metaTag("name", "twitter:card", isAbsolute(shownImage) ? "summary_large_image" : "summary")
-      );
+      addMeta("name", "twitter:card", isAbsolute(shownImage) ? "summary_large_image" : "summary");
     }
-    if (title && !meta.has("twitter:title")) parts.push(metaTag("name", "twitter:title", title));
+    if (title && !meta.has("twitter:title")) addMeta("name", "twitter:title", title);
     if (description && !meta.has("twitter:description")) {
-      parts.push(metaTag("name", "twitter:description", description));
+      addMeta("name", "twitter:description", description);
     }
     if (isAbsolute(shownImage) && !meta.has("twitter:image")) {
-      parts.push(metaTag("name", "twitter:image", shownImage));
+      addMeta("name", "twitter:image", shownImage);
     }
     if (settings.twitterSite && !meta.has("twitter:site")) {
-      parts.push(metaTag("name", "twitter:site", settings.twitterSite));
+      addMeta("name", "twitter:site", settings.twitterSite);
     }
   }
 

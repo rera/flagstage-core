@@ -221,6 +221,21 @@ describe("what a page already says is never changed", () => {
     }
   });
 
+  it("fills an empty tag where it is instead of adding a second one", () => {
+    const page = bare(
+      `<h1>Harbor hours</h1><p>${PARAGRAPH}</p>`,
+      '<title>Harbor hours</title><meta name="description" content=""><meta property="og:title" content=" ">'
+    );
+    for (const mode of ["import", "publish"] as const) {
+      const out = enhanceHtml(page, "visit/index.html", settings(), mode);
+      expect(out.match(/name="description"/g)).toHaveLength(1);
+      expect(out.match(/property="og:title"/g)).toHaveLength(1);
+      expect(metas(out).get("description")).toBe(PARAGRAPH);
+      expect(metas(out).get("og:title")).toBe("Harbor hours");
+      expect(enhanceHtml(out, "visit/index.html", settings(), mode)).toBe(out);
+    }
+  });
+
   it("changes nothing when run again on its own output", () => {
     const first = enhanceHtml(own, "a/index.html", settings(), "publish");
     expect(enhanceHtml(first, "a/index.html", settings(), "publish")).toBe(first);

@@ -5,13 +5,20 @@ export function tagPattern(name: "meta" | "link"): RegExp {
   return new RegExp(`<${name}\\b((?:"[^"]*"|'[^']*'|[^'">])*?)\\/?>`, "gi");
 }
 
+/** A `<meta>` tag's lowercase `property` or `name`, and its trimmed content, from its attributes. */
+export function metaEntry(raw: string): { key: string; content: string } {
+  const attrs = readAttributes(raw);
+  return {
+    key: (attrs.get("property") ?? attrs.get("name") ?? "").toLowerCase(),
+    content: (attrs.get("content") ?? "").trim()
+  };
+}
+
 /** Every `<meta>` in the page by lowercase `property` or `name`. The first one wins and empty ones are ignored. */
 export function metaMap(html: string): Map<string, string> {
   const map = new Map<string, string>();
   for (const tag of html.matchAll(tagPattern("meta"))) {
-    const attrs = readAttributes(tag[1] ?? "");
-    const key = (attrs.get("property") ?? attrs.get("name") ?? "").toLowerCase();
-    const content = (attrs.get("content") ?? "").trim();
+    const { key, content } = metaEntry(tag[1] ?? "");
     if (key && content && !map.has(key)) map.set(key, content);
   }
   return map;
