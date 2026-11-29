@@ -147,10 +147,7 @@ async function priorDiscovery(input: {
 }): Promise<{ existing?: PluginsFile; previous?: DiscoveryReport }> {
   const read = await previousSourceFor(input.db, input.store, input.siteId);
   if (!read) return {};
-  const [plugins, discovery] = await Promise.all([
-    read(PLUGINS_PATH),
-    read(DISCOVERY_PATH)
-  ]);
+  const [plugins, discovery] = await Promise.all([read(PLUGINS_PATH), read(DISCOVERY_PATH)]);
   let previous: DiscoveryReport | undefined;
   if (discovery) {
     try {
