@@ -180,7 +180,7 @@ export function planRedirectKeys(
   return desired;
 }
 
-async function siteHosts(db: Database, siteId: string, host: string): Promise<string[]> {
+export async function siteHosts(db: Database, siteId: string, host: string): Promise<string[]> {
   const domains = await db
     .select({ hostname: siteDomain.hostname })
     .from(siteDomain)

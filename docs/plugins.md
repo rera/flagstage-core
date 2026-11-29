@@ -241,6 +241,7 @@ consentDefaults: () => ({ functional: true })
 edge: () => [
   { kind: "redirect", from: "/old-news", to: "/news", status: 301 },
   { kind: "rewrite", from: "/shop", to: "/store/index.html" },
+  { kind: "origin", path: "/app/*", origin: "https://app.example.com" },
   {
     kind: "query-rewrite",
     path: "/stories",
@@ -254,7 +255,9 @@ edge: () => [
 
 A `query-rewrite` serves a numbered file for a query-string URL and leaves the visitor's URL alone. `?offset=24` with a size of 12 is page 3. Page one is the path itself.
 
-The build writes the rules to `/_flagstage/edge.json`. `resolveEdge(rules, pathname, query)` applies them. The app's preview and live-preview routes do, and so does `pnpm dev:sites`. See [What is not wired yet](#what-is-not-wired-yet) for CloudFront.
+An `origin` rule passes a path to another origin and returns that origin's response as it is. `path` is an exact path (`/app`) or a prefix (`/app/*`) with at least one segment, and `origin` is `https://host` with an optional port. `http` is accepted for `localhost`, so a route can be tried on a development machine. An origin rule wins over every other rule, and the first one that matches is used. `resolveOrigin(rules, pathname)` finds it. A static preview has nothing to pass the request to, so `resolveEdge` ignores origin rules.
+
+The build writes the rules to `/_flagstage/edge.json`. `resolveEdge(rules, pathname, query)` applies the rest. The app's preview and live-preview routes do, and so does `pnpm dev:sites`, which also proxies origin routes. On AWS, publish compiles the file into the CloudFront key value store after a site goes live, and the viewer-request function applies it. See [Plugin edge rules and origin routes](self-hosting/aws.md#plugin-edge-rules-and-origin-routes).
 
 ## Editor tools and skills
 
@@ -443,13 +446,14 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 
 ## Plugins that ship with Core
 
-| Id           | Label      | What it does                                                                 |
-| ------------ | ---------- | ---------------------------------------------------------------------------- |
-| `forms`      | Forms      | Submissions and notification emails for the site's forms                     |
-| `pagination` | Pagination | Dated pages as paged lists, in four modes, at path or query-string addresses |
-| `embeds`     | Embeds     | YouTube and Vimeo videos that become a player when a visitor presses play    |
-| `tags`       | Tags       | Marketing and tracking tags, gated and ordered by consent category           |
-| `live`       | Live feed  | Newest-first feed and poller for posts that publish often, like a live blog  |
+| Id              | Label         | What it does                                                                 |
+| --------------- | ------------- | ---------------------------------------------------------------------------- |
+| `forms`         | Forms         | Submissions and notification emails for the site's forms                     |
+| `pagination`    | Pagination    | Dated pages as paged lists, in four modes, at path or query-string addresses |
+| `embeds`        | Embeds        | YouTube and Vimeo videos that become a player when a visitor presses play    |
+| `tags`          | Tags          | Marketing and tracking tags, gated and ordered by consent category           |
+| `live`          | Live feed     | Newest-first feed and poller for posts that publish often, like a live blog  |
+| `origin-routes` | Origin routes | Selected paths, such as `/app/*`, that stay on an existing app origin        |
 
 They are the reference for the contract. Each is one file under `packages/plugins/src/builtin/`.
 
@@ -524,6 +528,18 @@ A collection is one entry in the plugin's `collections` setting:
 
 Discovery does not turn this plugin on. A site adds a collection in its Plugins page.
 
+### Origin routes
+
+Origin routes lets one host serve Flagstage pages and keep some paths on an app you already run. Each route is a path and an origin: `/app/*` and `https://app.example.com`. The plugin's page lists them as JSON, and each is checked when you save. A route is part of the site's draft and goes live with Go live.
+
+- A matching request goes to the origin with its method, headers, cookies, query string, and body. The origin's status, headers, and body come back as they are.
+- A route wins over a Flagstage page at the same path. Add both `/app` and `/app/*` to cover the path itself and everything under it.
+- Routes belong to one site. Another site on the same host or distribution is not affected.
+- `pnpm dev:sites` proxies the routes, so one can be tried with no AWS. An `http://localhost:PORT` origin works there. A deployed route needs `https`.
+- In a deployed stack, the path patterns a distribution passes through are set when the stack is deployed. A route outside them does not route, and the site serves the path. See [Plugin edge rules and origin routes](self-hosting/aws.md#plugin-edge-rules-and-origin-routes) for both deployment shapes.
+
+The plugin has no `discover`: a route is a choice about how a host is run, and an import has nothing to learn it from.
+
 ## Site-private plugins in a consuming site repo
 
 A consuming site pins Core as a git submodule and keeps its own configuration beside it (see the README). A plugin that belongs to that site lives in the site repo, not in Core.
@@ -585,5 +601,4 @@ COPY plugins /srv/plugins
 ## What is not wired yet
 
 - `generate` receives `changed`, and a full build always sets `all`. The incremental build in the open pull requests for #55 does not call plugin hooks yet. When it does, it passes the narrower set.
-- Edge rules are written to `/_flagstage/edge.json` and applied by the app's preview routes and `pnpm dev:sites`. Compiling them into the CloudFront viewer-request function and the key value store is a change to the stack, and is not part of this work.
 - A plugin with a page of its own adds a Next.js route in `apps/web`. A plugin cannot ship React from outside Core yet. The generated settings form and the Secrets section are available to every plugin.
