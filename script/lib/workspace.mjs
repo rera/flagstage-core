@@ -30,6 +30,23 @@ export function publishedPackages() {
 /** The unscoped package that depends on and re-exports every `@flagstage/*` package. */
 export const UMBRELLA = "flagstage";
 
+const CODE = /\.(?:[cm]?[jt]s|[jt]sx)$/;
+
+function codeFiles(dir) {
+  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      return entry.name === "node_modules" || entry.name === "dist" ? [] : codeFiles(path);
+    }
+    return CODE.test(entry.name) ? [path] : [];
+  });
+}
+
+/** Source files of an example, in any directory, that name an `@flagstage/*` package. */
+export function filesNamingScopedPackages(exampleDir) {
+  return codeFiles(exampleDir).filter((file) => readFileSync(file, "utf8").includes("@flagstage/"));
+}
+
 /** The file `pnpm pack` writes for a package, for example `flagstage-core-0.1.0.tgz`. */
 export function tarballName(manifest) {
   return `${manifest.name.replace("@", "").replace("/", "-")}-${manifest.version}.tgz`;
