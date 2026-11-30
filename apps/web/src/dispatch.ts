@@ -1,7 +1,7 @@
 import { buildAgentEnv, postMessage, skillsDirectory, subprocessRunner } from "@flagstage/agent";
 import { emitFailure, failureLogger, loadConfig } from "@flagstage/config";
 import { getDb } from "@flagstage/db";
-import { runImport } from "@flagstage/importer";
+import { capOverridesFromConfig, renderOptionsFromConfig, runImport } from "@flagstage/importer";
 import { createBlobStore } from "@flagstage/storage";
 
 function editor() {
@@ -86,7 +86,9 @@ export async function startImport(job: ImportJob) {
     region,
     source: job.source,
     secretKey: config.BETTER_AUTH_SECRET,
-    caps: { maxDepth: config.IMPORT_MAX_DEPTH }
+    caps: { maxDepth: config.IMPORT_MAX_DEPTH },
+    capOverrides: capOverridesFromConfig(config),
+    render: renderOptionsFromConfig(config)
   }).catch((error: unknown) => {
     emitFailure(
       failureLogger("web"),

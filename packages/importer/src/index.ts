@@ -1,4 +1,26 @@
-export { readImportCaps } from "./caps";
+export { mergeCapOverrides, readImportCaps, type CapOverrides } from "./caps";
+export {
+  BrowserUnavailableError,
+  DEFAULT_RENDER_CONCURRENCY,
+  DEFAULT_RENDER_IDLE_TIMEOUT_MS,
+  MAX_RENDER_CONCURRENCY,
+  openBrowserFetch,
+  resolveRenderConcurrency,
+  type BrowserFetch,
+  type BrowserFetchOptions,
+  type BrowserFetchStats
+} from "./browser-fetch";
+export {
+  DEFAULT_RENDER_MODE,
+  RENDER_MODES,
+  openRenderer,
+  parseRenderMode,
+  type RenderMode,
+  type RenderOptions,
+  type Renderer
+} from "./render";
+export { capOverridesFromConfig, renderOptionsFromConfig } from "./from-config";
+export { startGuardProxy, type GuardProxy, type GuardProxyOptions } from "./guard-proxy";
 export { defaultFetch } from "./fetch-page";
 export { isPrivateAddress, publicFetch } from "./public-fetch";
 export {

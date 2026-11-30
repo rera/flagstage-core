@@ -114,7 +114,9 @@ Return the pages as imported. `runImport` extracts shared blocks after `run` ret
 
 ## Options and progress
 
-`options` carries `sourceUrl`, `appOrigin`, `siteId`, and `caps`. `runImport` calls `readImportCaps`, which is the only place that chooses the page and asset caps. Those come from platform importer settings (defaults 5,000 and 20,000). `maxDepth` is the depth passed for the run (`IMPORT_MAX_DEPTH`).
+`options` carries `sourceUrl`, `appOrigin`, `siteId`, and `caps`. `runImport` calls `readImportCaps`, which is the only place that chooses the page and asset caps. Each comes from the run's `capOverrides` when it has one (the CLI flags or `IMPORT_MAX_PAGES` and `IMPORT_MAX_ASSETS`), and otherwise from platform importer settings (defaults 5,000 and 20,000). `maxDepth` is the depth passed for the run (`IMPORT_MAX_DEPTH`).
+
+`options.fetchPage` reads `robots.txt`, sitemaps, assets, and any API an importer calls. `options.renderPage`, when set, reads the pages the crawl imports instead. `runImport` sets it to a headless browser unless `render.mode` is `http`. An importer that passes its options to `crawlSite` gets this for free.
 
 `urls`, when set, is an explicit list of absolute URLs or same-origin paths to import.
 

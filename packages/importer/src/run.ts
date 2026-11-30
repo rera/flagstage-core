@@ -19,13 +19,14 @@ import { importPrefix, openSource, type BlobStore } from "@flagstage/storage";
 
 import { withImportBaseline } from "./baseline";
 import { rehostAssets } from "./assets";
-import { readImportCaps } from "./caps";
+import { readImportCaps, type CapOverrides } from "./caps";
 import { deleteCapture, hydrateCaptured } from "./capture";
 import { discoverForImport } from "./discovery";
 import { explainUncertainBlocks } from "./explain";
 import { extractSharedBlocks } from "./extract";
 import { IMPORT_HTML_STEPS, runHtmlSteps } from "./html-steps";
 import { defaultFetch } from "./fetch-page";
+import { openRenderer, type RenderOptions, type Renderer } from "./render";
 import { scaffoldSite } from "./templates";
 import { storeImport } from "./persist";
 import { isSealed, openSecret } from "./secrets";
@@ -194,6 +195,23 @@ export async function runImport(input: {
   appOrigin: string;
   /** Page and asset caps are read from platform settings. Depth is per run. */
   caps: Pick<ImportCaps, "maxDepth"> & Partial<ImportCaps>;
+  /**
+   * Page and asset caps for this run, ahead of the platform settings. The
+   * caller has already put its sources in order, such as a CLI flag over an
+   * environment variable. Each must be a whole number within the platform
+   * bounds.
+   */
+  capOverrides?: CapOverrides;
+  /**
+   * How pages are read. Without it, and without `renderPage`, pages are read
+   * with `fetchPage` and no script runs. The CLI, the worker, and the web
+   * process pass the configured mode, which is `browser` unless set otherwise.
+   */
+  render?: RenderOptions;
+  /** Where the caps and rendering notes go. Defaults to the import logger on stdout. */
+  log?: ReturnType<typeof failureLogger>;
+  /** Reads the pages the crawl imports, in place of `render`. The caller owns it and closes it. */
+  renderPage?: PageFetch;
   /** Same-origin pages to import. When set, the public crawler does not discover further pages. */
   urls?: readonly string[];
   source?: string;
@@ -213,6 +231,7 @@ export async function runImport(input: {
   region?: string;
 }): Promise<{ snapshotId?: string }> {
   const now = new Date();
+  let renderer: Renderer | undefined;
   await input.db
     .update(importRun)
     .set({ status: "running", updatedAt: now })
@@ -221,7 +240,26 @@ export async function runImport(input: {
     await ensurePlugins();
     const settings = await getImporterSettings(input.db);
     const fetchPage = input.fetchPage ?? defaultFetch;
-    const caps = await readImportCaps(input.db, input.caps.maxDepth);
+    const caps = await readImportCaps(input.db, input.caps.maxDepth, input.capOverrides);
+    const log = input.log ?? failureLogger("import");
+    log.info(
+      {
+        importRunId: input.importRunId,
+        maxPages: caps.maxPages,
+        maxAssets: caps.maxAssets,
+        maxDepth: caps.maxDepth,
+        capsFrom: {
+          maxPages: input.capOverrides?.maxPages === undefined ? "settings" : "override",
+          maxAssets: input.capOverrides?.maxAssets === undefined ? "settings" : "override"
+        },
+        render: input.renderPage ? "custom" : (input.render?.mode ?? "http")
+      },
+      "import caps"
+    );
+    if (!input.renderPage && input.render) {
+      renderer = await openRenderer({ ...input.render, log: input.render.log ?? log });
+    }
+    const renderPage = input.renderPage ?? renderer?.renderPage;
     const capturePrefix = importPrefix(input.importRunId);
     const row = await readRowOptions(input.db, input.importRunId);
     const requested = input.source?.trim() || row.source;
@@ -242,6 +280,8 @@ export async function runImport(input: {
       input.store,
       await importer.run({
         fetchPage,
+        ...(renderPage ? { renderPage } : {}),
+        ...(renderer?.crawlConcurrency ? { concurrency: renderer.crawlConcurrency } : {}),
         sourceUrl: input.sourceUrl,
         appOrigin: input.appOrigin,
         siteId: input.siteId,
@@ -334,5 +374,7 @@ export async function runImport(input: {
       "import failed"
     );
     return {};
+  } finally {
+    await renderer?.close().catch(() => undefined);
   }
 }

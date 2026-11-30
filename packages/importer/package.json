@@ -46,6 +46,7 @@
     "@flagstage/sitebuild": "workspace:*",
     "@flagstage/storage": "workspace:*",
     "drizzle-orm": "^0.45.1",
+    "playwright-core": "1.65.0",
     "zod": "^3.25.76"
   },
   "devDependencies": {
