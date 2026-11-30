@@ -93,7 +93,10 @@ interface Node {
   classFirst: string;
   id: string;
   role: string;
-  /** A `meta`'s lowercase `property` or `name`, or a `link`'s lowercase `rel`. */
+  /**
+   * A `meta`'s lowercase `property` or `name` (`charset`, or `http-equiv:` and
+   * its value, when it has neither), or a `link`'s lowercase `rel`.
+   */
   meta: string;
   parent: number;
   closed: boolean;
@@ -114,6 +117,7 @@ interface Region {
   classFirst: string;
   id: string;
   role: string;
+  meta: string;
   kept: boolean;
   covered: boolean;
 }
@@ -581,6 +585,7 @@ function collect(
       classFirst: node.classFirst,
       id: node.id,
       role: node.role,
+      meta: node.meta,
       kept: false,
       covered: false
     });
@@ -599,16 +604,59 @@ function pageOwn(node: Node): boolean {
  * The head tags that are the same on more than half of the pages, in the order
  * the page with the most of them has them, then any other by first appearance.
  * Null when there are none.
+ *
+ * Every page with one of them gets the whole include, so a `meta` whose key
+ * has another value on any page is not shared: that page would end up with
+ * both, such as an article's `og:type` next to the shared `website`. And the
+ * include sits where a page's first shared tag was, so a shared script or
+ * stylesheet that comes after one of the page's own scripts or stylesheets is
+ * not shared either, since moving it ahead would change what runs first.
  */
 function sharedHead(regions: Region[], total: number): { exacts: string[] } | null {
   const pagesByExact = new Map<string, Set<number>>();
+  const formsByMeta = new Map<string, Set<string>>();
   for (const region of regions) {
     const set = pagesByExact.get(region.exact) ?? new Set<number>();
     set.add(region.page);
     pagesByExact.set(region.exact, set);
+    if (region.tag === "meta" && region.meta !== "") {
+      const forms = formsByMeta.get(region.meta) ?? new Set<string>();
+      forms.add(region.exact);
+      formsByMeta.set(region.meta, forms);
+    }
   }
   const shared = new Set<string>();
   for (const [exact, set] of pagesByExact) if (isMajority(set.size, total)) shared.add(exact);
+  for (const forms of formsByMeta.values()) {
+    if (forms.size > 1) for (const exact of forms) shared.delete(exact);
+  }
+
+  const pageRegions = new Map<number, Region[]>();
+  for (const region of regions) {
+    const list = pageRegions.get(region.page) ?? [];
+    list.push(region);
+    pageRegions.set(region.page, list);
+  }
+  for (const list of pageRegions.values()) list.sort((a, b) => a.start - b.start);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const list of pageRegions.values()) {
+      let started = false;
+      let ownBefore = false;
+      for (const region of list) {
+        const isShared = shared.has(region.exact);
+        if (isShared && ownBefore && runsInOrder(region)) {
+          shared.delete(region.exact);
+          changed = true;
+        } else if (isShared) {
+          started = true;
+        } else if (started && runsInOrder(region)) {
+          ownBefore = true;
+        }
+      }
+    }
+  }
   if (shared.size === 0) return null;
 
   const byPage = new Map<number, string[]>();
@@ -625,6 +673,12 @@ function sharedHead(regions: Region[], total: number): { exacts: string[] } | nu
     for (const exact of list) if (!exacts.includes(exact)) exacts.push(exact);
   }
   return { exacts };
+}
+
+/** A head tag whose place among the others changes what the page does. */
+function runsInOrder(region: Region): boolean {
+  if (region.tag === "script" || region.tag === "style") return true;
+  return region.tag === "link" && region.meta.split(/\s+/).includes("stylesheet");
 }
 
 /**
@@ -744,7 +798,7 @@ function scan(html: string): Node[] {
       role: attrValue(tag.attrs, "role").toLowerCase(),
       meta:
         tag.name === "meta"
-          ? (attrValue(tag.attrs, "property") || attrValue(tag.attrs, "name")).toLowerCase()
+          ? metaKey(tag.attrs)
           : tag.name === "link"
             ? attrValue(tag.attrs, "rel").toLowerCase()
             : "",
@@ -786,6 +840,14 @@ function scan(html: string): Node[] {
 
 function attrValue(attrs: Attr[], name: string): string {
   return attrs.find((attr) => attr.name === name)?.value.trim() ?? "";
+}
+
+function metaKey(attrs: Attr[]): string {
+  const named = attrValue(attrs, "property") || attrValue(attrs, "name");
+  if (named) return named.toLowerCase();
+  if (attrs.some((attr) => attr.name === "charset")) return "charset";
+  const equiv = attrValue(attrs, "http-equiv");
+  return equiv ? `http-equiv:${equiv.toLowerCase()}` : "";
 }
 
 function classFirstOf(attrs: Attr[]): string {

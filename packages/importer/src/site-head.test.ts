@@ -220,6 +220,45 @@ describe("the head of an imported site", () => {
     expect(textOf(other, "_inc/site-head.html")).toContain("og:site_name");
   });
 
+  it("keeps a shared tag in the pages when another page has its own value for it", () => {
+    const post = (type: string, n: number) =>
+      `<html><head>\n<meta charset="utf-8">\n<title>P${n}</title>\n<meta property="og:type" content="${type}">\n</head><body><h1>P${n}</h1></body></html>`;
+    const out = run({
+      "a.html": post("website", 1),
+      "b.html": post("website", 2),
+      "c.html": post("website", 3),
+      "post.html": post("article", 4)
+    });
+    expect(textOf(out, "_inc/site-head.html")).toBe('<meta charset="utf-8">');
+    expect(textOf(out, "a.html")).toContain('<meta property="og:type" content="website">');
+    expect(textOf(out, "post.html").match(/og:type/g)).toHaveLength(1);
+  });
+
+  it("does not move a shared script ahead of a page's own script that ran before it", () => {
+    const own = (n: number) =>
+      `<html><head>\n<meta charset="utf-8">\n<link rel="stylesheet" href="/a.css">\n<title>P${n}</title>\n<script>var pageData={id:${n}};</script>\n<script src="/js/reads-page-data.js"></script>\n</head><body><h1>P${n}</h1></body></html>`;
+    const out = run({ "a.html": own(1), "b.html": own(2), "c.html": own(3) });
+    expect(textOf(out, "_inc/site-head.html")).toBe(
+      '<meta charset="utf-8">\n<link rel="stylesheet" href="/a.css">'
+    );
+    const source = textOf(out, "a.html");
+    expect(source.indexOf("pageData")).toBeLessThan(source.indexOf("reads-page-data.js"));
+  });
+
+  it("re-imports to the same tags and include, and keeps a tag a person changed", () => {
+    const again = run(SITE, plugins);
+    expect(textOf(again, PLUGINS_PATH)).toBe(textOf(out, PLUGINS_PATH));
+    expect(textOf(again, "_inc/site-head.html")).toBe(textOf(out, "_inc/site-head.html"));
+    const edited = structuredClone(plugins);
+    const tags = edited.plugins.tags!;
+    const custom = (tags.settings as { customTags: Array<Record<string, unknown>> }).customTags;
+    custom[0] = { ...custom[0], consent: "functional" };
+    tags.source = "manual";
+    const kept = parsePluginsFile(textOf(run(SITE, edited), PLUGINS_PATH)).plugins.tags;
+    const after = (kept?.settings as { customTags: Array<Record<string, unknown>> }).customTags;
+    expect(after).toEqual(custom);
+  });
+
   it("leaves a small site, or a site with no repeated tags, alone", () => {
     const one = run({ "index.html": page(0) });
     expect(one.pages.some((item) => item.path.startsWith("_inc/"))).toBe(false);
