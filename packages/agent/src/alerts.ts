@@ -1,4 +1,4 @@
-import { canChangeTimelineRow, loadGrants } from "@flagstage/core";
+import { canChangeTimelineRow, loadGrants, type TimelineRowType } from "@flagstage/core";
 import type { Database } from "@flagstage/db";
 import { AlertError, alertStatus, type SiteAlert } from "@flagstage/plugins";
 import {
@@ -25,6 +25,30 @@ function windowText(alert: SiteAlert, zone: string): string {
   return `It shows${from}${until || ", until someone ends it"}.`;
 }
 
+/** Whether the person may change a row of this type on the site's Schedule, read fresh from their grants. */
+export async function mayChangeTimelineRow(
+  db: Database,
+  userId: string,
+  type: TimelineRowType,
+  site: { id: string; accountId: string }
+): Promise<boolean> {
+  const grants = await loadGrants(db, userId).catch(() => null);
+  return (
+    grants !== null &&
+    canChangeTimelineRow(
+      {
+        id: userId,
+        orgRole: grants.orgRole,
+        disabled: grants.disabled,
+        memberships: grants.memberships,
+        siteGrants: grants.siteGrants
+      },
+      type,
+      { accountId: site.accountId, siteId: site.id }
+    )
+  );
+}
+
 function ask(candidates: SiteAlert[]): string {
   const lines = candidates.map((alert) => `${alert.id}: ${alert.message}`).join("; ");
   return `Which alert? Say "end the <id> alert". ${lines}`;
@@ -47,21 +71,9 @@ export async function runAlertIntent(input: {
 }): Promise<string | null> {
   const { db, site, intent } = input;
   const now = input.now ?? new Date();
-  const grants = await loadGrants(db, input.userId).catch(() => null);
-  const allowed =
-    grants !== null &&
-    canChangeTimelineRow(
-      {
-        id: input.userId,
-        orgRole: grants.orgRole,
-        disabled: grants.disabled,
-        memberships: grants.memberships,
-        siteGrants: grants.siteGrants
-      },
-      "alert",
-      { accountId: site.accountId, siteId: site.id }
-    );
-  if (!allowed) return "You need edit access to this site to change its alerts.";
+  if (!(await mayChangeTimelineRow(db, input.userId, "alert", site))) {
+    return "You need edit access to this site to change its alerts.";
+  }
 
   const publish = async (): Promise<string> => {
     try {

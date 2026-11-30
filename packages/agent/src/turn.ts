@@ -45,7 +45,7 @@ import {
 
 import { analyticsStamp, isBeaconPage, withAnalytics } from "@flagstage/analytics";
 
-import { runAlertIntent } from "./alerts";
+import { mayChangeTimelineRow, runAlertIntent } from "./alerts";
 import { maybeAlertBudget } from "./budget";
 import { withMoveRedirects } from "./page-moves";
 import { formatAccountSkills } from "./prompt";
@@ -394,6 +394,11 @@ export async function postMessage(input: {
   }
   const intent = parseSchedulePhrase(input.body, zone, new Date());
   if (intent && currentSite) {
+    if (!(await mayChangeTimelineRow(db, input.userId, "publish", currentSite))) {
+      const reply = "You need publish access to this site to schedule a publish or take one down.";
+      await db.insert(message).values({ id: randomUUID(), threadId, author: "system", body: reply });
+      return finish("open", reply);
+    }
     if (intent.action === "publish") {
       const snapshotId = currentSite.draftSnapshotId ?? currentSite.currentSnapshotId;
       const reply = snapshotId

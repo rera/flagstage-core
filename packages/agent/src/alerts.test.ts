@@ -12,6 +12,7 @@ import {
   message,
   site,
   siteMembership,
+  siteSchedule,
   snapshot,
   user,
   type Database
@@ -176,5 +177,23 @@ describe("alerts from chat", () => {
       .where(eq(site.id, "site"));
     const unmatched = await say(ctx, "editor", "remove the footer alert banner styles");
     expect(unmatched.reply).toBe("Someone else is editing this site.");
+  });
+});
+
+describe("scheduling from chat", () => {
+  it("needs publish access to schedule a publish or take one down", async () => {
+    const ctx = await fixture();
+    for (const userId of ["viewer", "nobody"]) {
+      for (const body of ["publish this on Friday at 9am", "take it down on Friday at 5pm"]) {
+        expect((await say(ctx, userId, body)).reply).toBe(
+          "You need publish access to this site to schedule a publish or take one down."
+        );
+      }
+    }
+    expect(await ctx.db.select().from(siteSchedule)).toEqual([]);
+    expect((await say(ctx, "editor", "publish this on Friday at 9am")).reply).toMatch(
+      /^I'll publish on Fri/
+    );
+    expect(await ctx.db.select().from(siteSchedule)).toHaveLength(1);
   });
 });
