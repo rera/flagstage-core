@@ -163,7 +163,7 @@
   "profile.username": "Username",
   "profile.emailHint": "Your sign-in address. It cannot be changed here.",
   "profile.save": "Save name",
-  "profile.password": "Password",
+  "profile.security": "Security",
   "profile.currentPassword": "Current password",
   "profile.newPassword": "New password",
   "profile.confirmPassword": "Confirm new password",

@@ -106,7 +106,8 @@ async function inShell(page: Page, check: () => Promise<void>) {
 async function openProfile(page: Page, name: string) {
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   if (await menu.isVisible()) await menu.click();
-  await page.getByRole("link", { name }).click();
+  await page.getByRole("button", { name }).click();
+  await page.getByRole("menuitem", { name: "Profile" }).click();
   await expect(page).toHaveURL(/\/profile$/);
   await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
 }
@@ -242,7 +243,7 @@ test("a person edits their name and changes their password from the profile", as
   await expect(page.getByText("Your name is saved.")).toBeVisible();
   await expect(page.getByLabel("First name")).toHaveValue("Patricia");
   await inShell(page, () =>
-    expect(page.getByRole("link", { name: "Patricia Rivera Díaz" })).toBeVisible()
+    expect(page.getByTestId("user-menu")).toContainText("Patricia Rivera Díaz")
   );
   expect(await sql(`select name from "user" where id = $1`, [person.id])).toEqual([
     { name: "Patricia Rivera Díaz" }
@@ -273,6 +274,41 @@ test("a person edits their name and changes their password from the profile", as
   await signInOk(page, person.email, newPassword);
 });
 
+test("the user menu holds Profile, Security, and Sign out, and the sidebar has no separate links for them", async ({
+  page
+}) => {
+  const person = await createPerson("Pat", "Rivera");
+  await signInOk(page, person.email);
+  await inShell(page, async () => {
+    const nav = page.getByRole("complementary");
+    await expect(nav.getByRole("link", { name: /^(Profile|Security)$/ })).toHaveCount(0);
+    await expect(nav.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+    const trigger = page.getByTestId("user-menu");
+    await expect(trigger).toContainText(person.name);
+    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await trigger.click();
+    await expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByRole("menuitem")).toHaveText(["Profile", "Security", "Sign out"]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("menu")).toHaveCount(0);
+  });
+
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  if (await menu.isVisible()) await menu.click();
+  await page.getByTestId("user-menu").click();
+  await page.getByRole("menuitem", { name: "Security" }).click();
+  await expect(page).toHaveURL(/\/profile#security$/);
+  await expect(page.getByRole("heading", { name: "Security", level: 2 })).toBeInViewport();
+  await expect(page.getByLabel("Current password")).toBeVisible();
+
+  if (await menu.isVisible()) await menu.click();
+  await page.getByTestId("user-menu").click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  await expect(page).toHaveURL(/\/sign-in/);
+  await page.goto("/profile");
+  await expect(page).toHaveURL(/\/sign-in/);
+});
+
 test("the profile sends a reset link to the signed-in person's own address", async ({ page }) => {
   const person = await createPerson("Pat", "Rivera");
   await signInOk(page, person.email);
@@ -288,7 +324,7 @@ test("the avatar is initials until a photo is uploaded, refuses SVG and large fi
   const person = await createPerson("Pat", "Rivera");
   await signInOk(page, person.email);
   await openProfile(page, person.name);
-  const shellLink = page.getByRole("link", { name: person.name });
+  const shellLink = page.getByTestId("user-menu");
   await inShell(page, async () => {
     await expect(shellLink).toContainText("PR");
     await expect(shellLink.locator("img")).toHaveCount(0);

@@ -3,12 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
-import { Badge, Button, FlagstageMark, buttonVariants, cn } from "@flagstage/ui";
+import { Badge, FlagstageMark, buttonVariants, cn } from "@flagstage/ui";
 
 import { SIDEBAR_COOKIE } from "./account-cookie";
-import { Avatar } from "./avatar";
 import { NavIcon } from "./nav-icon";
 import { NewSiteDialog } from "./new-site-dialog";
+import { UserMenu } from "./user-menu";
 
 function active(pathname: string, href: string, exact = false) {
   if (exact) return pathname === href;
@@ -531,22 +531,7 @@ export function AppShell({
         </div>
         <div className="mt-auto border-t border-border p-3">
           <div className={cn("flex items-center gap-2", rail && "md:flex-col")}>
-            <a
-              href="/profile"
-              aria-current={active(pathname, "/profile") ? "page" : undefined}
-              title="Your profile"
-              className={cn(
-                "flex min-w-0 flex-1 items-center gap-2 rounded-[10px] p-1 hover:bg-background",
-                rail && "md:flex-none"
-              )}
-            >
-              <Avatar person={person || name} src={avatarSrc} className="size-9" />
-              <span
-                className={cn("min-w-0 flex-1 truncate text-sm font-medium", rail && "md:sr-only")}
-              >
-                {person || name}
-              </span>
-            </a>
+            <UserMenu person={person || name} avatarSrc={avatarSrc} rail={rail} signOut={signOut} />
             <button
               type="button"
               className="hidden size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground hover:text-foreground md:inline-flex"
@@ -564,23 +549,6 @@ export function AppShell({
               <NavIcon name={collapsed ? "expand" : "collapse"} />
             </button>
           </div>
-          <form action={signOut} className="mt-1">
-            <Button
-              type="submit"
-              variant="ghost"
-              size="sm"
-              className={cn("w-full justify-start", rail && "md:justify-center md:px-0")}
-              title="Sign out"
-            >
-              <span className={rail ? "md:sr-only" : undefined}>Sign out</span>
-              <span
-                className={cn("hidden text-base leading-none", rail && "md:inline")}
-                aria-hidden
-              >
-                ↪
-              </span>
-            </Button>
-          </form>
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">

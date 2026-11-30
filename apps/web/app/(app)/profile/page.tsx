@@ -86,9 +86,9 @@ export default async function ProfilePage({
         </form>
       </Card>
 
-      <Card className="space-y-4 p-6">
+      <Card id="security" className="scroll-mt-6 space-y-4 p-6">
         <form action={changeMyPassword} className="space-y-4">
-          <h2 className="text-lg font-semibold">{t("profile.password")}</h2>
+          <h2 className="text-lg font-semibold">{t("profile.security")}</h2>
           <input
             type="text"
             name="username"
