@@ -10,8 +10,10 @@ import {
   notePublishChecks,
   reviewStoredPublish,
   syncSiteLive,
+  untimedSteps,
   writeHostMap,
-  type LiveSync
+  type LiveSync,
+  type StepRunner
 } from "@flagstage/publish";
 import type { PublishChecks } from "@flagstage/sitebuild";
 import {
@@ -134,7 +136,12 @@ export async function approveImport(input: {
   invalidate?: (sync: LiveSync) => Promise<void>;
   /** Runs once the snapshot's output is built and before the site goes live. A throw keeps the old live tree. */
   beforeLive?: (storagePrefix: string) => Promise<void>;
+  /** Times each phase. Left out, the phases run untimed. */
+  step?: StepRunner;
+  /** Leave the site's status for the caller, who sets it once the whole publish has finished. */
+  holdStatus?: boolean;
 }): Promise<{ ok: boolean; publicPrefix: string; live?: LiveSync; checks: PublishChecks }> {
+  const step = input.step ?? untimedSteps;
   const snaps = await input.db
     .select()
     .from(snapshot)
@@ -147,30 +154,43 @@ export async function approveImport(input: {
   const previous = previousId
     ? await input.db.select().from(snapshot).where(eq(snapshot.id, previousId)).limit(1)
     : [];
-  await materializeOutput({
-    store: input.store,
-    siteId: input.siteId,
-    storagePrefix,
-    previousStoragePrefix: previous[0]?.storagePrefix
-  });
-  const checks = await reviewStoredPublish({
-    store: input.store,
-    storagePrefix,
-    previousStoragePrefix: previous[0]?.storagePrefix,
-    mode: previousId ? "later" : "import"
-  });
-  const legacy = await legacyPostsInOutput(input.store, storagePrefix, sites[0]?.sourceUrl ?? null);
+  await step("build-output", () =>
+    materializeOutput({
+      store: input.store,
+      siteId: input.siteId,
+      storagePrefix,
+      previousStoragePrefix: previous[0]?.storagePrefix
+    })
+  );
+  const { checks, legacy } = await step("review", async () => ({
+    checks: await reviewStoredPublish({
+      store: input.store,
+      storagePrefix,
+      previousStoragePrefix: previous[0]?.storagePrefix,
+      mode: previousId ? "later" : "import"
+    }),
+    legacy: await legacyPostsInOutput(input.store, storagePrefix, sites[0]?.sourceUrl ?? null)
+  }));
   if (checks.blocked) {
     await notePublishChecks(input.db, input.siteId, checks);
     await writeLegacyForms(input.db, input.siteId, legacy);
     return { ok: false, publicPrefix: livePrefix(input.siteId), checks };
   }
-  await input.beforeLive?.(storagePrefix);
-  await input.db
-    .update(site)
-    .set({ currentSnapshotId: input.snapshotId, status: "live" })
-    .where(eq(site.id, input.siteId));
-  const live = await syncSiteLive(input.db, input.store, input.siteId, input.invalidate);
+  const beforeLive = input.beforeLive;
+  if (beforeLive) await step("edge-rules", () => beforeLive(storagePrefix));
+  await step("switch", () =>
+    input.db
+      .update(site)
+      .set(
+        input.holdStatus
+          ? { currentSnapshotId: input.snapshotId }
+          : { currentSnapshotId: input.snapshotId, status: "live" }
+      )
+      .where(eq(site.id, input.siteId))
+  );
+  const live = await step("sync-live", () =>
+    syncSiteLive(input.db, input.store, input.siteId, input.invalidate)
+  );
   if (input.host && input.hostMapPath)
     writeHostMap(input.hostMapPath, input.host, live.publicPrefix);
   await notePublishChecks(input.db, input.siteId, checks);

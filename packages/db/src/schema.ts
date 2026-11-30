@@ -343,6 +343,45 @@ export const importRun = pgTable("import_run", {
   updatedAt: ts("updated_at").notNull().defaultNow()
 });
 
+/**
+ * One publish of a site, run in the background so the request that asked for it
+ * returns at once. `kind` is `go-live`, `draft`, `change`, or `restore`.
+ * `status` is `queued`, `running`, `succeeded`, `failed`, or `blocked` (the
+ * publish checks refused it). The unique index allows one queued or running
+ * run per site. `step` is the phase running now and `timings` lists the phases
+ * that finished, with their own durations. `updatedAt` is the heartbeat: a run
+ * that stops beating belongs to a process that died.
+ */
+export const publishRun = pgTable(
+  "publish_run",
+  {
+    id: text("id").primaryKey(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    status: text("status").notNull(),
+    step: text("step"),
+    input: jsonb("input")
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    timings: jsonb("timings")
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    actorUserId: text("actor_user_id"),
+    error: text("error"),
+    startedAt: ts("started_at"),
+    finishedAt: ts("finished_at"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow()
+  },
+  (table) => [
+    uniqueIndex("publish_run_one_active")
+      .on(table.siteId)
+      .where(sql`${table.status} in ('queued', 'running')`)
+  ]
+);
+
 export const siteRedirect = pgTable(
   "site_redirect",
   {
