@@ -98,6 +98,8 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: pnpm e2e --shard=${{ matrix.shard }}/4
       - if: failure()
+        run: find test-results -name error-context.md -exec sh -c 'echo "== $1"; head -c 6000 "$1"' _ {} \;
+      - if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report-${{ matrix.shard }}
