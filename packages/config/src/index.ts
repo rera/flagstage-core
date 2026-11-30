@@ -58,6 +58,7 @@ export {
   failureLogger
 } from "./logger";
 export type { FailureKind } from "./logger";
+export { isLocalHost, siteDefaultHost, siteHostDomain, siteUrl } from "./site-host";
 export { ConfigError } from "./errors";
 export { fileConfigSchema, findConfigFile, loadFileConfig, resolveBrandLogo } from "./file";
 export type { FileConfig } from "./file";
