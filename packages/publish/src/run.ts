@@ -247,8 +247,12 @@ export async function enqueuePublish(input: {
       createdAt: new Date(now),
       updatedAt: new Date(now)
     });
-    if (input.kind === "go-live" && found.status === "preview") {
-      await tx.update(site).set({ status: "publishing" }).where(eq(site.id, input.siteId));
+    if (input.kind === "go-live") {
+      // Read the status in the update: reaping a stale run above may have just changed it.
+      await tx
+        .update(site)
+        .set({ status: "publishing" })
+        .where(and(eq(site.id, input.siteId), eq(site.status, "preview")));
     }
     return { ok: true as const, runId, coalesced: false };
   });

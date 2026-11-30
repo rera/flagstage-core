@@ -223,6 +223,20 @@ describe("a publish that stopped beating", () => {
 
     expect(next).toMatchObject({ ok: true, coalesced: false });
   });
+
+  it("lets the next first publish hold the site and put it live", async () => {
+    const { db, siteId } = await database("preview");
+    const start = Date.now() - PUBLISH_STALE_MS - 1000;
+    await enqueuePublish({ db, siteId, kind: "go-live", input: { snapshotId: "a" }, now: start });
+    expect(await siteStatus(db, siteId)).toBe("publishing");
+
+    const next = await enqueuePublish({ db, siteId, kind: "go-live", input: { snapshotId: "a" } });
+    if (!next.ok) throw new Error("expected a run");
+
+    expect(await siteStatus(db, siteId)).toBe("publishing");
+    await finishPublishRun(db, next.runId, { status: "succeeded" });
+    expect(await siteStatus(db, siteId)).toBe("live");
+  });
 });
 
 describe("running a publish", () => {
