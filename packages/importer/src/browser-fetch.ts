@@ -209,8 +209,17 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
     throw error;
   }
 
+  // page.content() and response.body() take no timeout, and a script that keeps
+  // the main thread busy stalls them for good. Closing the page ends them.
+  const renderDeadlineMs = navigationTimeoutMs + 2 * idleTimeoutMs + 5_000;
+
   const render = async (url: string): Promise<Fetched | null> => {
     const page = await (await ensureContext()).newPage();
+    let timedOut = false;
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      void page.close().catch(() => undefined);
+    }, renderDeadlineMs);
     try {
       const response = await page.goto(url, {
         waitUntil: "domcontentloaded",
@@ -236,7 +245,11 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
       if (body.byteLength > maxBytes) return null;
       stats.rendered += 1;
       return { status, body, contentType: "text/html; charset=utf-8" };
+    } catch (error) {
+      if (timedOut) throw new Error(`The page did not finish rendering in ${renderDeadlineMs} ms.`);
+      throw error;
     } finally {
+      clearTimeout(deadline);
       await page.close().catch(() => undefined);
     }
   };

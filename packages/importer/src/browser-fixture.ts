@@ -97,6 +97,10 @@ export async function startRenderFixture(): Promise<RenderFixture> {
 <script>setInterval(() => fetch("/ping?" + Date.now()), 50);</script>`);
     }
     if (url.pathname === "/ping") return send(response, "text/plain", "pong");
+    if (url.pathname === "/spin") {
+      return html(`<!doctype html><title>spin</title><p>Spins after load</p>
+<script>setTimeout(() => { for (;;) {} }, 50);</script>`);
+    }
     if (url.pathname === "/redirect-internal") {
       response.writeHead(302, { location: "http://internal.test/secret" });
       return void response.end();

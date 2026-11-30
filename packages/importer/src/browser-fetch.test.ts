@@ -218,6 +218,25 @@ describe.skipIf(!available)("browser fetch", () => {
     }
   });
 
+  it("gives up on a page whose script never yields, reads it without scripts, and keeps rendering", async () => {
+    const spinning = await openBrowserFetch({
+      ...options,
+      idleTimeoutMs: 500,
+      navigationTimeoutMs: 2_000
+    });
+    try {
+      const started = Date.now();
+      const result = await spinning.fetch(`${fixture.origin}/spin`);
+      expect(TEXT.decode(result?.body)).toContain("Spins after load");
+      expect(Date.now() - started).toBeLessThan(15_000);
+      expect(spinning.stats().fellBack).toBe(1);
+      const next = await spinning.fetch(`${fixture.origin}/p/one`);
+      expect(TEXT.decode(next?.body)).toContain("Client rendered detail one");
+    } finally {
+      await spinning.close();
+    }
+  });
+
   it("returns a non-HTML response as it is and reads a download without the browser", async () => {
     const before = browser.stats().fellBack;
     const json = await browser.fetch(`${fixture.origin}/data.json`);
