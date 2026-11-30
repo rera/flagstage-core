@@ -6,7 +6,15 @@ import { Alert, Button, Input, Label, t } from "@flagstage/ui";
 
 import { requestPasswordReset, signInWithPassword } from "./actions";
 
-export function SignInForm({ failed, sent }: { failed: boolean; sent: boolean }) {
+export function SignInForm({
+  failed,
+  sent,
+  next
+}: {
+  failed: boolean;
+  sent: boolean;
+  next: string;
+}) {
   const signInRef = useRef<HTMLFormElement>(null);
   const resetRef = useRef<HTMLFormElement>(null);
   return (
@@ -19,6 +27,7 @@ export function SignInForm({ failed, sent }: { failed: boolean; sent: boolean })
         action={signInWithPassword}
         className="flex flex-col gap-4"
       >
+        <input type="hidden" name="next" value={next} />
         <div className="space-y-2 text-left">
           <Label htmlFor="email">{t("signIn.email")}</Label>
           <Input
@@ -58,6 +67,7 @@ export function SignInForm({ failed, sent }: { failed: boolean; sent: boolean })
       </form>
       <form id="reset-password" ref={resetRef} action={requestPasswordReset}>
         <input type="hidden" name="email" defaultValue="" />
+        <input type="hidden" name="next" value={next} />
       </form>
     </div>
   );
