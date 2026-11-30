@@ -279,6 +279,9 @@ describe("flagstage commands", () => {
       password: "new-password-value"
     });
     expect(reset.password).toBe("new-password-value");
+    await expect(
+      resetPassword(db, { email: "ed@example.com", password: "password1234" })
+    ).rejects.toThrow("password policy (common)");
 
     const store = memoryStore();
     const siteId = "site-1";
