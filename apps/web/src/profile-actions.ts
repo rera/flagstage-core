@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 
-import { createLogger, loadConfig } from "@flagstage/config";
+import { brandedEmailHtml, createLogger, loadConfig, mailFrom } from "@flagstage/config";
 import {
   AVATAR_MAX_BYTES,
   changePassword,
@@ -18,6 +18,7 @@ import { sendEmail } from "@flagstage/forms";
 import { createBlobStore } from "@flagstage/storage";
 
 import { currentSession } from "./auth";
+import { brandNow } from "./brand";
 import { database, requirePrincipal } from "./guard";
 
 async function sendResetLink(email: string) {
@@ -32,12 +33,15 @@ async function sendResetLink(email: string) {
     }
     return;
   }
+  const brand = await brandNow();
+  const text = `Open this link to choose a new ${brand.name} password. It works once and expires in one hour.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`;
   await sendEmail({
     region,
-    from: config.MAIL_FROM,
+    from: mailFrom(config.MAIL_FROM, brand),
     to: [made.email],
-    subject: "Reset your password",
-    text: `Open this link to choose a new password. It works once and expires in one hour.\n\n${link}\n\nIf you did not ask for this, you can ignore this email.`
+    subject: `Reset your ${brand.name} password`,
+    text,
+    html: brandedEmailHtml({ brand, origin: config.APP_URL, text })
   }).catch(() => undefined);
 }
 

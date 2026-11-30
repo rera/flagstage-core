@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { peekPasswordResetToken } from "@flagstage/auth";
 import { AppBrand, Alert, Button, Card, Field, t, type MessageKey } from "@flagstage/ui";
 
+import { currentBrand } from "../../../src/brand";
 import { database } from "../../../src/guard";
 import { resetPasswordAction } from "../../../src/profile-actions";
 
@@ -19,6 +20,7 @@ export default async function ResetPasswordPage({
   const { token } = await params;
   const query = await searchParams;
   const found = await peekPasswordResetToken(database(), { token });
+  const brand = await currentBrand();
   const failed = query.error ? t(`reset.${query.error}` as MessageKey) : undefined;
   return (
     <div
@@ -28,7 +30,13 @@ export default async function ResetPasswordPage({
       <Card className="w-full max-w-md p-6 sm:p-8">
         <div className="flex flex-col gap-6">
           <div className="flex flex-col items-center gap-3 text-center">
-            <AppBrand variant="auth" />
+            <AppBrand
+              variant="auth"
+              name={brand.name}
+              logoSrc={brand.logoUrl}
+              mark={brand.mark}
+              showName={brand.showName}
+            />
             <h1 className="text-2xl font-semibold tracking-tight">
               {found ? t("reset.title") : t("reset.invalidTitle")}
             </h1>
