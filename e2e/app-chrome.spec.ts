@@ -90,6 +90,21 @@ test("a person with only site roles is offered their sites, not account pages", 
   await expect(page.getByRole("heading", { name: "Studio hall", level: 1 })).toBeVisible();
 });
 
+test("closing New site from the switcher puts focus back on the switcher", async ({ page }) => {
+  await signIn(page, "sam@example.com");
+  await switcherButton(page).click();
+  await switcherPanel(page)
+    .locator("section")
+    .filter({ has: page.getByRole("heading", { name: "North Studio" }) })
+    .getByRole("button", { name: /^New site/ })
+    .click();
+  const dialog = page.locator("dialog[open]");
+  await expect(dialog.getByRole("heading", { name: "New site" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  await expect(switcherButton(page)).toBeFocused();
+});
+
 test("the user menu is a menu button with keyboard support", async ({ page }) => {
   await signIn(page, "ada@example.com");
   const user = userButton(page);

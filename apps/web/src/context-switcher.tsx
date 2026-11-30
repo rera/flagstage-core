@@ -229,6 +229,9 @@ export function ContextSwitcher({
                         type="button"
                         onClick={() => {
                           setOpen(false);
+                          // The dialog hands focus back to whatever had it when it opened, and
+                          // this row is about to unmount.
+                          button.current?.focus();
                           onNewSite(account);
                         }}
                         className={cn(rowClass, "font-medium text-primary")}
