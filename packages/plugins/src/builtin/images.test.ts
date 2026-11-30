@@ -56,6 +56,7 @@ describe("settings", () => {
     expect(plugin?.settings.safeParse({ resizer: "/r/{width}{src}" }).success).toBe(true);
     expect(describeSettings(plugin!.settings).map((field) => field.name)).toEqual([
       "rehostHosts",
+      "skipHosts",
       "providers",
       "resizer",
       "widths",

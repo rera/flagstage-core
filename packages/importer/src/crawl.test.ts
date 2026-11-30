@@ -431,3 +431,82 @@ describe("public crawler streaming", () => {
     expect(store.files.has(`${prefix}progress.json`)).toBe(true);
   }, 30_000);
 });
+
+describe("media in a crawl", () => {
+  const origin = "https://media-site.example";
+  const photo = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
+  function site(events: string[] = []) {
+    const pages: Record<string, string> = {
+      "/": `<!doctype html><title>home</title><meta property="og:image" content="${origin}/og.png"><link rel="stylesheet" href="/css/site.css"><a href="/two">two</a><img src="https://signed.example.org/img/token=w1280"><img src="/_image?id=1"><img data-src="/lazy.png" data-srcset="/lazy-2x.png 2x"><video poster="/poster.jpg"></video><img data-original="/original.png">`,
+      "/two": `<!doctype html><title>two</title><p>second page</p>`
+    };
+    const fetchPage: PageFetch = async (url) => {
+      const path = new URL(url).pathname;
+      events.push(`fetch:${path}`);
+      if (path === "/robots.txt") return text("User-agent: *\nAllow: /", "text/plain");
+      const body = pages[path];
+      if (body) return html(body);
+      if (path === "/css/site.css")
+        return text(".a{background:url(https://signed.example.org/bg=w10)}", "text/css");
+      if (/\.(?:png|jpg)$/.test(path)) return bytes(photo, "image/png");
+      return { status: 404, body: new Uint8Array(), contentType: "text/html" };
+    };
+    return { fetchPage, events };
+  }
+
+  it("hands each page and stylesheet to the media scanner as it is captured", async () => {
+    const { fetchPage, events } = site();
+    await crawl({
+      sourceUrl: origin,
+      concurrency: 1,
+      fetchPage,
+      media: {
+        scan(scanned, kind) {
+          events.push(`scan:${kind}:${/<title>(\w+)<\/title>/.exec(scanned)?.[1] ?? "css"}`);
+        }
+      }
+    });
+    expect(events.indexOf("scan:html:home")).toBeGreaterThan(-1);
+    expect(events.indexOf("scan:html:home")).toBeLessThan(events.indexOf("fetch:/two"));
+    expect(events.indexOf("scan:html:two")).toBeGreaterThan(events.indexOf("fetch:/two"));
+    expect(events).toContain("scan:css:css");
+  });
+
+  it("fetches the site's own media in lazy-loading and head attributes, and does not take a media address for a page", async () => {
+    const { fetchPage, events } = site();
+    const result = await crawl({ sourceUrl: origin, concurrency: 1, fetchPage });
+    const requested = events.filter((event) => event.startsWith("fetch:")).map((e) => e.slice(6));
+    for (const path of [
+      "/og.png",
+      "/lazy.png",
+      "/lazy-2x.png",
+      "/poster.jpg",
+      "/original.png",
+      "/css/site.css"
+    ]) {
+      expect(requested, path).toContain(path);
+    }
+    expect(requested).not.toContain("/_image");
+    expect(result.assets.map((file) => file.path)).not.toContain("_image/index.html");
+    const home = TEXT.decode(result.pages.find((file) => file.path === "index.html")?.body);
+    expect(home).toContain('data-src="/lazy.png"');
+    expect(home).toContain('poster="/poster.jpg"');
+    expect(home).toContain('data-original="/original.png"');
+    expect(home).toContain("https://signed.example.org/img/token=w1280");
+  });
+
+  it("keeps a srcset address that has a comma in it whole", async () => {
+    const remote = "https://res.example.org/upload/c_fill,w_200/a.jpg";
+    const page = `<!doctype html><title>home</title><img srcset="${remote} 1x,/wide.png 2x">`;
+    const fetchPage: PageFetch = async (url) => {
+      const path = new URL(url).pathname;
+      if (path === "/") return html(page);
+      if (path === "/wide.png") return bytes(photo, "image/png");
+      return { status: 404, body: new Uint8Array(), contentType: "text/html" };
+    };
+    const result = await crawl({ sourceUrl: origin, concurrency: 1, fetchPage });
+    const home = TEXT.decode(result.pages.find((file) => file.path === "index.html")?.body);
+    expect(home).toContain(`srcset="${remote} 1x,/wide.png 2x"`);
+  });
+});
