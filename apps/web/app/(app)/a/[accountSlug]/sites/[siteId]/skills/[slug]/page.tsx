@@ -5,6 +5,7 @@ import { can } from "@flagstage/core";
 import { requireSite } from "../../../../../../../../src/guard";
 import { readSiteSkill, skillHistory } from "../../../../../../../../src/skill-save";
 import { SkillEditor } from "../../../../../../../../src/skills-ui";
+import { liveHost } from "../../../../../../../../src/site-host";
 
 export default async function SiteSkillPage({
   params
@@ -22,7 +23,7 @@ export default async function SiteSkillPage({
     <SkillEditor
       skill={skill}
       source={skill.source}
-      site={{ name: found.name, status: found.status, host: `${found.slug}.localhost` }}
+      site={{ name: found.name, status: found.status, host: liveHost(found.slug) }}
       backHref={`/a/${accountSlug}/sites/${found.id}/skills`}
       backLabel="Skills"
       scope={`The agent follows this skill on ${found.name}.`}

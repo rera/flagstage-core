@@ -11,6 +11,7 @@ import {
   manageAction
 } from "../../../../../../../src/plugin-config";
 import { SiteIdentity } from "../../../../../../../src/site-nav";
+import { liveHost } from "../../../../../../../src/site-host";
 
 export default async function SitePluginsPage({
   params,
@@ -27,7 +28,7 @@ export default async function SitePluginsPage({
   const rows = all.filter((row) => !DOMAIN_PLUGIN_IDS.includes(row.id));
   return (
     <Page>
-      <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
+      <SiteIdentity name={found.name} status={found.status} host={liveHost(found.slug)} />
       <PageHeader level={2} title="Plugins" description={`Installed plugins on ${found.name}.`} />
       {query.error ? <Alert variant="destructive">{query.error}</Alert> : null}
       {query.saved ? <Alert>Saved to your draft. Go live to publish the change.</Alert> : null}

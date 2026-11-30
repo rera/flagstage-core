@@ -19,6 +19,7 @@ import {
   readAction
 } from "../../../../../../../../src/plugin-config";
 import { SiteIdentity } from "../../../../../../../../src/site-nav";
+import { liveHost } from "../../../../../../../../src/site-host";
 
 function show(value: unknown, type: string): string {
   if (value === undefined || value === null) return "";
@@ -69,7 +70,7 @@ export default async function PluginPage({
   const canManage = can(principal, manageAction(plugin), scope);
   return (
     <Page>
-      <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
+      <SiteIdentity name={found.name} status={found.status} host={liveHost(found.slug)} />
       <div>
         <a href={`${base}/plugins`} className="text-sm font-medium text-primary">
           Plugins

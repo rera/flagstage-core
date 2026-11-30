@@ -4,6 +4,7 @@ import { PageHeader, cn } from "@flagstage/ui";
 
 import { Page } from "./page";
 import { SiteIdentity } from "./site-nav";
+import { liveHost } from "./site-host";
 
 const tabs = [
   { id: "submissions", path: "/plugins/forms", label: "Submissions" },
@@ -25,7 +26,7 @@ export function FormsPluginFrame({
 }) {
   return (
     <Page>
-      <SiteIdentity name={site.name} status={site.status} host={`${site.slug}.localhost`} />
+      <SiteIdentity name={site.name} status={site.status} host={liveHost(site.slug)} />
       <div>
         <a href={`${base}/plugins`} className="text-sm font-medium text-primary">
           Plugins

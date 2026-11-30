@@ -18,6 +18,7 @@ import {
 } from "../../../../../../../../src/roster-actions";
 import { SiteSettingsNav } from "../../../../../../../../src/site-settings-nav";
 import { SiteIdentity } from "../../../../../../../../src/site-nav";
+import { liveHost } from "../../../../../../../../src/site-host";
 
 function isSiteRole(role: string): role is SiteRole {
   return (SITE_ROLES as readonly string[]).includes(role);
@@ -60,7 +61,7 @@ export default async function SitePeoplePage({
   const canManage = can(principal, "site.people", { accountId: found.accountId, siteId: found.id });
   const selected = onSite.find((person) => person.email === query.person) ?? onSite[0];
   const closeHref = `/a/${accountSlug}/sites/${found.id}/settings/people`;
-  const host = `${found.slug}.localhost`;
+  const host = liveHost(found.slug);
   return (
     <Page>
       <SiteIdentity name={found.name} status={found.status} host={host} />

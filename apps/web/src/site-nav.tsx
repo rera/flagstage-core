@@ -36,7 +36,7 @@ export function SiteIdentity({
           </Badge>
         </div>
         <p className="mt-1 min-w-0 text-sm text-muted-foreground">
-          <Hostname value={host} className="font-mono" />
+          <Hostname value={host} link className="font-mono" />
           {published ? (
             <>
               {" · Published "}

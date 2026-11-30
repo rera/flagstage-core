@@ -9,6 +9,7 @@ import { LocalTime } from "../../../../../src/local-time";
 import { NewSiteDialog } from "../../../../../src/new-site-dialog";
 import { ownerChoices } from "../../../../../src/roster";
 import { Page } from "../../../../../src/page";
+import { liveHost } from "../../../../../src/site-host";
 
 function statusLabel(status: string) {
   if (status === "live") return "Live";
@@ -75,7 +76,7 @@ export default async function AccountSitesPage({
         <div className="grid gap-3">
           {sites.map((row) => {
             const domain =
-              domains.find((item) => item.siteId === row.id)?.hostname ?? `${row.slug}.localhost`;
+              domains.find((item) => item.siteId === row.id)?.hostname ?? liveHost(row.slug);
             const when = row.currentSnapshotId ? publishedAt.get(row.currentSnapshotId) : undefined;
             return (
               <a

@@ -23,6 +23,7 @@ import { database, requireSite } from "../../../../../../../src/guard";
 import { Page } from "../../../../../../../src/page";
 import { SchedulePanel } from "../../../../../../../src/schedule-form";
 import { SiteIdentity } from "../../../../../../../src/site-nav";
+import { liveHost } from "../../../../../../../src/site-host";
 
 const GROUPS: Array<{ group: TimelineGroup; title: string }> = [
   { group: "active", title: "Active" },
@@ -57,7 +58,7 @@ export default async function SchedulePage({
   return (
     <Page>
       <div className="space-y-4">
-        <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
+        <SiteIdentity name={found.name} status={found.status} host={liveHost(found.slug)} />
       </div>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <PageHeader
