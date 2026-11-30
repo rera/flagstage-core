@@ -342,7 +342,9 @@ describe("CloudFormation template database TLS", () => {
 
   function databaseUrl(): URL {
     return new URL(
-      databaseUrlText().replace("${Password}", "pw").replace("${Host}", "db.example.com")
+      databaseUrlText()
+        .replace(/\{\{resolve:[^}]*\}\}/, "pw")
+        .replace("${Host}", "db.example.com")
     );
   }
 
@@ -370,5 +372,81 @@ describe("CloudFormation template database TLS", () => {
         Date.parse(certificate.validFrom) <= now && now <= Date.parse(certificate.validTo)
     );
     expect(current.length).toBeGreaterThan(0);
+  });
+});
+
+/**
+ * Strings under the variable map of a list-form `Fn::Sub` that still hold `${...}`.
+ * CloudFormation substitutes only the first string of the list, so a placeholder
+ * in a variable value reaches the resource as literal text.
+ */
+function unsubstitutedPlaceholders(node: Node, path: string, found: string[] = []): string[] {
+  if (typeof node === "string") {
+    if (node.includes("${")) found.push(`${path}: ${node}`);
+    return found;
+  }
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => unsubstitutedPlaceholders(item, `${path}[${index}]`, found));
+    return found;
+  }
+  if (!isObject(node)) return found;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "Fn::Sub") found.push(...listFormSubProblems(value, `${path}.${key}`));
+    else unsubstitutedPlaceholders(value, `${path}.${key}`, found);
+  }
+  return found;
+}
+
+function listFormSubProblems(sub: Node, path: string): string[] {
+  if (!Array.isArray(sub)) return [];
+  const found: string[] = [];
+  const variables = isObject(sub[1]) ? sub[1] : {};
+  for (const [name, value] of Object.entries(variables)) {
+    unsubstitutedPlaceholders(value, `${path}[1].${name}`, found);
+  }
+  return found;
+}
+
+describe("CloudFormation template Fn::Sub", () => {
+  it("flags a placeholder inside a list-form variable value", () => {
+    const broken = {
+      "Fn::Sub": [
+        "postgres://app:${Password}@${Host}/app",
+        {
+          Password: "{{resolve:secretsmanager:${DatabasePassword}:SecretString}}",
+          Host: { "Fn::GetAtt": ["Database", "Endpoint.Address"] }
+        }
+      ]
+    };
+    expect(unsubstitutedPlaceholders(broken, "SecretString")).toEqual([
+      "SecretString.Fn::Sub[1].Password: {{resolve:secretsmanager:${DatabasePassword}:SecretString}}"
+    ]);
+    const fixed = {
+      "Fn::Sub": [
+        "postgres://app:{{resolve:secretsmanager:${DatabasePassword}:SecretString}}@${Host}/app",
+        { Host: { "Fn::GetAtt": ["Database", "Endpoint.Address"] } }
+      ]
+    };
+    expect(unsubstitutedPlaceholders(fixed, "SecretString")).toEqual([]);
+  });
+
+  it("has no unsubstituted ${...} in the variable values of a list-form Fn::Sub", () => {
+    const problems: string[] = [];
+    for (const [name, resource] of Object.entries(template.Resources)) {
+      unsubstitutedPlaceholders(resource.Properties, `${name}.Properties`, problems);
+    }
+    for (const [name, output] of Object.entries(template.Outputs)) {
+      unsubstitutedPlaceholders(output.Value, `${name}.Value`, problems);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it("resolves the database password through a dynamic reference to the secret", () => {
+    const secret = template.Resources.DatabaseUrl.Properties as {
+      SecretString: { "Fn::Sub": [string, Record<string, Node>] };
+    };
+    const [text, variables] = secret.SecretString["Fn::Sub"];
+    expect(text).toContain("{{resolve:secretsmanager:${DatabasePassword}:SecretString}}");
+    expect(Object.keys(variables)).toEqual(["Host"]);
   });
 });
