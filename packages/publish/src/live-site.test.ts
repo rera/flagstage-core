@@ -22,6 +22,8 @@ import { readLiveState, syncSiteLive } from "./live";
 import { materializeOutput } from "./materialize";
 import { swapLive } from "./publish";
 
+const TAG = '<script src="/_flagstage/alerts.js" defer></script>\n';
+
 const text = new TextEncoder();
 const decode = new TextDecoder();
 
@@ -34,6 +36,7 @@ async function database(): Promise<Database> {
     "0002_email_password.sql",
     "0003_builder.sql",
     "0004_schedule.sql",
+    "0012_site_alerts.sql",
     "0006_edit_settings.sql"
   ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
@@ -137,7 +140,7 @@ describe("live tree for a site", () => {
 
     const rows = await db.select().from(site).where(eq(site.id, siteId));
     expect(rows[0]?.currentSnapshotId).toBe(two);
-    expect(await liveHome(store, siteId)).toBe("<p>Two</p>");
+    expect(await liveHome(store, siteId)).toBe(`<p>Two</p>\n${TAG}`);
     expect((await readLiveState(store, siteId))?.snapshotPrefix).toBe(
       `snapshots/${siteId}/${two}/`
     );
@@ -155,6 +158,6 @@ describe("live tree for a site", () => {
     await syncSiteLive(db, store, siteId);
     const late = await syncSiteLive(db, store, siteId);
     expect(late.changed).toEqual([]);
-    expect(await liveHome(store, siteId)).toBe("<p>Two</p>");
+    expect(await liveHome(store, siteId)).toBe(`<p>Two</p>\n${TAG}`);
   });
 });

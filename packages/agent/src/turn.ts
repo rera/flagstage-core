@@ -21,6 +21,7 @@ import {
   insertSchedule,
   materializeOutput,
   notePublishChecks,
+  parseAlertPhrase,
   parseSchedulePhrase,
   recordPublish,
   reviewStoredPublish,
@@ -44,6 +45,7 @@ import {
 
 import { analyticsStamp, isBeaconPage, withAnalytics } from "@flagstage/analytics";
 
+import { mayChangeTimelineRow, runAlertIntent } from "./alerts";
 import { maybeAlertBudget } from "./budget";
 import { withMoveRedirects } from "./page-moves";
 import { formatAccountSkills } from "./prompt";
@@ -335,6 +337,8 @@ export async function postMessage(input: {
   continuation?: boolean;
   /** How much of a site the editor starts with. See `selectStaged`. */
   workspace?: { fullBelowPages?: number };
+  /** Called with the live files an alert change wrote, so a CDN can drop them. */
+  invalidate?: Parameters<typeof runAlertIntent>[0]["invalidate"];
 }): Promise<{ threadId: string; reply: string; previewUrl?: string; continue?: boolean }> {
   const trust = checkTrust(input.body);
   const db = input.db;
@@ -371,8 +375,32 @@ export async function postMessage(input: {
   const sites = await db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
   const currentSite = sites[0];
   const zone = currentSite?.timeZone || "UTC";
+  const alertIntent = currentSite ? parseAlertPhrase(input.body, zone, new Date()) : null;
+  if (alertIntent && currentSite) {
+    const reply = await runAlertIntent({
+      db,
+      store: input.store,
+      site: { id: currentSite.id, accountId: currentSite.accountId, timeZone: zone },
+      userId: input.userId,
+      intent: alertIntent,
+      invalidate: input.invalidate
+    });
+    if (reply !== null) {
+      await db
+        .insert(message)
+        .values({ id: randomUUID(), threadId, author: "system", body: reply });
+      return finish("open", reply);
+    }
+  }
   const intent = parseSchedulePhrase(input.body, zone, new Date());
   if (intent && currentSite) {
+    if (!(await mayChangeTimelineRow(db, input.userId, "publish", currentSite))) {
+      const reply = "You need publish access to this site to schedule a publish or take one down.";
+      await db
+        .insert(message)
+        .values({ id: randomUUID(), threadId, author: "system", body: reply });
+      return finish("open", reply);
+    }
     if (intent.action === "publish") {
       const snapshotId = currentSite.draftSnapshotId ?? currentSite.currentSnapshotId;
       const reply = snapshotId

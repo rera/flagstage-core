@@ -39,6 +39,7 @@ async function migrate(client: PGlite) {
     "0001_auth_plugins.sql",
     "0003_builder.sql",
     "0004_schedule.sql",
+    "0012_site_alerts.sql",
     "0006_edit_settings.sql",
     "0009_site_roles_skills.sql"
   ]) {
@@ -264,7 +265,7 @@ describe("a one-page edit and publish touch what changed", () => {
         expect(measured.changed).toEqual([TARGET]);
         expect(measured.publishCopies).toEqual([`${livePrefix(SITE)}${TARGET}`]);
         expect(measured.publish.copy).toBe(1);
-        expect(measured.publish.get).toBeLessThanOrEqual(16);
+        expect(measured.publish.get).toBeLessThanOrEqual(18);
         expect(measured.publish.list).toBe(0);
         publishes.push(measured.publish);
         seen.push({ pages, edit: measured.edit, publish: measured.publish });
@@ -407,7 +408,7 @@ describe("a one-page edit with part of the site loaded", () => {
         expect(measured.edit.get).toBeLessThan(30);
         expect(measured.edit.list).toBe(1);
         expect(measured.edit.copy).toBe(0);
-        expect(measured.publish.get).toBeLessThanOrEqual(16);
+        expect(measured.publish.get).toBeLessThanOrEqual(18);
         expect(measured.editPuts.filter((key) => key.startsWith(`blobs/${SITE}/`))).toHaveLength(2);
       } finally {
         await client.close();

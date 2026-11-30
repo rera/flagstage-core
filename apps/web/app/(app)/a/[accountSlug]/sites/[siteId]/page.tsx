@@ -14,7 +14,7 @@ import {
   snapshot,
   user
 } from "@flagstage/db";
-import { describeSchedule } from "@flagstage/publish";
+import { activeSiteAlerts, describeSchedule } from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
 import { Alert, Badge, Button, EmptyState, cn, t } from "@flagstage/ui";
 
@@ -61,6 +61,7 @@ export default async function SiteOverviewPage({
   const upcoming = schedules
     .filter((item) => item.status === "scheduled")
     .sort((left, right) => left.publishAt.getTime() - right.publishAt.getTime());
+  const alerts = await activeSiteAlerts(db, siteId);
   const domains = await db.select().from(siteDomain).where(eq(siteDomain.siteId, siteId));
   const daily = await db.select().from(analyticsDaily).where(eq(analyticsDaily.siteId, siteId));
   const recent = await db.select().from(analyticsEvent).where(eq(analyticsEvent.siteId, siteId));
@@ -164,6 +165,31 @@ export default async function SiteOverviewPage({
         host={host}
         published={current ? current.createdAt.toISOString() : null}
       />
+      {alerts.length > 0 ? (
+        <section aria-label="Active alerts" className="space-y-2">
+          {alerts.map((alert) => (
+            <Alert
+              key={alert.id}
+              variant={
+                alert.level === "critical"
+                  ? "destructive"
+                  : alert.level === "warning"
+                    ? "warning"
+                    : "default"
+              }
+              className="flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>
+                <strong className="font-semibold">Alert showing on every page:</strong>{" "}
+                {alert.message}
+              </span>
+              <a href={`${base}/schedule`} className="font-medium underline">
+                Manage on Schedule
+              </a>
+            </Alert>
+          ))}
+        </section>
+      ) : null}
       {importing ? <ImportProgressPanel progress={progress} /> : null}
       {found.status === "failed" ? (
         <Alert variant="destructive">{latest?.error || t("sites.failed")}</Alert>
@@ -282,9 +308,9 @@ function ScheduledCard({ upcoming, base, zone }: Cards) {
   return (
     <section className="rounded-xl border border-border bg-card px-4 py-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">Scheduled</h2>
-        <a href={`${base}/scheduled`} className="text-sm font-medium text-primary">
-          All schedules
+        <h2 className="text-base font-semibold">Schedule</h2>
+        <a href={`${base}/schedule`} className="text-sm font-medium text-primary">
+          Open schedule
         </a>
       </div>
       {upcoming.length === 0 ? (

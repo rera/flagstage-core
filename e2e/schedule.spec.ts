@@ -73,7 +73,11 @@ test("schedules a publish a minute out and sees it go live", async ({ page }, te
   await page.getByLabel("Minute").selectOption(String(when.minute).padStart(2, "0"));
   await page.getByLabel("AM or PM").selectOption(meridiem);
   await page.getByRole("button", { name: "Save schedule" }).click();
-  await expect(page.getByRole("heading", { name: "Scheduled" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Schedule", level: 2, exact: true })
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Upcoming", level: 3 })).toBeVisible();
+  await expect(page.getByText("Publish", { exact: true })).toBeVisible();
   await expect(page.getByText(/Goes live/)).toBeVisible();
 
   await expect(async () => {

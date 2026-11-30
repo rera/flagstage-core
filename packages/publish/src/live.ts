@@ -14,14 +14,13 @@ import {
   type BlobStore
 } from "@flagstage/storage";
 
+import { writeAlertsFiles } from "./alerts";
+import { LIVE_LOCK } from "./lock";
 import { ensureOutput } from "./materialize";
 import { runLivePluginPublish } from "./plugin-publish";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-
-/** Namespace for the per-site live sync lock, so it cannot meet another advisory lock. */
-const LIVE_LOCK = 0x6c697665;
 
 /** How many live objects one sync writes at once. */
 export const LIVE_SYNC_CONCURRENCY = 8;
@@ -197,6 +196,17 @@ export async function syncSiteLive(
     if (!storagePrefix) throw new Error("The site has no published snapshot.");
     await ensureOutput({ store, siteId, storagePrefix });
     const synced = await syncLive(store, { siteId, storagePrefix }, settle);
+    // A sync can remove the alerts files, because they are not part of a snapshot. Put them back.
+    const alertKeys = await writeAlertsFiles(tx as unknown as Database, store, siteId);
+    if (alertKeys.length > 0 && settle) {
+      await settle({
+        publicPrefix: synced.publicPrefix,
+        changed: alertKeys,
+        removed: [],
+        first: false,
+        populated: true
+      });
+    }
     await runLivePluginPublish({
       db: tx as unknown as Database,
       store,

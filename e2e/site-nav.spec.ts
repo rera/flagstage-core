@@ -16,7 +16,19 @@ async function signIn(page: Page, email: string) {
 
 async function revealNav(page: Page) {
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
+  // The button is in the server HTML at every width and hides once the page hydrates on a wide screen.
+  if (await menu.isVisible()) await menu.click({ timeout: 5000 }).catch(() => undefined);
+}
+
+/** A click before the page hydrates does nothing, so click again until the picker is open. */
+async function openSwitcher(page: Page) {
+  const account = page.getByRole("navigation", { name: "Account" });
+  await expect(async () => {
+    if (!(await account.isVisible())) {
+      await page.getByRole("button", { name: /Switch site/ }).click({ timeout: 3000 });
+    }
+    await expect(account).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
 }
 
 async function sitePath(page: Page) {
@@ -35,7 +47,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
     "Overview",
     "Plugins",
     "Analytics",
-    "Scheduled",
+    "Schedule",
     "Settings"
   ]);
   await expect(page.getByRole("link", { name: "Make changes", exact: true })).toBeVisible();
@@ -52,7 +64,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
     "page"
   );
 
-  await page.getByRole("button", { name: /Switch site/ }).click();
+  await openSwitcher(page);
   const account = page.getByRole("navigation", { name: "Account" });
   await expect(account.getByText("Acme Events", { exact: true })).toBeVisible();
   await expect(account.getByRole("link")).toHaveText(["All sites", "People", "Skills", "Usage"]);
@@ -62,7 +74,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
 
   await page.goto(site);
   await revealNav(page);
-  await page.getByRole("button", { name: /Switch site/ }).click();
+  await openSwitcher(page);
   await page
     .getByRole("navigation", { name: "Account" })
     .getByRole("link", { name: "Skills", exact: true })
@@ -72,7 +84,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
 
   await page.goto(site);
   await revealNav(page);
-  await page.getByRole("button", { name: /Switch site/ }).click();
+  await openSwitcher(page);
   await page
     .getByRole("navigation", { name: "Account" })
     .getByRole("link", { name: "Usage", exact: true })
@@ -82,7 +94,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
 
   await page.goto(site);
   await revealNav(page);
-  await page.getByRole("button", { name: /Switch site/ }).click();
+  await openSwitcher(page);
   await page
     .getByRole("navigation", { name: "Account" })
     .getByRole("link", { name: "All sites", exact: true })
@@ -98,14 +110,14 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
   ]);
   await expect(page.getByRole("navigation", { name: "Site" })).toHaveCount(0);
   await expect(page.getByText("ACCOUNT", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: /Switch site/ }).click();
+  await openSwitcher(page);
   await expect(page.getByRole("link", { name: "People", exact: true })).toHaveCount(1);
 
   if (testInfo.project.name === "chromium") {
     await page.goto(site);
     await page.getByRole("button", { name: "Collapse sidebar" }).click();
     await expect(page.locator("aside")).toHaveAttribute("data-collapsed", "true");
-    for (const label of ["Overview", "Plugins", "Analytics", "Scheduled", "Settings"]) {
+    for (const label of ["Overview", "Plugins", "Analytics", "Schedule", "Settings"]) {
       await expect(
         page
           .getByRole("navigation", { name: "Site" })
@@ -261,7 +273,7 @@ test("writes sidebar stills", async ({ browser }, testInfo) => {
   await expect(page.getByRole("link", { name: "Overview" })).toBeVisible();
 
   await still(page, "site-view-desktop");
-  await page.getByRole("button", { name: /Switch site/ }).click();
+  await openSwitcher(page);
   await expect(page.getByRole("navigation", { name: "Account" })).toBeVisible();
   await still(page, "site-picker-open");
 

@@ -1,7 +1,7 @@
 import { buildAgentEnv, postMessage, skillsDirectory, subprocessRunner } from "@flagstage/agent";
 import { emitFailure, failureLogger, loadConfig } from "@flagstage/config";
 import { getDb } from "@flagstage/db";
-import { ensurePlugins } from "@flagstage/publish";
+import { ensurePlugins, invalidateLive } from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
 
 export type TurnEvent = {
@@ -69,7 +69,9 @@ export async function handler(event: TurnEvent & { scheduleId?: string; action?:
       userRecorded: true,
       continuation: event.continuation,
       deadlineMs: Date.now() + 14 * 60 * 1000,
-      runner: editor()
+      runner: editor(),
+      invalidate: (sync) =>
+        invalidateLive({ distributionId: config.CLOUDFRONT_DISTRIBUTION_ID, sync })
     });
     if (result.continue && process.env.AWS_LAMBDA_FUNCTION_NAME) {
       const { LambdaClient, InvokeCommand } = await import("@aws-sdk/client-lambda");

@@ -11,6 +11,11 @@ import { extractSharedBlocks, type CapturedFile, type ImportResult } from "./ind
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 
+const ALERTS_TAG = '<script src="/_flagstage/alerts.js" defer></script>\n';
+
+/** Every built page carries the core alerts script. These tests are about the shared blocks. */
+const withoutAlertsTag = (html: string) => html.replace(ALERTS_TAG, "");
+
 const roots: string[] = [];
 
 afterEach(() => {
@@ -148,7 +153,7 @@ describe("extractSharedBlocks", () => {
     writeTree(src, result.pages);
     buildSite({ sourceDir: src, outputDir: out });
     for (const [index, href] of hrefs.entries()) {
-      const built = readFileSync(join(out, `p${index}.html`), "utf8");
+      const built = withoutAlertsTag(readFileSync(join(out, `p${index}.html`), "utf8"));
       const original = pages[index] ?? "";
       const neutralPage = original.replace(
         /<header class="site-header">[\s\S]*<\/header>/,
@@ -541,7 +546,7 @@ describe("generated corpus", () => {
     let mismatches = 0;
     let mismatch = "";
     for (const page of corpus) {
-      const built = readFileSync(join(out, page.path), "utf8");
+      const built = withoutAlertsTag(readFileSync(join(out, page.path), "utf8"));
       if (built !== page.expected) {
         mismatches += 1;
         if (!mismatch) mismatch = `${page.path} ${firstDiff(built, page.expected)}`;

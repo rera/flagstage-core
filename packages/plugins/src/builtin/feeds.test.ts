@@ -5,14 +5,7 @@ import { resolvePlugins } from "../config";
 import { getPlugin } from "../registry";
 import { describeSettings, settingsFromForm } from "../settings-form";
 import "../index";
-import { footerFrom, navigationFrom, resolveIncludes } from "./feeds-chrome";
-import {
-  FEED_SCHEMA_NAMES,
-  activeAlerts,
-  feedJsonSchema,
-  type ChromeFeed,
-  type FeedSchemaName
-} from "./feeds-schema";
+import { FEED_SCHEMA_NAMES, feedJsonSchema, type FeedSchemaName } from "./feeds-schema";
 import { entryAddress } from "./feeds";
 
 type Schema = Record<string, unknown>;
@@ -107,19 +100,6 @@ function page(title: string, extra: { date?: string; section?: string; tags?: st
   return `<!doctype html><html><head><title>${title}</title><script type="application/ld+json">${JSON.stringify(ld)}</script></head><body><h1>${title}</h1></body></html>`;
 }
 
-const header = `<header><a href="/" class="logo">Logo</a>
-<nav aria-label="Main"><ul>
-<li><a href="/news">News</a></li>
-<li><a href="/visit">Visit</a>
-  <ul><li><a href="/visit/hours">Hours</a></li><li><a href="/visit/map">Map</a></li></ul>
-</li>
-<li><a href="/about" class="active" aria-current="page">About &amp; us</a></li>
-</ul></nav></header>`;
-
-const footer = `<footer><nav aria-label="Legal"><ul><li><a href="/privacy">Privacy</a></li><li><a href="/terms">Terms</a></li></ul></nav>
-<h3>Follow</h3><ul><li><a href="https://social.example/club">Social</a></li></ul>
-<p>Copyright 2026 Example Club</p></footer>`;
-
 function run(
   settings: Record<string, unknown>,
   pages: Record<string, string>,
@@ -140,151 +120,6 @@ function run(
   return { out, read };
 }
 
-describe("navigation and footer from an include", () => {
-  it("reads nested menus, the link text and href, and ignores the active marker", () => {
-    expect(navigationFrom(header)).toEqual([
-      { label: "News", href: "/news" },
-      {
-        label: "Visit",
-        href: "/visit",
-        children: [
-          { label: "Hours", href: "/visit/hours" },
-          { label: "Map", href: "/visit/map" }
-        ]
-      },
-      { label: "About & us", href: "/about" }
-    ]);
-  });
-
-  it("takes a flat row of links when the nav has no list", () => {
-    expect(
-      navigationFrom('<header><nav><a href="/">Home</a><a href="/news">News</a></nav></header>')
-    ).toEqual([
-      { label: "Home", href: "/" },
-      { label: "News", href: "/news" }
-    ]);
-  });
-
-  it("ignores markup inside elements that do not render page chrome", () => {
-    const hidden = [
-      "<script>const example = '<nav><a href=\"/script\">Script</a></nav>';</script>",
-      "<style>.example::after { content: '<nav><a href=\"/style\">Style</a></nav>'; }</style>",
-      '<template><nav><a href="/template">Template</a></nav></template>',
-      '<noscript><nav><a href="/noscript">No script</a></nav></noscript>'
-    ].join("");
-    expect(navigationFrom(`${hidden}<header><nav><a href="/real">Real</a></nav></header>`)).toEqual(
-      [{ label: "Real", href: "/real" }]
-    );
-  });
-
-  it("keeps a parent that is only a label, and drops placeholders and script links", () => {
-    const html = `<nav><ul><li><button>Play</button><ul><li><a href="/gardening">Gardening</a></li></ul></li><li><a href="#">Soon</a></li><li><a href="javascript:void(0)">Run</a></li><li><a href="java&#10;script:alert(1)">Also run</a></li></ul></nav>`;
-    expect(navigationFrom(html)).toEqual([
-      { label: "Play", children: [{ label: "Gardening", href: "/gardening" }] }
-    ]);
-  });
-
-  it("copes with unclosed list items", () => {
-    expect(
-      navigationFrom('<nav><ul><li><a href="/a">A</a><li><a href="/b">B</a></ul></nav>')
-    ).toEqual([
-      { label: "A", href: "/a" },
-      { label: "B", href: "/b" }
-    ]);
-  });
-
-  it("stops at three levels", () => {
-    const html = `<nav><ul><li><a href="/1">1</a><ul><li><a href="/2">2</a><ul><li><a href="/3">3</a><ul><li><a href="/4">4</a></li></ul></li></ul></li></ul></li></ul></nav>`;
-    const [top] = navigationFrom(html);
-    expect(top?.children?.[0]?.children?.[0]).toEqual({ label: "3", href: "/3" });
-  });
-
-  it("reads link groups with their headings, and the text lines of a footer", () => {
-    expect(footerFrom(footer)).toEqual({
-      groups: [
-        {
-          title: "Legal",
-          links: [
-            { label: "Privacy", href: "/privacy" },
-            { label: "Terms", href: "/terms" }
-          ]
-        },
-        { title: "Follow", links: [{ label: "Social", href: "https://social.example/club" }] }
-      ],
-      text: ["Copyright 2026 Example Club"]
-    });
-  });
-
-  it("keeps a footer that is bare text, and loose links as one group", () => {
-    expect(footerFrom('<footer class="site-footer">Grove footer for every page.</footer>')).toEqual(
-      {
-        groups: [],
-        text: ["Grove footer for every page."]
-      }
-    );
-    expect(
-      footerFrom(
-        '<footer><a href="/privacy">Privacy</a><a href="/terms">Terms</a><p>2025</p></footer>'
-      )
-    ).toEqual({
-      groups: [
-        {
-          title: "",
-          links: [
-            { label: "Privacy", href: "/privacy" },
-            { label: "Terms", href: "/terms" }
-          ]
-        }
-      ],
-      text: ["2025"]
-    });
-  });
-
-  it("uses a flat footer nav's accessible name as its group title", () => {
-    expect(
-      footerFrom(
-        '<footer><nav aria-label="Policies"><a href="/privacy">Privacy</a><a href="/terms">Terms</a></nav></footer>'
-      )
-    ).toEqual({
-      groups: [
-        {
-          title: "Policies",
-          links: [
-            { label: "Privacy", href: "/privacy" },
-            { label: "Terms", href: "/terms" }
-          ]
-        }
-      ],
-      text: []
-    });
-  });
-
-  it("fills nested includes, and refuses a path outside _inc", () => {
-    const files: Record<string, string> = {
-      "_inc/outer.html": 'A<!--#include virtual="/_inc/inner.html" active="/x" -->B',
-      "_inc/inner.html": "inner",
-      "_inc/loop.html": 'L<!--#include virtual="/_inc/loop.html" -->'
-    };
-    const read = (path: string) => files[path] ?? null;
-    expect(resolveIncludes('<!--#include virtual="/_inc/outer.html" -->', read)).toBe("AinnerB");
-    expect(resolveIncludes('<!--#include virtual="/secret.html" -->', read)).toBe("");
-    expect(resolveIncludes('<!--#include virtual="/_inc/loop.html" -->', read)).toMatch(/^L+$/);
-  });
-
-  it("fills nested includes written in the syntax accepted by the site build", () => {
-    const files: Record<string, string> = {
-      "_inc/outer.html": "A<!--#include\n active='/x'\n virtual='/_inc/inner.html'\n-->B",
-      "_inc/inner.html": "inner"
-    };
-    expect(
-      resolveIncludes(
-        '<!--#include active="/x" virtual="/_inc/outer.html" -->',
-        (path) => files[path] ?? null
-      )
-    ).toBe("AinnerB");
-  });
-});
-
 describe("entry addresses", () => {
   it("uses the first folder as the type and the rest as the id", () => {
     const at = (path: string, section = "", from: "path" | "section" = "path") =>
@@ -302,9 +137,12 @@ describe("entry addresses", () => {
     expect(at("a/b/c.html", "", "section")).toEqual({ type: "a", id: "b/c" });
   });
 
-  it("keeps a type out of the names the feeds use themselves", () => {
+  it("keeps a type out of the names the feeds and the core alerts file use", () => {
     expect(entryAddress({ path: "chrome/x.html", section: "" }, "path").type).toBe(
       "chrome-content"
+    );
+    expect(entryAddress({ path: "alerts/x.html", section: "" }, "path").type).toBe(
+      "alerts-content"
     );
     expect(entryAddress({ path: "schema/x.html", section: "" }, "path").type).toBe(
       "schema-content"
@@ -317,9 +155,6 @@ describe("the Feeds plugin", () => {
     const plugin = getPlugin("feeds");
     expect(plugin).toMatchObject({ id: "feeds", defaultEnabled: false });
     expect(describeSettings(plugin?.settings as never).map((field) => field.name)).toEqual([
-      "header",
-      "footer",
-      "alerts",
       "types",
       "typeFrom",
       "pageSize"
@@ -330,99 +165,38 @@ describe("the Feeds plugin", () => {
     expect(enabled?.enabled).toBe(false);
   });
 
-  it("writes chrome.json from the includes and the alerts in settings", () => {
-    const { read } = run(
-      {
-        alerts: [
-          {
-            id: "weather",
-            message: "Garden closed for weather",
-            level: "warning",
-            href: "/weather",
-            startsAt: "2026-07-01",
-            endsAt: "2026-07-03T12:00:00-04:00"
-          },
-          { id: "always", message: "Welcome" }
-        ]
-      },
-      { "index.html": page("Home") },
-      { "_inc/header.html": header, "_inc/footer.html": footer }
-    );
-    const chrome = read<ChromeFeed>("_content/chrome.json");
-    expect(chrome.version).toBe(1);
-    expect(chrome.navigation.map((item) => item.label)).toEqual(["News", "Visit", "About & us"]);
-    expect(chrome.footer.text).toEqual(["Copyright 2026 Example Club"]);
-    expect(chrome.alerts).toEqual([
-      {
-        id: "weather",
-        message: "Garden closed for weather",
-        level: "warning",
-        href: "/weather",
-        startsAt: "2026-07-01T00:00:00.000Z",
-        endsAt: "2026-07-03T16:00:00.000Z"
-      },
-      { id: "always", message: "Welcome", level: "info" }
-    ]);
-    expect(activeAlerts(chrome, new Date("2026-06-30T00:00:00Z")).map((a) => a.id)).toEqual([
-      "always"
-    ]);
-    expect(activeAlerts(chrome, new Date("2026-07-02T00:00:00Z")).map((a) => a.id)).toEqual([
-      "weather",
-      "always"
-    ]);
-    expect(activeAlerts(chrome, new Date("2026-07-03T16:00:00Z")).map((a) => a.id)).toEqual([
-      "always"
-    ]);
+  it("does not write chrome.json or take the header, footer, and alerts settings any more", () => {
+    const { out } = run({}, { "index.html": page("Home") });
+    expect([...out.keys()].some((path) => path.includes("chrome"))).toBe(false);
+    expect(out.has("_content/schema/chrome.schema.json")).toBe(false);
+    expect([...FEED_SCHEMA_NAMES]).toEqual(["entry", "list", "types"]);
   });
 
-  it("writes an empty chrome when the site has no header or footer include", () => {
-    const { read } = run({}, { "index.html": page("Home") });
-    expect(read<ChromeFeed>("_content/chrome.json")).toMatchObject({
-      navigation: [],
-      footer: { groups: [], text: [] },
-      alerts: []
+  it("still loads settings saved with the removed keys, and drops them", () => {
+    const schema = getPlugin("feeds")?.settings;
+    const parsed = schema?.parse({
+      header: "_inc/top.html",
+      footer: "",
+      alerts: [{ id: "weather", message: "Garden closed", level: "warning" }],
+      pageSize: 20
     });
+    expect(parsed).toEqual({ types: [], typeFrom: "path", pageSize: 20 });
+    expect(
+      schema?.safeParse({ header: "/not/an/include", alerts: [{ id: "a b" }], footer: 7 }).success
+    ).toBe(true);
   });
 
-  it("rejects an alert that ends before it starts, and a bad date", () => {
-    const schema = getPlugin("feeds")?.settings;
-    expect(
-      schema?.safeParse({
-        alerts: [{ id: "a", message: "x", startsAt: "2026-07-02", endsAt: "2026-07-01" }]
-      }).success
-    ).toBe(false);
-    expect(
-      schema?.safeParse({ alerts: [{ id: "a", message: "x", startsAt: "soon" }] }).success
-    ).toBe(false);
-    expect(schema?.safeParse({ alerts: [{ id: "a b", message: "x" }] }).success).toBe(false);
-    expect(
-      schema?.safeParse({
-        alerts: [{ id: "a", message: "x", href: "java\nscript:alert(1)" }]
-      }).success
-    ).toBe(false);
-    expect(
-      schema?.safeParse({
-        alerts: [
-          { id: "same", message: "First" },
-          { id: "same", message: "Second" }
-        ]
-      }).success
-    ).toBe(false);
-  });
-
-  it("only reads chrome from public include files", () => {
-    const schema = getPlugin("feeds")?.settings;
-    expect(schema?.safeParse({ header: "/_inc/navigation/main.html", footer: "" }).success).toBe(
-      true
+  it("builds a site whose saved Feeds entry still has the old keys", () => {
+    const { out } = run(
+      {
+        header: "_inc/header.html",
+        footer: "_inc/footer.html",
+        alerts: [{ id: "weather", message: "Garden closed" }]
+      },
+      { "stories/01/index.html": page("One", { date: "2024-01-01" }) }
     );
-    for (const path of [
-      ".flagstage/plugins.json",
-      "_templates/page.html",
-      "index.html",
-      "_inc/../.flagstage/plugins.json"
-    ]) {
-      expect(schema?.safeParse({ header: path }).success, path).toBe(false);
-    }
+    expect(out.has("_content/stories/01.json")).toBe(true);
+    expect(out.has("_content/chrome.json")).toBe(false);
   });
 
   it("writes an entry feed per page and a newest-first list per type", () => {
@@ -490,7 +264,6 @@ describe("the Feeds plugin", () => {
     };
     const only = run({ types: ["events"], typeFrom: "section" }, pages);
     expect([...only.out.keys()].filter((path) => !path.includes("schema")).sort()).toEqual([
-      "_content/chrome.json",
       "_content/events.json",
       "_content/events/b/two.json",
       "_content/index.json"
@@ -517,43 +290,27 @@ describe("the Feeds plugin", () => {
       "stories/02/index.html": page("Two", { date: "2024-01-02" }),
       "news/a.html": page("A", { date: "2024-02-01" })
     };
-    const files = { "_inc/header.html": header, "_inc/footer.html": footer };
-    const before = run({}, base, files).out;
-    const again = run({}, base, files).out;
+    const before = run({}, base).out;
+    const again = run({}, base).out;
     expect([...again]).toEqual([...before]);
 
     const after = run(
       {},
-      { ...base, "stories/02/index.html": page("Two, revised", { date: "2024-01-02" }) },
-      files
+      { ...base, "stories/02/index.html": page("Two, revised", { date: "2024-01-02" }) }
     ).out;
     const changed = [...after.keys()].filter((path) => after.get(path) !== before.get(path));
     expect(changed.sort()).toEqual(["_content/stories.json", "_content/stories/02.json"]);
   });
 
-  it("changes only chrome.json when a nav item changes", () => {
-    const pages = {
-      "stories/01/index.html": page("One", { date: "2024-01-01" }),
-      "news/a.html": page("A", { date: "2024-02-01" })
-    };
-    const before = run({}, pages, { "_inc/header.html": header }).out;
-    const after = run({}, pages, {
-      "_inc/header.html": header.replace("News</a>", "Latest news</a>")
-    }).out;
-    const changed = [...after.keys()].filter((path) => after.get(path) !== before.get(path));
-    expect(changed).toEqual(["_content/chrome.json"]);
-  });
-
   it("writes feeds that validate against the schemas it publishes", () => {
     const { out, read } = run(
-      { pageSize: 2, alerts: [{ id: "a", message: "Hi", href: "/x", startsAt: "2026-07-01" }] },
+      { pageSize: 2 },
       {
         "index.html": page("Home"),
         "stories/01/index.html": page("One", { date: "2024-01-01", tags: ["a"] }),
         "stories/02/index.html": page("Two"),
         "stories/03/index.html": page("Three")
-      },
-      { "_inc/header.html": header, "_inc/footer.html": footer }
+      }
     );
     for (const name of FEED_SCHEMA_NAMES) {
       expect(read(`_content/schema/${name}.schema.json`)).toEqual(feedJsonSchema(name));
@@ -588,25 +345,20 @@ describe("the Feeds plugin", () => {
     expect(violations(entry, { ...good, version: 2 })).not.toEqual([]);
     expect(violations(entry, { ...good, extra: true })).not.toEqual([]);
     expect(violations(entry, { ...good, tags: "a" })).not.toEqual([]);
-    expect(violations(feedJsonSchema("chrome"), { version: 1, kind: "chrome" })).not.toEqual([]);
   });
 
   it("round-trips its settings through the admin form", () => {
     const schema = getPlugin("feeds")?.settings;
     expect(schema).toBeDefined();
     const form = new FormData();
-    form.set("setting:header", "_inc/top.html");
     form.set("setting:typeFrom", "section");
     form.set("setting:pageSize", "20");
     form.set("setting:types", "stories\nnews");
-    form.set("setting:alerts", JSON.stringify([{ id: "a", message: "Hi", level: "info" }]));
     const raw = settingsFromForm(describeSettings(schema as never), form);
     expect(schema?.parse(raw)).toMatchObject({
-      header: "_inc/top.html",
       typeFrom: "section",
       pageSize: 20,
-      types: ["stories", "news"],
-      alerts: [{ id: "a", message: "Hi", level: "info" }]
+      types: ["stories", "news"]
     });
   });
 });

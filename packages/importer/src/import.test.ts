@@ -81,6 +81,7 @@ async function applyMigrations(client: PGlite) {
     "0001_auth_plugins.sql",
     "0003_builder.sql",
     "0004_schedule.sql",
+    "0012_site_alerts.sql",
     "0005_importer_settings.sql",
     "0007_snapshot_bytes.sql",
     "0008_import_caps.sql"
@@ -174,11 +175,14 @@ describe("site import", () => {
       expect(built).toBeTruthy();
       const page = new TextDecoder().decode(built?.body);
       expect(page).toContain("http://localhost:3000/f/site-1/cf7-12");
+      const tag = '<script src="/_flagstage/alerts.js" defer></script>\n';
+      expect(page).toContain(tag);
       const sourceText = new TextDecoder().decode(source?.body);
       const [headBefore = "", afterHead = ""] = sourceText.split("</head>");
-      expect(page.startsWith(headBefore)).toBe(true);
-      expect(page.endsWith(`</head>${afterHead}`)).toBe(true);
-      expect(page).toContain('<meta name="twitter:card" content="summary">');
+      const unTagged = page.replace(tag, "");
+      expect(unTagged.startsWith(headBefore)).toBe(true);
+      expect(unTagged.endsWith(`</head>${afterHead}`)).toBe(true);
+      expect(unTagged).toContain('<meta name="twitter:card" content="summary">');
       expect(crawl.report.forms.some((item) => item.kind === "contact-form-7")).toBe(true);
       expect([...new Set(crawl.report.plugins.map((item) => item.kind))].sort()).toEqual([
         "calendar",
