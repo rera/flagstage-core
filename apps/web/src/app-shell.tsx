@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Badge, Button, FlagstageMark, buttonVariants, cn } from "@flagstage/ui";
 
 import { SIDEBAR_COOKIE } from "./account-cookie";
+import { Avatar } from "./avatar";
 import { NavIcon } from "./nav-icon";
 import { NewSiteDialog } from "./new-site-dialog";
 
@@ -42,15 +43,6 @@ function siteCurrent(
 
 function rememberCollapsed(next: boolean) {
   document.cookie = `${SIDEBAR_COOKIE}=${next ? "collapsed" : "expanded"}; Path=/; Max-Age=31536000; SameSite=Lax`;
-}
-
-function initials(person: string) {
-  const parts = person.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  const first = parts[0] ?? "";
-  const last = parts.length > 1 ? (parts[parts.length - 1] ?? "") : "";
-  const letters = last ? `${first[0] ?? ""}${last[0] ?? ""}` : first.slice(0, 2);
-  return letters.toUpperCase();
 }
 
 export type ShellAccount = { id: string; slug: string; name: string };
@@ -106,6 +98,7 @@ export function AppShell({
   name,
   logoSrc,
   person,
+  avatarSrc,
   admin,
   accounts,
   sites,
@@ -123,6 +116,7 @@ export function AppShell({
   name: string;
   logoSrc?: string | null;
   person: string;
+  avatarSrc?: string | null;
   admin: boolean;
   accounts: ShellAccount[];
   sites: ShellSite[];
@@ -537,18 +531,22 @@ export function AppShell({
         </div>
         <div className="mt-auto border-t border-border p-3">
           <div className={cn("flex items-center gap-2", rail && "md:flex-col")}>
-            <span
+            <a
+              href="/profile"
+              aria-current={active(pathname, "/profile") ? "page" : undefined}
+              title="Your profile"
               className={cn(
-                "grid size-9 shrink-0 place-items-center rounded-full border border-border text-xs font-semibold",
-                rail ? "md:grid" : "hidden"
+                "flex min-w-0 flex-1 items-center gap-2 rounded-[10px] p-1 hover:bg-background",
+                rail && "md:flex-none"
               )}
-              title={person || name}
             >
-              {initials(person || name)}
-            </span>
-            <p className={cn("min-w-0 flex-1 truncate text-sm font-medium", rail && "md:sr-only")}>
-              {person || name}
-            </p>
+              <Avatar person={person || name} src={avatarSrc} className="size-9" />
+              <span
+                className={cn("min-w-0 flex-1 truncate text-sm font-medium", rail && "md:sr-only")}
+              >
+                {person || name}
+              </span>
+            </a>
             <button
               type="button"
               className="hidden size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground hover:text-foreground md:inline-flex"

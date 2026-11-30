@@ -7,7 +7,6 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { emitFailure, failureLogger, loadConfig } from "@flagstage/config";
-import { setUserPassword } from "@flagstage/auth";
 import {
   acceptInvitation,
   can,
@@ -22,7 +21,6 @@ import {
   type Principal
 } from "@flagstage/core";
 import { importRun, message, site, thread, user } from "@flagstage/db";
-import { sendEmail } from "@flagstage/forms";
 import { approveImport, getImporter } from "@flagstage/importer";
 import { startImport, startTurn } from "./dispatch";
 import { createBlobStore, livePrefix } from "@flagstage/storage";
@@ -75,15 +73,6 @@ async function allowedSite(principal: Principal, siteId: string, action: Action)
     return null;
   }
   return found;
-}
-
-async function deliver(to: string, subject: string, text: string) {
-  const config = loadConfig();
-  const region = config.product?.region ?? config.S3_REGION;
-  if (!config.MAIL_FROM || !region) return;
-  await sendEmail({ region, from: config.MAIL_FROM, to: [to], subject, text }).catch(
-    () => undefined
-  );
 }
 
 function appUrl() {
@@ -207,19 +196,6 @@ export async function signOut() {
   );
   await applyAuthResponse(response);
   redirect("/sign-in");
-}
-
-export async function requestPasswordReset(formData: FormData) {
-  const email = String(formData.get("email") ?? "")
-    .trim()
-    .toLowerCase();
-  try {
-    const reset = await setUserPassword(database(), { email });
-    await deliver(reset.email, "Your new password", `Your new password is ${reset.password}`);
-  } catch {
-    // The response is the same when the address is unknown.
-  }
-  redirect("/sign-in?reset=1");
 }
 
 export async function createAccountAction(formData: FormData) {

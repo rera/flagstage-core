@@ -23,10 +23,15 @@ export default async function SignInPage({
             <AppBrand variant="auth" />
             <div className="space-y-2">
               <h1 className="text-2xl font-semibold tracking-tight">{t("nav.signIn")}</h1>
-              <p className="text-sm text-balance text-muted-foreground">{t("signIn.description")}</p>
+              <p className="text-sm text-balance text-muted-foreground">
+                {t("signIn.description")}
+              </p>
             </div>
           </div>
-          <SignInForm failed={Boolean(params.error)} sent={Boolean(params.reset)} />
+          <SignInForm
+            failed={Boolean(params.error)}
+            reset={params.reset === "done" ? "done" : params.reset ? "sent" : undefined}
+          />
         </div>
       </Card>
     </div>

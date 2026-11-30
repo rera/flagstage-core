@@ -4,15 +4,17 @@ import { useRef } from "react";
 
 import { Alert, Button, Input, Label, t } from "@flagstage/ui";
 
-import { requestPasswordReset, signInWithPassword } from "./actions";
+import { signInWithPassword } from "./actions";
+import { requestPasswordReset } from "./profile-actions";
 
-export function SignInForm({ failed, sent }: { failed: boolean; sent: boolean }) {
+export function SignInForm({ failed, reset }: { failed: boolean; reset?: "sent" | "done" }) {
   const signInRef = useRef<HTMLFormElement>(null);
   const resetRef = useRef<HTMLFormElement>(null);
   return (
     <div className="flex flex-col gap-4">
       {failed ? <Alert variant="destructive">{t("signIn.failed")}</Alert> : null}
-      {sent ? <Alert>{t("signIn.resetSent")}</Alert> : null}
+      {reset === "sent" ? <Alert>{t("signIn.resetSent")}</Alert> : null}
+      {reset === "done" ? <Alert>{t("signIn.resetDone")}</Alert> : null}
       <form
         id="sign-in"
         ref={signInRef}
