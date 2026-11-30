@@ -9,9 +9,14 @@ import { eq, inArray } from "drizzle-orm";
 import { ACCOUNT_COOKIE, parseSiteMemory, SITE_COOKIE } from "./account-cookie";
 import { currentSession } from "./auth";
 
-export async function requirePrincipal(): Promise<Principal & { email: string; name: string }> {
+export async function requireSession() {
   const session = await currentSession();
   if (!session?.user) redirect("/sign-in");
+  return session;
+}
+
+export async function requirePrincipal(): Promise<Principal & { email: string; name: string }> {
+  const session = await requireSession();
   const grants = await loadGrants(getDb(loadConfig().DATABASE_URL), session.user.id);
   const principal = {
     id: session.user.id,
