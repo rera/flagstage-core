@@ -9,7 +9,7 @@ const dockerfile = readFileSync(join(root, "docker/Dockerfile"), "utf8");
 
 function stage(name: string): string {
   const parts = dockerfile.split(/^FROM /m).slice(1);
-  const found = parts.find((part) => new RegExp(`^\\S+ AS ${name}\\b`).test(part));
+  const found = parts.find((part) => new RegExp(`^\\S+ AS ${name}[ \\t]*\\n`).test(part));
   if (!found) throw new Error(`No ${name} stage in docker/Dockerfile.`);
   return found;
 }
