@@ -305,6 +305,30 @@ describe("CloudFormation template certificate validation", () => {
   });
 });
 
+describe("CloudFormation template ECS services", () => {
+  const services = Object.entries(template.Resources).filter(
+    ([, resource]) => resource.Type === "AWS::ECS::Service"
+  );
+
+  it("has a service to check", () => {
+    expect(services.length).toBeGreaterThan(0);
+  });
+
+  it("fails a deployment whose tasks keep crashing, and rolls it back, instead of waiting hours", () => {
+    for (const [name, resource] of services) {
+      const properties = resource.Properties as {
+        DeploymentConfiguration?: {
+          DeploymentCircuitBreaker?: { Enable?: boolean; Rollback?: boolean };
+        };
+      };
+      expect(
+        properties.DeploymentConfiguration?.DeploymentCircuitBreaker,
+        `${name} DeploymentCircuitBreaker`
+      ).toEqual({ Enable: true, Rollback: true });
+    }
+  });
+});
+
 describe("CloudFormation template database TLS", () => {
   const dockerfile = readFileSync(join(root, "docker/Dockerfile"), "utf8");
   const bundlePath = "docker/certs/rds-global-bundle.pem";
