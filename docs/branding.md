@@ -8,9 +8,11 @@ The product name and logo replace the Flagstage defaults in:
 
 - the sign-in card and the home page
 - the sidebar and the mobile header
-- the page title, and the browser tab icon when a favicon is set
+- the page title and its template, on every page including sign-in and the error pages
+- the browser tab icon, the home-screen icon, the Open Graph and Twitter card, and the web app manifest
 - the assistant avatar in the chat on a site's edit page
-- the From name and the text of invite and password reset email
+- the From name, subject, and text of invite and password reset email, and the logo in their HTML part
+- the colors of buttons, links, focus rings, and highlights, when you set them
 
 Errors and empty states render inside the sidebar and header, so they follow the same brand. Published sites are never branded by this setting.
 
@@ -33,7 +35,19 @@ Reset to the deployment defaults on the Branding page deletes the saved values a
 
 Hiding the wordmark shows the logo alone, without the name beside it. It needs a logo. Without one, the name stays, so a page never shows nothing.
 
-Email keeps the From name from `sesFrom` unless a platform admin saves a product name. A saved name replaces that display name. The address does not change.
+## The logo slot
+
+A logo is held inside a maximum height and width and keeps its aspect ratio, so a wide wordmark and a square mark both fit. In the sidebar the logo has its own row at the top, above the account and section controls. On the sign-in card it is up to 40 px high and 224 px wide. In email it is up to 40 px high and 200 px wide.
+
+With no logo, the product name stands in as text. The Flagstage mark shows only while the name is still Flagstage. An SVG logo from the deployment config is used in the app, but not in email, favicons, or share cards, where it would not draw reliably. The name is used there instead.
+
+## Colors
+
+The primary color sets `--primary`, `--primary-foreground`, and `--ring`. The accent color sets `--brand-signal`, `--brand-signal-foreground`, `--accent`, and `--accent-foreground`. Foregrounds are chosen for contrast. Colors are `#rrggbb`. The primary color also has to be readable on white, because links use it. A color that fails either check is refused when saving, and is ignored if it comes from the config file, so the neutral defaults apply.
+
+## Mail sender
+
+With no branding set, the From name comes from `sesFrom`. A saved product name replaces the display name. A product name from the deployment config replaces a display name that still says Flagstage, or adds one to a bare address, and leaves a display name the operator wrote. The address does not change. Invite and password reset subjects carry the product name.
 
 ## Who can change it
 
