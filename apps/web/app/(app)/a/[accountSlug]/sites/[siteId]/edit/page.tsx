@@ -97,7 +97,7 @@ export default async function SitePage({
   const db = database();
   const found =
     (await failStalePublishRuns(db, siteId)) > 0 && loaded.status === "publishing"
-      ? { ...loaded, status: "preview" }
+      ? { ...loaded, status: loaded.currentSnapshotId ? "live" : "preview" }
       : loaded;
   const publishRun = await latestPublishRun(db, siteId);
   const publishing = isActivePublish(publishRun);

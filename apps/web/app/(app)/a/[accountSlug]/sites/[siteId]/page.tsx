@@ -82,7 +82,7 @@ export default async function SiteOverviewPage({
     loaded.status === "importing" && (await failDeadImports(db, siteId)) > 0
       ? { ...loaded, status: "failed" }
       : staleStatus
-        ? { ...loaded, status: "preview" }
+        ? { ...loaded, status: loaded.currentSnapshotId ? "live" : "preview" }
         : loaded;
   const publishRun = await latestPublishRun(db, siteId);
   const publishing = isActivePublish(publishRun);

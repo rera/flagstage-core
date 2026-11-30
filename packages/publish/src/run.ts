@@ -156,10 +156,17 @@ function sameInput(left: unknown, right: PublishInput): boolean {
 }
 
 /**
+ * The status of a site whose first publish ended without succeeding. Once the
+ * switch moved the live pointer the site serves that version, so it is live
+ * even though a later phase failed. Before the switch it is still a draft.
+ */
+const unfinishedFirstPublishStatus = sql<string>`case when ${site.currentSnapshotId} is null then 'preview' else 'live' end`;
+
+/**
  * Fail the site's queued or running publishes that stopped beating. The web
  * process that ran one restarted or died, so the run will not finish on its own.
- * A site that was waiting on the first publish goes back to its draft. Returns
- * how many runs it failed.
+ * A site that was waiting on the first publish goes back to its draft, or is
+ * live when the run died after the switch. Returns how many runs it failed.
  */
 export async function failStalePublishRuns(
   db: Database,
@@ -180,7 +187,7 @@ export async function failStalePublishRuns(
   if (failed.length > 0) {
     await db
       .update(site)
-      .set({ status: "preview" })
+      .set({ status: unfinishedFirstPublishStatus })
       .where(and(eq(site.id, siteId), eq(site.status, "publishing")));
   }
   return failed.length;
@@ -292,7 +299,10 @@ export async function addPublishTiming(
 export type PublishOutcome =
   { status: "succeeded" } | { status: "blocked" | "failed"; error: string };
 
-/** End a run. A site that was waiting on its first publish goes live, or back to its draft. */
+/**
+ * End a run. A site that was waiting on its first publish goes live, or back to
+ * its draft when the run stopped before the switch.
+ */
 export async function finishPublishRun(
   db: Database,
   runId: string,
@@ -315,7 +325,7 @@ export async function finishPublishRun(
   if (!run) return undefined;
   await db
     .update(site)
-    .set({ status: outcome.status === "succeeded" ? "live" : "preview" })
+    .set({ status: outcome.status === "succeeded" ? "live" : unfinishedFirstPublishStatus })
     .where(and(eq(site.id, run.siteId), eq(site.status, "publishing")));
   return run;
 }

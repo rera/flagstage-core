@@ -8,7 +8,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it, vi } from "vitest";
 
-import { account, publishRun, site, type Database } from "@flagstage/db";
+import { account, publishRun, site, snapshot, type Database } from "@flagstage/db";
 import * as schema from "@flagstage/db";
 
 import {
@@ -53,6 +53,13 @@ function recorder() {
     warn: (fields, message) => lines.push({ level: "warn", fields, message })
   };
   return { log, lines };
+}
+
+/** Moves the site's live pointer, as the switch phase of a first publish does. */
+async function switchLive(db: Database, siteId: string) {
+  const id = randomUUID();
+  await db.insert(snapshot).values({ id, siteId, kind: "import", storagePrefix: `sites/${id}/` });
+  await db.update(site).set({ currentSnapshotId: id }).where(eq(site.id, siteId));
 }
 
 async function siteStatus(db: Database, siteId: string) {
@@ -184,6 +191,16 @@ describe("a publish that stopped beating", () => {
     expect(await siteStatus(db, siteId)).toBe("preview");
   });
 
+  it("leaves a first publish that died after the switch live", async () => {
+    const { db, siteId } = await database("preview");
+    const start = Date.now() - PUBLISH_STALE_MS - 1000;
+    await enqueuePublish({ db, siteId, kind: "go-live", input: { snapshotId: "a" }, now: start });
+    await switchLive(db, siteId);
+
+    expect(await failStalePublishRuns(db, siteId)).toBe(1);
+    expect(await siteStatus(db, siteId)).toBe("live");
+  });
+
   it("is left alone while it is recent", async () => {
     const { db, siteId } = await database("preview");
     await enqueuePublish({ db, siteId, kind: "go-live", input: { snapshotId: "a" } });
@@ -289,6 +306,32 @@ describe("running a publish", () => {
     expect(await siteStatus(db, siteId)).toBe("preview");
     const failedStep = lines.find((line) => line.fields.outcome === "failed");
     expect(failedStep).toMatchObject({ level: "warn", fields: { step: "host-map", siteId } });
+  });
+
+  it("leaves a first publish live when a phase after the switch fails", async () => {
+    const { db, siteId } = await database("preview");
+    const queued = await enqueuePublish({ db, siteId, kind: "go-live", input: {} });
+    if (!queued.ok) throw new Error("expected a run");
+
+    const result = await executePublishRun({
+      db,
+      runId: queued.runId,
+      log: recorder().log,
+      work: async ({ step }) => {
+        await step("switch", () => switchLive(db, siteId));
+        await step("host-map", async () => {
+          throw new PublishFailure("The address could not be updated.");
+        });
+        return { status: "succeeded" };
+      }
+    });
+
+    expect(result?.status).toBe("failed");
+    expect(await latestPublishRun(db, siteId)).toMatchObject({
+      status: "failed",
+      step: "host-map"
+    });
+    expect(await siteStatus(db, siteId)).toBe("live");
   });
 
   it("keeps an unexpected error's text out of the run and says where it stopped", async () => {
