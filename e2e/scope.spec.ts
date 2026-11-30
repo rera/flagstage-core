@@ -30,10 +30,15 @@ async function switcherAccounts(page: Page) {
 
 async function signOut(page: Page) {
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  const user = page.locator("aside").locator("button[aria-haspopup='menu']");
+  const user = page.getByTestId("user-menu");
   if (!(await user.isVisible()) && (await menu.isVisible())) await menu.click();
-  await user.click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  const leaving = page.getByRole("menuitem", { name: "Sign out" });
+  // A click before the page hydrates does nothing, so open the menu again until it shows.
+  await expect(async () => {
+    if (!(await leaving.isVisible())) await user.click({ timeout: 3000 });
+    await expect(leaving).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
+  await leaving.click();
   await expect(page).toHaveURL(/\/sign-in/);
 }
 

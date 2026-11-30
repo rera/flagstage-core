@@ -387,7 +387,7 @@ export function AppShell({
         </div>
         <div className="mt-auto border-t border-border p-3">
           <UserMenu
-            name={person || name}
+            person={person || name}
             email={email}
             links={userMenuLinks}
             signOut={signOut}

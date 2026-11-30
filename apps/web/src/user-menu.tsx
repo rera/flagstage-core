@@ -27,15 +27,17 @@ const itemClass =
  * to the button, and Tab leaves the menu.
  */
 export function UserMenu({
-  name,
+  person,
+  avatarSrc,
   email,
-  links,
+  links = [],
   signOut,
   rail = false
 }: {
-  name: string;
+  person: string;
+  avatarSrc?: string | null;
   email?: string;
-  links: UserMenuLink[];
+  links?: UserMenuLink[];
   signOut: (formData: FormData) => Promise<void>;
   rail?: boolean;
 }) {
@@ -105,10 +107,11 @@ export function UserMenu({
         ref={button}
         type="button"
         id={`${id}-button`}
+        data-testid="user-menu"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        title={rail ? name : undefined}
+        title={rail ? person : undefined}
         onClick={() => (open ? close(false) : show("first"))}
         onKeyDown={onButtonKey}
         className={cn(
@@ -116,14 +119,22 @@ export function UserMenu({
           rail && "md:justify-center md:px-0"
         )}
       >
-        <span
-          aria-hidden
-          className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-muted text-xs font-semibold"
-        >
-          {initials(name)}
-        </span>
+        {avatarSrc ? (
+          <img
+            src={avatarSrc}
+            alt=""
+            className="size-8 shrink-0 rounded-full border border-border object-cover"
+          />
+        ) : (
+          <span
+            aria-hidden
+            className="grid size-8 shrink-0 place-items-center rounded-full border border-border bg-muted text-xs font-semibold"
+          >
+            {initials(person)}
+          </span>
+        )}
         <span className={cn("min-w-0 flex-1 truncate text-sm font-semibold", rail && "md:sr-only")}>
-          {name}
+          {person}
         </span>
         <span className={cn("shrink-0 text-muted-foreground", rail && "md:hidden")}>
           <NavIcon name="chevrons" />
@@ -146,7 +157,7 @@ export function UserMenu({
             id={menuId}
             role="menu"
             tabIndex={-1}
-            aria-labelledby={`${id}-button`}
+            aria-label="Account menu"
             onKeyDown={onMenuKey}
           >
             {links.map((link) => (

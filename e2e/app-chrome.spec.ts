@@ -22,7 +22,7 @@ async function expectAccessible(page: Page) {
 
 const switcherButton = (page: Page) => page.getByRole("button", { name: /Switch account or site/ });
 const switcherPanel = (page: Page) => page.getByRole("group", { name: "Accounts and sites" });
-const userButton = (page: Page) => page.locator("aside").locator("button[aria-haspopup='menu']");
+const userButton = (page: Page) => page.getByTestId("user-menu");
 
 test.beforeEach(async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "desktop sidebar");
