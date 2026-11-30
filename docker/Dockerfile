@@ -41,6 +41,10 @@ COPY --from=build --chown=flagstage:flagstage /app/apps/web/.next/standalone /sr
 COPY --from=build --chown=flagstage:flagstage /app/apps/web/.next/static /srv/apps/web/.next/static
 COPY --from=build --chown=flagstage:flagstage /app/apps/web/public /srv/apps/web/public
 COPY --from=build --chown=flagstage:flagstage /app/packages/db/drizzle /srv/packages/db/drizzle
+# Amazon RDS requires TLS. The database URL the template builds names this file
+# as its root certificate, so every container that reads it (web, import, and the
+# chat Lambda) verifies the server against the same bundle.
+COPY docker/certs/rds-global-bundle.pem /app/certs/rds-global-bundle.pem
 COPY docker/entrypoint.sh /entrypoint.sh
 COPY flagstage.config.json /app/flagstage.config.json
 COPY flagstage.config.json /srv/flagstage.config.json

@@ -7,6 +7,8 @@ import { drizzle } from "drizzle-orm/node-postgres";
 import { migrate } from "drizzle-orm/node-postgres/migrator";
 import pg from "pg";
 
+import { pgConnectionConfig } from "./ssl";
+
 const LOCK_KEY = 8420261112;
 
 export function migrationsFolder(): string {
@@ -22,7 +24,7 @@ export function migrationsFolder(): string {
 }
 
 export async function migrateWithLock(databaseUrl: string): Promise<void> {
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 1 });
+  const pool = new pg.Pool({ ...pgConnectionConfig(databaseUrl), max: 1 });
   const db = drizzle(pool);
   await db.execute(sql`SELECT pg_advisory_lock(${LOCK_KEY})`);
   try {

@@ -3,7 +3,7 @@ import pg from "pg";
 
 import { can } from "@flagstage/core";
 import { loadConfig } from "@flagstage/config";
-import { importRun, message, site, thread } from "@flagstage/db";
+import { importRun, message, pgConnectionConfig, site, thread } from "@flagstage/db";
 
 import { database, requirePrincipal } from "../../../../../src/guard";
 
@@ -51,7 +51,7 @@ export async function GET(_request: Request, context: { params: Promise<{ siteId
       const timer = setInterval(() => void send().catch(() => undefined), 2000);
       let client: pg.Client | undefined;
       try {
-        client = new pg.Client({ connectionString: loadConfig().DATABASE_URL });
+        client = new pg.Client(pgConnectionConfig(loadConfig().DATABASE_URL));
         await client.connect();
         await client.query("LISTEN flagstage_chat");
         client.on("notification", () => void send().catch(() => undefined));

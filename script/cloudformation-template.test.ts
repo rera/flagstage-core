@@ -1,3 +1,4 @@
+import { X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +14,7 @@ type Template = {
   Conditions: Record<string, Node>;
   Resources: Record<
     string,
-    { Condition?: string; DependsOn?: string | string[]; Properties?: Node }
+    { Type: string; Condition?: string; DependsOn?: string | string[]; Properties?: Node }
   >;
   Outputs: Record<string, { Condition?: string; Value: Node }>;
 };
@@ -301,5 +302,49 @@ describe("CloudFormation template certificate validation", () => {
       );
       expect(new Set(validationNames).size).toBe(validationNames.length);
     }
+  });
+});
+
+describe("CloudFormation template database TLS", () => {
+  const dockerfile = readFileSync(join(root, "docker/Dockerfile"), "utf8");
+  const bundlePath = "docker/certs/rds-global-bundle.pem";
+
+  function databaseUrlText(): string {
+    const secret = template.Resources.DatabaseUrl.Properties as {
+      SecretString: { "Fn::Sub": [string, Record<string, Node>] };
+    };
+    return secret.SecretString["Fn::Sub"][0];
+  }
+
+  function databaseUrl(): URL {
+    return new URL(
+      databaseUrlText().replace("${Password}", "pw").replace("${Host}", "db.example.com")
+    );
+  }
+
+  it("verifies the server certificate against the CA bundle the image carries", () => {
+    const url = databaseUrl();
+    expect(url.searchParams.get("sslmode")).toBe("verify-full");
+    const rootCert = url.searchParams.get("sslrootcert");
+    expect(rootCert).toBe("/app/certs/rds-global-bundle.pem");
+    expect(dockerfile).toContain(`COPY ${bundlePath} ${rootCert}\n`);
+  });
+
+  it("builds the database URL in one place that every client reads", () => {
+    const resources = JSON.stringify(template.Resources);
+    expect(resources.match(/postgres:\/\//g)).toHaveLength(1);
+  });
+
+  it("ships a CA bundle of certificates that parse and are in date", () => {
+    const pem = readFileSync(join(root, bundlePath), "utf8");
+    const blocks = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
+    expect(blocks.length).toBeGreaterThan(10);
+    const certificates = blocks.map((block) => new X509Certificate(block));
+    const now = Date.now();
+    const current = certificates.filter(
+      (certificate) =>
+        Date.parse(certificate.validFrom) <= now && now <= Date.parse(certificate.validTo)
+    );
+    expect(current.length).toBeGreaterThan(0);
   });
 });

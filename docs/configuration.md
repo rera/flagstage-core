@@ -36,7 +36,7 @@ The public crawler renders pages in headless Chromium by default
 
 | Variable | Required | Default | Notes |
 | --- | --- | --- | --- |
-| `DATABASE_URL` | yes | `` | Postgres connection string. Required at boot. |
+| `DATABASE_URL` | yes | `` | Postgres connection string. Required at boot. Add `?sslmode=verify-full&sslrootcert=/path/ca.pem` for TLS. Without `sslmode` the connection is not encrypted. |
 | `BETTER_AUTH_SECRET` | yes | `` | Session signing secret. At least 32 characters. Required. Never commit a production value. |
 | `APP_URL` | yes | `` | Public origin of the app, including scheme and no trailing slash. |
 | `STORAGE_DRIVER` | no | `fs` | Where snapshots and media are stored. fs for local disk, s3 for any S3-compatible store. |
