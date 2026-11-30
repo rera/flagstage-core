@@ -36,10 +36,11 @@ async function signIn(page: Page, email: string, secret = password) {
 }
 
 async function signOut(page: Page) {
-  const leaving = page.getByRole("button", { name: "Sign out" });
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (!(await leaving.isVisible()) && (await menu.isVisible())) await menu.click();
-  await leaving.click();
+  const user = page.locator("aside").locator("button[aria-haspopup='menu']");
+  if (!(await user.isVisible()) && (await menu.isVisible())) await menu.click();
+  await user.click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/sign-in/);
 }
 

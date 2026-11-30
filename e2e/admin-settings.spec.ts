@@ -55,8 +55,7 @@ test("admin mode shows only the admin navigation", async ({ page }) => {
   ]);
   await expect(page.getByRole("navigation", { name: "Account" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Site" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Switch account/ })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Switch site/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Switch account or site/ })).toHaveCount(0);
   await page.getByRole("link", { name: "Back to sites" }).click();
   await expect(page).toHaveURL(/\/a\/parks\/sites/);
   await revealNav(page);

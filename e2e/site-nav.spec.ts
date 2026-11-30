@@ -25,7 +25,7 @@ async function openSwitcher(page: Page) {
   const account = page.getByRole("navigation", { name: "Account" });
   await expect(async () => {
     if (!(await account.isVisible())) {
-      await page.getByRole("button", { name: /Switch site/ }).click({ timeout: 3000 });
+      await page.getByRole("button", { name: /Switch account or site/ }).click({ timeout: 3000 });
     }
     await expect(account).toBeVisible({ timeout: 3000 });
   }).toPass({ timeout: 30_000 });
@@ -66,7 +66,11 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
 
   await openSwitcher(page);
   const account = page.getByRole("navigation", { name: "Account" });
-  await expect(account.getByText("Acme Events", { exact: true })).toBeVisible();
+  await expect(
+    page
+      .getByRole("group", { name: "Accounts and sites" })
+      .getByRole("heading", { name: "Acme Events", level: 3 })
+  ).toBeVisible();
   await expect(account.getByRole("link")).toHaveText(["All sites", "People", "Skills", "Usage"]);
   await account.getByRole("link", { name: "People", exact: true }).click();
   await expect(page).toHaveURL(/\/a\/acme-events\/people$/);
@@ -254,13 +258,17 @@ async function still(page: Page, name: string) {
   const overflow = await page.evaluate(() => {
     const root = document.documentElement;
     const aside = document.querySelector("aside");
+    const picker = document.querySelector('[role="group"][aria-label="Accounts and sites"]');
     return {
       page: root.scrollWidth - root.clientWidth,
-      aside: aside ? aside.scrollWidth - aside.clientWidth : 0
+      // The open switcher is a popover wider than the sidebar, so it is checked against the window.
+      aside: aside && !picker ? aside.scrollWidth - aside.clientWidth : 0,
+      picker: picker ? picker.getBoundingClientRect().right - window.innerWidth : 0
     };
   });
   expect(overflow.page, name).toBeLessThanOrEqual(1);
   expect(overflow.aside, name).toBeLessThanOrEqual(1);
+  expect(overflow.picker, name).toBeLessThanOrEqual(0);
 }
 
 test("writes sidebar stills", async ({ browser }, testInfo) => {
