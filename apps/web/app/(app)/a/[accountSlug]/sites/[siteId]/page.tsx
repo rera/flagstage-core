@@ -43,6 +43,7 @@ import { LocalTime } from "../../../../../../src/local-time";
 import { Page } from "../../../../../../src/page";
 import { SiteIdentity } from "../../../../../../src/site-nav";
 import { historyActor, versionLabel } from "../../../../../../src/time";
+import { liveHost } from "../../../../../../src/site-host";
 
 function isSiteRole(role: string): role is SiteRole {
   return (SITE_ROLES as readonly string[]).includes(role);
@@ -73,7 +74,7 @@ export default async function SiteOverviewPage({
       ? { ...loaded, status: "failed" }
       : loaded;
   const base = `/a/${accountSlug}/sites/${found.id}`;
-  const host = `${found.slug}.localhost`;
+  const host = liveHost(found.slug);
   const zone = found.timeZone || "UTC";
   const snaps = (await db.select().from(snapshot).where(eq(snapshot.siteId, siteId))).sort(
     (left, right) => right.createdAt.getTime() - left.createdAt.getTime()
@@ -391,7 +392,7 @@ function DomainCard({ domains, base, host }: Cards) {
         <>
           <p className="text-sm text-muted-foreground">
             No custom domain yet. It still answers on{" "}
-            <Hostname value={host} className="font-mono" />.
+            <Hostname value={host} link className="font-mono" />.
           </p>
           <a href={`${base}/settings/domain`} className={cn(link, "mt-2 inline-block")}>
             Add a domain

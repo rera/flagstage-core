@@ -21,6 +21,7 @@ import { SchedulePanel } from "../../../../../../../src/schedule-form";
 import { database, requireSite } from "../../../../../../../src/guard";
 import { Hostname } from "../../../../../../../src/hostname";
 import { chatBody } from "../../../../../../../src/time";
+import { liveHost } from "../../../../../../../src/site-host";
 import { ChatStream } from "../chat-stream";
 
 type Report = {
@@ -116,7 +117,7 @@ export default async function SitePage({
     siteId: found.id
   });
   const canEdit = can(principal, "site.edit", { accountId: found.accountId, siteId: found.id });
-  const host = `${found.slug}.localhost`;
+  const host = liveHost(found.slug);
   const siblings = await db.select().from(site).where(eq(site.accountId, found.accountId));
   const working = threads[0]?.status === "queued";
   return (
@@ -145,7 +146,7 @@ export default async function SitePage({
                 >
                   {item.name}
                   <Hostname
-                    value={`${item.slug}.localhost`}
+                    value={liveHost(item.slug)}
                     truncate
                     className="mt-0.5 font-mono text-[11px] text-muted-foreground"
                   />

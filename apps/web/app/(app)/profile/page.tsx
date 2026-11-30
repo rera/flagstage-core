@@ -16,6 +16,7 @@ import { Avatar } from "../../../src/avatar";
 import { AvatarUpload } from "../../../src/avatar-upload";
 import { database, requirePrincipal } from "../../../src/guard";
 import { Page } from "../../../src/page";
+import { PasswordFields } from "../../../src/password-fields";
 import {
   changeMyPassword,
   removeMyAvatar,
@@ -93,16 +94,7 @@ export default async function ProfilePage({
 
       <SettingsSection id="security" title={t("profile.security")}>
         <form action={changeMyPassword} className="space-y-4">
-          <input
-            type="text"
-            name="username"
-            value={person.email}
-            readOnly
-            tabIndex={-1}
-            className="sr-only"
-            autoComplete="username"
-            aria-label={t("profile.username")}
-          />
+          <p className="text-sm text-muted-foreground">{t("profile.passwordHint")}</p>
           <Field
             label={t("profile.currentPassword")}
             name="currentPassword"
@@ -110,26 +102,15 @@ export default async function ProfilePage({
             required
             autoComplete="current-password"
           />
-          <Field
-            label={t("profile.newPassword")}
-            name="newPassword"
-            type="password"
-            required
-            minLength={12}
-            maxLength={128}
-            autoComplete="new-password"
-            hint={t("profile.passwordHint")}
+          <PasswordFields
+            email={person.email}
+            name={person.name}
+            emailMode="hidden"
+            passwordName="newPassword"
+            passwordLabel={t("profile.newPassword")}
+            confirmLabel={t("profile.confirmPassword")}
+            submitLabel={t("profile.changePassword")}
           />
-          <Field
-            label={t("profile.confirmPassword")}
-            name="confirm"
-            type="password"
-            required
-            minLength={12}
-            maxLength={128}
-            autoComplete="new-password"
-          />
-          <Button type="submit">{t("profile.changePassword")}</Button>
         </form>
         <form action={sendMyResetLink} className="space-y-2 border-t border-border pt-4">
           <p className="text-sm text-muted-foreground">

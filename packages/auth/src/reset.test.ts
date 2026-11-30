@@ -11,7 +11,6 @@ import {
   RESET_TOKENS_PER_USER,
   changePassword,
   createPasswordResetToken,
-  passwordProblem,
   peekPasswordResetToken,
   resetPasswordWithToken
 } from "./reset";
@@ -60,17 +59,6 @@ async function passwordOf(db: Database, userId: string) {
   return rows[0]?.password ?? "";
 }
 
-describe("password rules", () => {
-  it("asks for 12 to 128 characters that are not the email", () => {
-    expect(passwordProblem("short")).toBe("short");
-    expect(passwordProblem("x".repeat(129))).toBe("long");
-    expect(passwordProblem("Long-Enough-Email@example.com", "long-enough-email@example.com")).toBe(
-      "same-as-email"
-    );
-    expect(passwordProblem("long enough passphrase")).toBeNull();
-  });
-});
-
 describe("reset links", () => {
   it("stores only a hash of the token", async () => {
     const { db } = await setup();
@@ -89,7 +77,10 @@ describe("reset links", () => {
     await signIn(db, ben);
     const made = await createPasswordResetToken(db, { email: "ada@example.com" });
     const token = made?.token ?? "";
-    expect(await peekPasswordResetToken(db, { token })).toEqual({ email: "ada@example.com" });
+    expect(await peekPasswordResetToken(db, { token })).toEqual({
+      email: "ada@example.com",
+      name: "ada@example.com"
+    });
 
     expect(await resetPasswordWithToken(db, { token, password: NEW })).toBe("ok");
     expect(await verifyPassword({ hash: await passwordOf(db, ada), password: NEW })).toBe(true);

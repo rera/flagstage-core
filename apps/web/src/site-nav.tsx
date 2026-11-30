@@ -32,7 +32,7 @@ export function SiteIdentity({
       title={<span className="break-words">{name}</span>}
       description={
         <>
-          <Hostname value={host} className="font-mono" />
+          <Hostname value={host} link className="font-mono" />
           {published ? (
             <>
               {" · Published "}

@@ -19,8 +19,8 @@ import {
   readDraftPluginsFile,
   readLivePluginsFile
 } from "../../../../../../../../src/plugin-config";
-import { liveHost } from "../../../../../../../../src/publish-draft";
 import { SiteSettingsNav } from "../../../../../../../../src/site-settings-nav";
+import { liveHost } from "../../../../../../../../src/site-host";
 
 const lead = "How visitors reach this site: its DNS records, routes to other apps, and redirects.";
 

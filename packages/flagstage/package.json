@@ -26,7 +26,8 @@
     "./core/skill-document": "./src/core-skill-document.ts",
     "./db/schema": "./src/db-schema.ts",
     "./db/migrate": "./src/db-migrate.ts",
-    "./publish/when": "./src/publish-when.ts"
+    "./publish/when": "./src/publish-when.ts",
+    "./auth/password-policy": "./src/auth-password-policy.ts"
   },
   "files": [
     "dist",
@@ -107,6 +108,10 @@
       "./publish/when": {
         "types": "./dist/publish-when.d.ts",
         "default": "./dist/publish-when.js"
+      },
+      "./auth/password-policy": {
+        "types": "./dist/auth-password-policy.d.ts",
+        "default": "./dist/auth-password-policy.js"
       }
     }
   },
