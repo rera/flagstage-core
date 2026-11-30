@@ -87,7 +87,7 @@ export default async function PluginPage({
       {row.secrets.length > 0 ? (
         <section className="grid max-w-xl gap-4 rounded-[10px] border border-border bg-card shadow-sm px-5 py-5">
           <div>
-            <h3 className="text-base font-semibold">Server-side keys</h3>
+            <h2 className="text-base font-semibold">Server-side keys</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               These are stored encrypted for this site and are never shown again or sent to a
               browser.
@@ -140,9 +140,9 @@ export default async function PluginPage({
           aria-labelledby="publish-status"
           className="grid max-w-xl gap-2 rounded-[10px] border border-border bg-card shadow-sm px-5 py-5"
         >
-          <h3 id="publish-status" className="text-base font-semibold">
+          <h2 id="publish-status" className="text-base font-semibold">
             Last publish
-          </h3>
+          </h2>
           {row.publish.last ? (
             <>
               <div className="flex items-center gap-2 text-sm">
@@ -261,7 +261,7 @@ export default async function PluginPage({
       </form>
       {row.claims.length > 0 ? (
         <section className="max-w-xl">
-          <h3 className="text-base font-semibold">Found during import</h3>
+          <h2 className="text-base font-semibold">Found during import</h2>
           <ul className="mt-2 grid gap-2 text-sm text-muted-foreground">
             {foundDuringImport(row.claims).map((line) => (
               <li key={line}>{line}</li>

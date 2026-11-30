@@ -22,7 +22,7 @@ export default async function FormSubmissionPage({
         <a href={`${base}/plugins/forms`} className="text-sm font-medium text-primary">
           All submissions
         </a>
-        <h3 className="text-base font-semibold">{form.name}</h3>
+        <h2 className="text-base font-semibold">{form.name}</h2>
         <dl className="divide-y divide-border rounded-[10px] border border-border bg-card shadow-sm">
           <div className="grid gap-1 px-4 py-3 sm:grid-cols-[9rem_minmax(0,1fr)] sm:gap-4">
             <dt className="text-sm text-muted-foreground">Received</dt>

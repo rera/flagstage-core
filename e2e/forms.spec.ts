@@ -95,7 +95,7 @@ test("filters submissions, exports that view, and returns from a submission", as
 
   await page.getByRole("link", { name: /Ticket window/ }).click();
   await expect(page).toHaveURL(/\/plugins\/forms\/[^/]+$/);
-  await expect(page.getByRole("heading", { name: "Tickets", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Tickets", level: 2 })).toBeVisible();
   await expect(page.getByText("Received")).toBeVisible();
   await expect(page.getByText("Two passes, Saturday morning.")).toBeVisible();
   await revealNav(page);
@@ -207,7 +207,7 @@ test("writes plugin screenshots", async ({ browser }, testInfo) => {
   await still(page, "submission-detail");
 
   await page.goto(`${site}/plugins/forms/settings`);
-  await expect(page.getByRole("heading", { name: "Contact", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Contact", level: 2 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Save" }).first()).toBeVisible();
   await expect(page.getByText(/webhook/i)).toHaveCount(0);
   await still(page, "forms-settings");
@@ -230,8 +230,8 @@ test("writes plugin screenshots", async ({ browser }, testInfo) => {
   await signIn(phone, "alex.morgan@example.com");
   await phone.setViewportSize({ width: 390, height: 1100 });
   await phone.goto(`${site}/plugins/forms/settings`);
-  await expect(phone.getByRole("heading", { name: "Contact", level: 3 })).toBeVisible();
-  await expect(phone.getByRole("heading", { name: "Tickets", level: 3 })).toBeVisible();
+  await expect(phone.getByRole("heading", { name: "Contact", level: 2 })).toBeVisible();
+  await expect(phone.getByRole("heading", { name: "Tickets", level: 2 })).toBeVisible();
   await expect(phone.getByText(/webhook/i)).toHaveCount(0);
   await still(phone, "forms-settings-mobile");
   await phone.setViewportSize({ width: 390, height: 844 });

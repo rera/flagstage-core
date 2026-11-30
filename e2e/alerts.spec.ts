@@ -130,7 +130,7 @@ test("alerts are added on the Schedule page, show on the live site, and end with
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
   });
   await addAlert(page, { message: "Starts soon", start });
-  await expect(page.getByRole("heading", { name: "Upcoming", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Upcoming", level: 2 })).toBeVisible();
 
   const watcher = await (await browser.newContext({ timezoneId: "America/New_York" })).newPage();
   await watcher.goto(`http://${host}:${devSitesPort}/`);

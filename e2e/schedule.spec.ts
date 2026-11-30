@@ -76,7 +76,7 @@ test("schedules a publish a minute out and sees it go live", async ({ page }, te
   await expect(
     page.getByRole("heading", { name: "Schedule", level: 1, exact: true })
   ).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Upcoming", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Upcoming", level: 2 })).toBeVisible();
   await expect(page.getByText("Publish", { exact: true })).toBeVisible();
   await expect(page.getByText(/Goes live/)).toBeVisible();
 

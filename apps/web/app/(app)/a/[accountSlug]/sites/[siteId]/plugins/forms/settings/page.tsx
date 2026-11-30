@@ -37,7 +37,7 @@ export default async function FormsPluginSettingsPage({
                 action={updateFormSettingsAction}
                 className="space-y-4 rounded-[10px] border border-border bg-card shadow-sm px-4 py-4"
               >
-                <h3 className="text-base font-semibold">{form.name}</h3>
+                <h2 className="text-base font-semibold">{form.name}</h2>
                 <input type="hidden" name="siteId" value={found.id} />
                 <input type="hidden" name="formId" value={form.id} />
                 <Field
@@ -56,7 +56,7 @@ export default async function FormsPluginSettingsPage({
                 key={form.id}
                 className="space-y-3 rounded-[10px] border border-border bg-card shadow-sm px-4 py-4 text-sm"
               >
-                <h3 className="text-base font-semibold">{form.name}</h3>
+                <h2 className="text-base font-semibold">{form.name}</h2>
                 <p>
                   <span className="text-muted-foreground">Notification email</span>
                   <span className="mt-1 block">

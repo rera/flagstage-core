@@ -74,9 +74,9 @@ export default async function SchedulePage({
         GROUPS.map(({ group, title }) =>
           timeline[group].length === 0 ? null : (
             <section key={group} aria-labelledby={`schedule-${group}`} className="space-y-2">
-              <h3 id={`schedule-${group}`} className="text-sm font-semibold">
+              <h2 id={`schedule-${group}`} className="text-sm font-semibold">
                 {title}
-              </h3>
+              </h2>
               <ul className="divide-y divide-border rounded-[10px] border border-border">
                 {timeline[group].map((row) => (
                   <li
