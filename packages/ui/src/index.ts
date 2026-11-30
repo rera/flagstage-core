@@ -11,6 +11,7 @@ export { FlagstageMark } from "./flagstage-mark";
 export { fieldClass, Input } from "./input";
 export { Label } from "./label";
 export { PageHeader } from "./page-header";
+export { Panel, Row, Rows, SettingsSection, StatRow } from "./panel";
 export { ProductShell, type ShellLink } from "./product-shell";
 export { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./table";
 export { Textarea } from "./textarea";

@@ -22,7 +22,6 @@ import { cancelScheduleAction } from "../../../../../../../src/actions";
 import { database, requireSite } from "../../../../../../../src/guard";
 import { Page } from "../../../../../../../src/page";
 import { SchedulePanel } from "../../../../../../../src/schedule-form";
-import { SiteIdentity } from "../../../../../../../src/site-nav";
 
 const GROUPS: Array<{ group: TimelineGroup; title: string }> = [
   { group: "active", title: "Active" },
@@ -56,19 +55,15 @@ export default async function SchedulePage({
   const empty = GROUPS.every(({ group }) => timeline[group].length === 0);
   return (
     <Page>
-      <div className="space-y-4">
-        <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
-      </div>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageHeader
-          level={2}
-          title="Schedule"
-          description={`Scheduled publishes and alerts, in time order. Times use ${zoneTitle(zone)}.`}
-        />
-        {canAlert ? (
-          <AlertPanel siteId={found.id} accountId={found.accountId} timeZone={zone} />
-        ) : null}
-      </div>
+      <PageHeader
+        title="Schedule"
+        description={`Scheduled publishes and alerts on ${found.name}, in time order. Times use ${zoneTitle(zone)}.`}
+        actions={
+          canAlert ? (
+            <AlertPanel siteId={found.id} accountId={found.accountId} timeZone={zone} />
+          ) : null
+        }
+      />
       {alertError ? <Alert variant="destructive">{alertError}</Alert> : null}
       {empty ? (
         <EmptyState

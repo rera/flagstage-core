@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Badge, PageHeader } from "@flagstage/ui";
 
 import { Hostname } from "./hostname";
@@ -15,15 +17,18 @@ export function SiteIdentity({
   name,
   status,
   host,
-  published
+  published,
+  actions
 }: {
   name: string;
   status: string;
   host: string;
   published?: string | null;
+  actions?: ReactNode;
 }) {
   return (
     <PageHeader
+      actions={actions}
       title={<span className="break-words">{name}</span>}
       description={
         <>

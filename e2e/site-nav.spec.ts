@@ -175,7 +175,7 @@ test("settings tabs have their own urls and old paths redirect", async ({ page }
     .getByRole("link", { name: "Settings" })
     .click();
   await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.getByRole("heading", { name: "Site settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Time zone" })).toBeVisible();
   await expect(
     page.getByRole("navigation", { name: "Settings" }).getByRole("link", { name: "Settings" })
   ).toHaveAttribute("aria-current", "page");
@@ -299,7 +299,7 @@ test("writes sidebar stills", async ({ browser }, testInfo) => {
   await expect(page.getByRole("heading", { name: "Domains", level: 2 })).toBeVisible();
   await still(page, "settings-tab-domain");
   await page.goto(`${site}/settings`);
-  await expect(page.getByRole("heading", { name: "Site settings" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Time zone" })).toBeVisible();
   await still(page, "settings-tab-settings");
   await page.goto(`${site}/plugins`);
   await expect(page.getByText("Submissions from forms on this site.")).toBeVisible();

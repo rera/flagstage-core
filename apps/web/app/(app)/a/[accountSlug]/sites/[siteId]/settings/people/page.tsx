@@ -17,7 +17,6 @@ import {
   removeSitePersonAction
 } from "../../../../../../../../src/roster-actions";
 import { SiteSettingsNav } from "../../../../../../../../src/site-settings-nav";
-import { SiteIdentity } from "../../../../../../../../src/site-nav";
 
 function isSiteRole(role: string): role is SiteRole {
   return (SITE_ROLES as readonly string[]).includes(role);
@@ -63,7 +62,7 @@ export default async function SitePeoplePage({
   const host = `${found.slug}.localhost`;
   return (
     <Page>
-      <SiteIdentity name={found.name} status={found.status} host={host} />
+      <PageHeader title="Settings" description={`Settings for ${found.name}.`} />
       <SiteSettingsNav base={`/a/${accountSlug}/sites/${found.id}`} current="people" />
       <PageHeader
         level={2}

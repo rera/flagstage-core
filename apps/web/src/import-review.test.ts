@@ -4,6 +4,7 @@ import {
   detectedHint,
   flagPagePaths,
   formatCount,
+  groupSections,
   PLUGIN_NOTE_BODY,
   PLUGIN_NOTE_HEADING,
   pluginFeatureNotes,
@@ -279,5 +280,34 @@ describe("import review", () => {
       siteId: "site-1"
     });
     expect(summary.pluginNotes).toEqual(pluginFeatureNotes(report));
+  });
+});
+
+describe("groupSections", () => {
+  const section = (name: string, pages: number) => ({ id: name, name, pages });
+
+  it("folds repeated head entries into one Head tags row after the named sections", () => {
+    const rows = groupSections([
+      section("Head meta", 9),
+      section("Header", 5),
+      section("Head meta 2", 8),
+      section("Head script", 9),
+      section("Head link", 4),
+      section("Footer", 5)
+    ]);
+    expect(rows.map((row) => (row.kind === "section" ? row.section.name : "Head tags"))).toEqual([
+      "Header",
+      "Footer",
+      "Head tags"
+    ]);
+    const head = rows[2];
+    expect(head).toMatchObject({ kind: "head", pages: 9, breakdown: "2 meta · 1 link · 1 script" });
+    expect(head?.kind === "head" ? head.entries : []).toHaveLength(4);
+  });
+
+  it("leaves a single head entry alone and ignores names that only contain head", () => {
+    const rows = groupSections([section("Overhead", 2), section("Head meta", 3)]);
+    expect(rows.every((row) => row.kind === "section")).toBe(true);
+    expect(rows).toHaveLength(2);
   });
 });

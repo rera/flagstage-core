@@ -83,6 +83,51 @@ export function sameOn(count: number): string {
   return count === 1 ? `same on ${shown} page` : `same on ${shown} pages`;
 }
 
+export type SectionRow =
+  | { kind: "section"; section: ImportSection }
+  | {
+      kind: "head";
+      entries: ImportSection[];
+      /** The most pages any one entry is shared across. */
+      pages: number;
+      /** "9 meta · 8 link · 7 script", largest kind first. */
+      breakdown: string;
+    };
+
+const HEAD_ENTRY = /^head\b/i;
+
+/**
+ * One row per shared section, with the repetitive head entries ("Head meta", "Head meta 2",
+ * "Head script 3", and so on) folded into a single "Head tags" row placed after the named sections.
+ * A single head entry stays an ordinary row.
+ */
+export function groupSections(sections: ImportSection[]): SectionRow[] {
+  const head = sections.filter((section) => HEAD_ENTRY.test(section.name));
+  const rows: SectionRow[] = sections
+    .filter((section) => !HEAD_ENTRY.test(section.name))
+    .map((section) => ({ kind: "section", section }));
+  if (head.length === 1 && head[0]) {
+    rows.push({ kind: "section", section: head[0] });
+  } else if (head.length > 1) {
+    const kinds = new Map<string, number>();
+    for (const entry of head) {
+      const kind = entry.name.split(/\s+/)[1]?.toLowerCase() ?? "other";
+      kinds.set(kind, (kinds.get(kind) ?? 0) + 1);
+    }
+    const breakdown = [...kinds.entries()]
+      .sort((left, right) => right[1] - left[1] || left[0].localeCompare(right[0]))
+      .map(([kind, count]) => `${count} ${kind}`)
+      .join(" · ");
+    rows.push({
+      kind: "head",
+      entries: head,
+      pages: Math.max(...head.map((entry) => entry.pages)),
+      breakdown
+    });
+  }
+  return rows;
+}
+
 export function typePages(count: number): string {
   const shown = formatCount(count);
   return count === 1 ? `${shown} page` : `${shown} pages`;

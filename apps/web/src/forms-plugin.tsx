@@ -4,7 +4,6 @@ import { PageHeader } from "@flagstage/ui";
 
 import { Page } from "./page";
 import { tabLinkClass, tabNavClass } from "./tab-nav";
-import { SiteIdentity } from "./site-nav";
 
 const tabs = [
   { id: "submissions", path: "/plugins/forms", label: "Submissions" },
@@ -26,13 +25,12 @@ export function FormsPluginFrame({
 }) {
   return (
     <Page>
-      <SiteIdentity name={site.name} status={site.status} host={`${site.slug}.localhost`} />
       <div>
-        <a href={`${base}/plugins`} className="text-sm font-medium text-primary">
-          Plugins
+        <a href={`${base}/plugins`} className="text-sm font-medium text-primary hover:underline">
+          <span aria-hidden>← </span>Plugins
         </a>
-        <div className="mt-3">
-          <PageHeader level={2} title="Forms" description="Submissions from forms on this site." />
+        <div className="mt-2">
+          <PageHeader title="Forms" description="Submissions from forms on this site." />
         </div>
       </div>
       <nav className={tabNavClass} aria-label="Forms">

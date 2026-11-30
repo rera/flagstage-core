@@ -18,7 +18,6 @@ import {
   manageAction,
   readAction
 } from "../../../../../../../../src/plugin-config";
-import { SiteIdentity } from "../../../../../../../../src/site-nav";
 
 function show(value: unknown, type: string): string {
   if (value === undefined || value === null) return "";
@@ -69,14 +68,12 @@ export default async function PluginPage({
   const canManage = can(principal, manageAction(plugin), scope);
   return (
     <Page>
-      <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
       <div>
-        <a href={`${base}/plugins`} className="text-sm font-medium text-primary">
-          Plugins
+        <a href={`${base}/plugins`} className="text-sm font-medium text-primary hover:underline">
+          <span aria-hidden>← </span>Plugins
         </a>
-        <div className="mt-3">
+        <div className="mt-2">
           <PageHeader
-            level={2}
             title={row.label}
             description={plugin.hooks.adminPage?.description ?? row.description}
           />

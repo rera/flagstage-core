@@ -1,4 +1,4 @@
-import { Button, PageHeader, fieldClass } from "@flagstage/ui";
+import { Button, PageHeader, SettingsSection, fieldClass } from "@flagstage/ui";
 import { zoneTitle } from "@flagstage/publish/when";
 import { can } from "@flagstage/core";
 
@@ -6,7 +6,6 @@ import { updateSiteTimeZoneAction } from "../../../../../../../src/actions";
 import { requireSite } from "../../../../../../../src/guard";
 import { Page } from "../../../../../../../src/page";
 import { SiteSettingsNav } from "../../../../../../../src/site-settings-nav";
-import { SiteIdentity } from "../../../../../../../src/site-nav";
 
 const ZONES = [
   "America/Los_Angeles",
@@ -42,37 +41,35 @@ export default async function SiteSettingsPage({
   });
   return (
     <Page>
-      <div className="space-y-4">
-        <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
-      </div>
+      <PageHeader title="Settings" description={`Settings for ${found.name}.`} />
       <SiteSettingsNav base={`/a/${accountSlug}/sites/${found.id}`} current="settings" />
-      <PageHeader
-        level={2}
-        title="Site settings"
-        description={`${found.name} uses ${zoneTitle(found.timeZone)} for scheduled publishes.`}
-      />
       {query.error ? (
         <p className="text-sm text-destructive">That time zone was not recognized.</p>
       ) : null}
-      {canManage ? (
-        <form action={updateSiteTimeZoneAction} className="max-w-md space-y-4">
-          <input type="hidden" name="siteId" value={found.id} />
-          <input type="hidden" name="accountId" value={found.accountId} />
-          <label className="block space-y-2 text-sm font-medium">
-            Time zone
-            <select name="timeZone" defaultValue={found.timeZone} className={fieldClass}>
-              {zones.map((zone) => (
-                <option key={zone} value={zone}>
-                  {zoneTitle(zone)} ({zone})
-                </option>
-              ))}
-            </select>
-          </label>
-          <Button type="submit">Save time zone</Button>
-        </form>
-      ) : (
-        <p className="text-sm text-muted-foreground">{zoneTitle(found.timeZone)}</p>
-      )}
+      <SettingsSection
+        title="Time zone"
+        description={`${found.name} uses ${zoneTitle(found.timeZone)} for scheduled publishes.`}
+      >
+        {canManage ? (
+          <form action={updateSiteTimeZoneAction} className="space-y-4">
+            <input type="hidden" name="siteId" value={found.id} />
+            <input type="hidden" name="accountId" value={found.accountId} />
+            <label className="block space-y-2 text-sm font-medium">
+              Time zone
+              <select name="timeZone" defaultValue={found.timeZone} className={fieldClass}>
+                {zones.map((zone) => (
+                  <option key={zone} value={zone}>
+                    {zoneTitle(zone)} ({zone})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Button type="submit">Save time zone</Button>
+          </form>
+        ) : (
+          <p className="text-sm text-muted-foreground">{zoneTitle(found.timeZone)}</p>
+        )}
+      </SettingsSection>
     </Page>
   );
 }
