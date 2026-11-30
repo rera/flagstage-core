@@ -86,6 +86,7 @@ import { installedImporters } from "./installed-importers";
 import { edgeRulesCheck, publishDraftFor } from "./publish-draft";
 import { ownerChoices } from "./roster";
 import { deleteSite } from "./site-delete";
+import { liveHost } from "./site-host";
 
 async function allowedSite(principal: Principal, siteId: string, action: Action) {
   const rows = await database().select().from(site).where(eq(site.id, siteId)).limit(1);
@@ -120,12 +121,6 @@ async function siteHref(siteId: string, rest = "") {
   const slug = await accountSlugFor(accountId);
   if (!slug) return "/";
   return `/a/${slug}/sites/${siteId}${rest}`;
-}
-
-function liveHost(slug: string) {
-  const config = loadConfig();
-  const domain = config.NODE_ENV === "production" ? config.product?.domain : undefined;
-  return domain ? `${slug}.${domain}` : `${slug}.localhost`;
 }
 
 async function publishHostMap(

@@ -8,6 +8,7 @@ import { DeleteSiteForm } from "../../../../../../../src/delete-site-form";
 import { Page } from "../../../../../../../src/page";
 import { SiteSettingsNav } from "../../../../../../../src/site-settings-nav";
 import { SiteIdentity } from "../../../../../../../src/site-nav";
+import { liveHost } from "../../../../../../../src/site-host";
 
 const ZONES = [
   "America/Los_Angeles",
@@ -44,7 +45,7 @@ export default async function SiteSettingsPage({
   return (
     <Page>
       <div className="space-y-4">
-        <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
+        <SiteIdentity name={found.name} status={found.status} host={liveHost(found.slug)} />
       </div>
       <SiteSettingsNav base={`/a/${accountSlug}/sites/${found.id}`} current="settings" />
       <PageHeader

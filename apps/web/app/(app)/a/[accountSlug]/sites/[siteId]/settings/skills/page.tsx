@@ -6,6 +6,7 @@ import { SiteSettingsNav } from "../../../../../../../../src/site-settings-nav";
 import { SiteIdentity } from "../../../../../../../../src/site-nav";
 import { listSiteSkills } from "../../../../../../../../src/skill-save";
 import { SkillList } from "../../../../../../../../src/skills-ui";
+import { liveHost } from "../../../../../../../../src/site-host";
 
 export default async function SiteSkillsPage({
   params
@@ -18,7 +19,7 @@ export default async function SiteSkillsPage({
   const base = `/a/${accountSlug}/sites/${found.id}`;
   return (
     <Page>
-      <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
+      <SiteIdentity name={found.name} status={found.status} host={liveHost(found.slug)} />
       <SiteSettingsNav base={base} current="skills" />
       <PageHeader
         level={2}

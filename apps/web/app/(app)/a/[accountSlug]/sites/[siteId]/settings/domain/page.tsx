@@ -19,9 +19,9 @@ import {
   readDraftPluginsFile,
   readLivePluginsFile
 } from "../../../../../../../../src/plugin-config";
-import { liveHost } from "../../../../../../../../src/publish-draft";
 import { SiteSettingsNav } from "../../../../../../../../src/site-settings-nav";
 import { SiteIdentity } from "../../../../../../../../src/site-nav";
+import { liveHost } from "../../../../../../../../src/site-host";
 
 const lead = "How visitors reach this site: its DNS records, routes to other apps, and redirects.";
 
@@ -56,7 +56,7 @@ export default async function DomainPage({
   const header = (
     <>
       <div className="space-y-4">
-        <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
+        <SiteIdentity name={found.name} status={found.status} host={liveHost(found.slug)} />
       </div>
       <SiteSettingsNav base={siteBase} current="domain" />
     </>
