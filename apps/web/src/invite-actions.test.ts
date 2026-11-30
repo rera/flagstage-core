@@ -56,7 +56,7 @@ vi.mock("@flagstage/core", async (original) => ({
   loadGrants: mocks.grants
 }));
 
-const { acceptInviteAction, signInWithPassword, requestPasswordReset } = await import("./actions");
+const { acceptInviteAction, signInWithPassword } = await import("./actions");
 
 async function outcome(run: () => Promise<unknown>) {
   try {
@@ -143,12 +143,5 @@ describe("signing in with a return path", () => {
       signInWithPassword(form({ ...credentials, next: "/invitations/tok" }))
     );
     expect(to).toBe("/sign-in?next=%2Finvitations%2Ftok&error=1");
-  });
-
-  it("keeps the return path after a password reset", async () => {
-    const to = await outcome(() =>
-      requestPasswordReset(form({ email: "nobody@example.com", next: "/invitations/tok" }))
-    );
-    expect(to).toBe("/sign-in?next=%2Finvitations%2Ftok&reset=1");
   });
 });

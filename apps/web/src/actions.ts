@@ -9,14 +9,11 @@ import { redirect } from "next/navigation";
 
 import {
   BRAND_IMAGE_MAX_BYTES,
-  brandedEmailHtml,
   emitFailure,
   failureLogger,
   isFargateTaskSize,
-  loadConfig,
-  mailFrom
+  loadConfig
 } from "@flagstage/config";
-import { setUserPassword } from "@flagstage/auth";
 import {
   acceptInvitation,
   BrandSettingsError,
@@ -34,7 +31,6 @@ import {
   type Principal
 } from "@flagstage/core";
 import { importRun, message, site, thread, user } from "@flagstage/db";
-import { sendEmail } from "@flagstage/forms";
 import { approveImport, getImporter } from "@flagstage/importer";
 import { startImport, startTurn } from "./dispatch";
 import { createBlobStore, livePrefix } from "@flagstage/storage";
@@ -73,7 +69,6 @@ import {
 
 import { ACCOUNT_COOKIE, SITE_COOKIE } from "./account-cookie";
 import { getAuth } from "./auth";
-import { brandNow } from "./brand";
 import { applyAuthResponse } from "./cookies";
 import { database, landingPath, requirePrincipal, requireSession } from "./guard";
 import { safeReturnPath, signInHref } from "./return-path";
@@ -89,26 +84,6 @@ async function allowedSite(principal: Principal, siteId: string, action: Action)
     return null;
   }
   return found;
-}
-
-async function deliver(
-  to: string,
-  subject: (brandName: string) => string,
-  text: (brandName: string) => string
-) {
-  const config = loadConfig();
-  const region = config.product?.region ?? config.S3_REGION;
-  if (!config.MAIL_FROM || !region) return;
-  const brand = await brandNow();
-  const body = text(brand.name);
-  await sendEmail({
-    region,
-    from: mailFrom(config.MAIL_FROM, brand),
-    to: [to],
-    subject: subject(brand.name),
-    text: body,
-    html: brandedEmailHtml({ brand, origin: config.APP_URL, text: body })
-  }).catch(() => undefined);
 }
 
 function appUrl() {
@@ -233,24 +208,6 @@ export async function signOut() {
   );
   await applyAuthResponse(response);
   redirect("/sign-in");
-}
-
-export async function requestPasswordReset(formData: FormData) {
-  const email = String(formData.get("email") ?? "")
-    .trim()
-    .toLowerCase();
-  try {
-    const reset = await setUserPassword(database(), { email });
-    await deliver(
-      reset.email,
-      (name) => `Your new ${name} password`,
-      (name) => `Your new ${name} password is ${reset.password}`
-    );
-  } catch {
-    // The response is the same when the address is unknown.
-  }
-  const next = nextPath(formData, "");
-  redirect(`${signInHref(next)}${next ? "&" : "?"}reset=1`);
 }
 
 export async function createAccountAction(formData: FormData) {
