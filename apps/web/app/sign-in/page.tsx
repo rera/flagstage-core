@@ -26,6 +26,7 @@ export default async function SignInPage({
               variant="auth"
               name={brand.name}
               logoSrc={brand.logoUrl}
+              mark={brand.mark}
               showName={brand.showName}
             />
             <div className="space-y-2">

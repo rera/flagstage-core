@@ -9,6 +9,7 @@ import { redirect } from "next/navigation";
 
 import {
   BRAND_IMAGE_MAX_BYTES,
+  brandedEmailHtml,
   emitFailure,
   failureLogger,
   loadConfig,
@@ -88,17 +89,23 @@ async function allowedSite(principal: Principal, siteId: string, action: Action)
   return found;
 }
 
-async function deliver(to: string, subject: string, text: (brandName: string) => string) {
+async function deliver(
+  to: string,
+  subject: (brandName: string) => string,
+  text: (brandName: string) => string
+) {
   const config = loadConfig();
   const region = config.product?.region ?? config.S3_REGION;
   if (!config.MAIL_FROM || !region) return;
   const brand = await brandNow();
+  const body = text(brand.name);
   await sendEmail({
     region,
     from: mailFrom(config.MAIL_FROM, brand),
     to: [to],
-    subject,
-    text: text(brand.name)
+    subject: subject(brand.name),
+    text: body,
+    html: brandedEmailHtml({ brand, origin: config.APP_URL, text: body })
   }).catch(() => undefined);
 }
 
@@ -233,7 +240,7 @@ export async function requestPasswordReset(formData: FormData) {
     const reset = await setUserPassword(database(), { email });
     await deliver(
       reset.email,
-      "Your new password",
+      (name) => `Your new ${name} password`,
       (name) => `Your new ${name} password is ${reset.password}`
     );
   } catch {
@@ -735,6 +742,8 @@ export async function saveBrandAction(formData: FormData) {
     await updateBrandSettings(database(), createBlobStore(loadConfig()), principal, {
       productName: String(formData.get("productName") ?? ""),
       hideWordmark: formData.get("hideWordmark") === "on",
+      primaryColor: String(formData.get("primaryColor") ?? ""),
+      accentColor: String(formData.get("accentColor") ?? ""),
       logo,
       removeLogo: formData.get("removeLogo") === "on",
       favicon,

@@ -1,3 +1,5 @@
+import { deflateSync } from "node:zlib";
+
 import { expect, test, type Page } from "@playwright/test";
 
 const password = "e2e-password-e2e-password";
@@ -8,6 +10,39 @@ const png = Buffer.from(
   "base64"
 );
 const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+
+function crc32(bytes: Buffer) {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? 0xedb88320 ^ (crc >>> 1) : crc >>> 1;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function chunk(type: string, data: Buffer) {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length);
+  const body = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(body));
+  return Buffer.concat([length, body, crc]);
+}
+
+function solidPng(width: number, height: number) {
+  const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(width * 3, 0x7a)]);
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8;
+  header[9] = 2;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(Buffer.concat(Array.from({ length: height }, () => row)))),
+    chunk("IEND", Buffer.alloc(0))
+  ]);
+}
 
 async function signIn(page: Page, email: string) {
   await page.goto("/sign-in");
@@ -163,5 +198,179 @@ test("an SVG or oversize upload is refused and nothing changes", async ({ page }
     await expect(page).toHaveTitle("Flagstage Core");
   } finally {
     await resetBrand(page);
+  }
+});
+
+async function saveBrand(
+  page: Page,
+  fields: { name?: string; logo?: Buffer; primary?: string; accent?: string }
+) {
+  await page.goto("/admin/settings/brand");
+  await page.getByLabel("Product name").fill(fields.name ?? "");
+  if (fields.logo) {
+    await page.getByLabel("Logo", { exact: true }).setInputFiles({
+      name: "logo.png",
+      mimeType: "image/png",
+      buffer: fields.logo
+    });
+  }
+  await page.getByLabel("Primary color (optional)").fill(fields.primary ?? "");
+  await page.getByLabel("Accent color (optional)").fill(fields.accent ?? "");
+  // The browser's own pattern check would stop a bad color before it reaches the server.
+  await page
+    .locator("form:has(#productName)")
+    .evaluate((form: HTMLFormElement) => (form.noValidate = true));
+  await Promise.all([
+    page.waitForURL(/[?&](error|saved)=/),
+    page.getByRole("button", { name: "Save" }).click()
+  ]);
+}
+
+test("a wide wordmark and a square mark both stay inside the logo slot", async ({
+  page,
+  browser
+}) => {
+  await signIn(page, "e2e@example.com");
+  try {
+    for (const [width, height] of [
+      [400, 80],
+      [90, 90],
+      [60, 300]
+    ] as const) {
+      await saveBrand(page, { name: "Acme Sites", logo: solidPng(width, height) });
+      await expect(page.locator("p[role='status']")).toHaveText("Branding saved.");
+
+      const anon = await browser.newContext({ baseURL });
+      try {
+        const signedOut = await anon.newPage();
+        await signedOut.goto("/sign-in");
+        const logo = signedOut.getByRole("link", { name: "Acme Sites" }).locator("img");
+        await expect(logo).toBeVisible();
+        await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.complete)).toBe(true);
+        const box = (await logo.boundingBox())!;
+        expect(box.height).toBeLessThanOrEqual(40.5);
+        expect(box.width).toBeLessThanOrEqual(224.5);
+        expect(box.width / box.height).toBeCloseTo(width / height, 1);
+      } finally {
+        await anon.close();
+      }
+
+      await page.goto("/a/harbor/sites");
+      const shell = page.getByRole("link", { name: "Acme Sites" }).first().locator("img");
+      await expect(shell).toBeVisible();
+      await expect.poll(() => shell.evaluate((img: HTMLImageElement) => img.complete)).toBe(true);
+      const box = (await shell.boundingBox())!;
+      expect(box.height).toBeLessThanOrEqual(40.5);
+      expect(box.width).toBeLessThanOrEqual(216.5);
+      expect(box.width / box.height).toBeCloseTo(width / height, 1);
+    }
+  } finally {
+    await resetBrand(page);
+  }
+});
+
+test("brand colors reach the design tokens, and a bad color changes nothing", async ({
+  page,
+  browser
+}) => {
+  const primary = async (target: Page) => {
+    await target.waitForLoadState("networkidle");
+    return target
+      .getByRole("button", { name: "Sign in" })
+      .evaluate((button) => getComputedStyle(button).backgroundColor);
+  };
+  const anon = await browser.newContext({ baseURL });
+  const signedOut = await anon.newPage();
+  await signedOut.goto("/sign-in");
+  const neutral = await primary(signedOut);
+  expect(neutral).not.toBe("rgb(122, 31, 162)");
+  await signIn(page, "e2e@example.com");
+  try {
+    await saveBrand(page, { primary: "#7A1FA2", accent: "#ffd400" });
+    await expect(page.locator("p[role='status']")).toHaveText("Branding saved.");
+    await signedOut.goto("/sign-in");
+    expect(await primary(signedOut)).toBe("rgb(122, 31, 162)");
+    expect(
+      await signedOut.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue("--brand-signal").trim()
+      )
+    ).toBe("#ffd400");
+
+    for (const [fields, message] of [
+      [{ primary: "red" }, "primary color was not saved"],
+      [{ primary: "#ffd400" }, "primary color was not saved"],
+      [{ accent: "#12" }, "accent color was not saved"]
+    ] as const) {
+      await saveBrand(page, fields);
+      await expect(page.locator("p[role='alert']")).toContainText(message);
+    }
+    await signedOut.goto("/sign-in");
+    expect(await primary(signedOut)).toBe("rgb(122, 31, 162)");
+
+    await resetBrand(page);
+    await signedOut.goto("/sign-in");
+    expect(await primary(signedOut)).toBe(neutral);
+  } finally {
+    await resetBrand(page);
+    await anon.close();
+  }
+});
+
+test("the document head, share card, and manifest use the saved name", async ({
+  page,
+  browser
+}) => {
+  const anon = await browser.newContext({ baseURL });
+  const visitor = await anon.newPage();
+  const meta = (name: string) =>
+    visitor.locator(`meta[property='${name}'], meta[name='${name}']`).first();
+  await visitor.goto("/sign-in");
+  await expect(visitor).toHaveTitle("Flagstage Core");
+  await expect(meta("og:site_name")).toHaveAttribute("content", "Flagstage");
+  expect((await (await visitor.request.get("/manifest.webmanifest")).json()).name).toBe(
+    "Flagstage Core"
+  );
+
+  await signIn(page, "e2e@example.com");
+  try {
+    await saveBrand(page, { name: "Acme Sites", logo: solidPng(120, 40) });
+    await expect(page.locator("p[role='status']")).toHaveText("Branding saved.");
+
+    for (const path of [
+      "/sign-in",
+      "/sign-in?reset=1",
+      "/sign-in?error=1",
+      "/bootstrap",
+      "/bootstrap?token=nope",
+      "/no-such-page",
+      "/a/no-such-account/sites"
+    ]) {
+      await visitor.goto(path);
+      await expect(visitor, path).toHaveTitle("Acme Sites");
+    }
+
+    await visitor.goto("/sign-in");
+    await expect(meta("og:site_name")).toHaveAttribute("content", "Acme Sites");
+    await expect(meta("og:title")).toHaveAttribute("content", "Acme Sites");
+    await expect(meta("twitter:title")).toHaveAttribute("content", "Acme Sites");
+    await expect(meta("application-name")).toHaveAttribute("content", "Acme Sites");
+    await expect(visitor.locator("link[rel='apple-touch-icon']")).toHaveAttribute(
+      "href",
+      /^\/brand\/logo\?v=[0-9a-f]{12}$/
+    );
+    await expect(visitor.locator("link[rel='icon']")).toHaveAttribute(
+      "href",
+      /^\/brand\/logo\?v=[0-9a-f]{12}$/
+    );
+    const manifest = await (await visitor.request.get("/manifest.webmanifest")).json();
+    expect(manifest).toMatchObject({ name: "Acme Sites", short_name: "Acme Sites" });
+    expect(manifest.icons[0].src).toMatch(/^\/brand\/logo\?v=[0-9a-f]{12}$/);
+    expect(JSON.stringify(manifest)).not.toContain("Flagstage");
+
+    await page.goto("/a/harbor/sites");
+    await expect(page).toHaveTitle("Acme Sites");
+  } finally {
+    await resetBrand(page);
+    await anon.close();
   }
 });

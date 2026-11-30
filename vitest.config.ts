@@ -1,6 +1,8 @@
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
+  // The app tsconfig keeps JSX for Next to compile. Tests that render a component need it compiled.
+  esbuild: { jsx: "automatic" },
   test: {
     environment: "node",
     include: ["packages/**/*.test.ts", "apps/**/*.test.ts", "script/**/*.test.ts"],

@@ -100,6 +100,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
     <AppShell
       name={brand.name}
       logoSrc={brand.logoUrl}
+      mark={brand.mark}
       showName={brand.showName}
       person={person}
       admin={admin}

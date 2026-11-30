@@ -16,6 +16,9 @@ const problems: Record<string, string> = {
   productName: `Use a product name of ${BRAND_NAME_MAX} characters or fewer, without line breaks, quotes, or < >.`,
   logo: `The logo was not saved. ${describeBrandImageRules("logo")}`,
   favicon: `The favicon was not saved. ${describeBrandImageRules("favicon")}`,
+  primaryColor:
+    "The primary color was not saved. Use a #rrggbb color that is readable on white, or leave it blank.",
+  accentColor: "The accent color was not saved. Use a #rrggbb color, or leave it blank.",
   unknown: "Branding was not saved. Try again."
 };
 
@@ -77,6 +80,7 @@ export default async function BrandSettingsPage({
           variant="auth"
           name={brand.name}
           logoSrc={brand.logoUrl}
+          mark={brand.mark}
           showName={brand.showName}
           href="/admin/settings/brand"
         />
@@ -109,6 +113,25 @@ export default async function BrandSettingsPage({
               />
             ) : null}
           </div>
+        ))}
+        {(["primary", "accent"] as const).map((kind) => (
+          <Field
+            key={kind}
+            id={`${kind}Color`}
+            name={`${kind}Color`}
+            label={kind === "primary" ? "Primary color (optional)" : "Accent color (optional)"}
+            defaultValue={saved[`${kind}Color`] ?? ""}
+            placeholder="#1f4d3a"
+            maxLength={7}
+            pattern="#[0-9a-fA-F]{6}"
+            autoComplete="off"
+            spellCheck={false}
+            hint={
+              kind === "primary"
+                ? "Buttons, links, and focus rings. Must be readable on white. Blank keeps the neutral default."
+                : "Highlights and hover washes. Blank keeps the neutral default."
+            }
+          />
         ))}
         <Check
           name="hideWordmark"

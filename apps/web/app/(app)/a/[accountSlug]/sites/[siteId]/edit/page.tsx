@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
+import type { Brand } from "@flagstage/config";
 import { Alert, BrandMark, Button, Textarea, t } from "@flagstage/ui";
 import { can } from "@flagstage/core";
 import { changeRequest, importRun, message, site, snapshot, thread } from "@flagstage/db";
@@ -24,13 +25,16 @@ type Report = {
   publishChecks?: Array<{ page: string; kind: string; detail: string }>;
 };
 
-function Thinking({ label, logoSrc }: { label: string; logoSrc: string | null }) {
+function Thinking({ label, brand }: { label: string; brand: Brand }) {
   return (
     <div className="mb-4 flex gap-3">
       <BrandMark
-        logoSrc={logoSrc}
+        logoSrc={brand.logoUrl}
+        mark={brand.mark}
+        name={brand.name}
         background="bg-[#14161a]"
         className="size-[30px] rounded-[9px]"
+        logoClassName="max-h-[30px] max-w-[30px]"
         markClassName="size-7"
       />
       <p className="thinking-label pt-1 text-[14.5px] font-medium">{label}</p>
@@ -233,7 +237,7 @@ export default async function SitePage({
             ) : null}
             {working ? (
               <>
-                <Thinking label={t("chat.working")} logoSrc={brand.logoUrl} />
+                <Thinking label={t("chat.working")} brand={brand} />
                 <Steps items={[{ id: "draft", label: "Updating the draft", state: "active" }]} />
               </>
             ) : null}
@@ -248,8 +252,11 @@ export default async function SitePage({
                     {you ? null : (
                       <BrandMark
                         logoSrc={brand.logoUrl}
+                        mark={brand.mark}
+                        name={brand.name}
                         background="bg-[#14161a]"
                         className="size-[30px] rounded-[9px]"
+                        logoClassName="max-h-[30px] max-w-[30px]"
                         markClassName="size-7"
                       />
                     )}

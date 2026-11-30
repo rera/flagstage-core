@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { and, eq, inArray } from "drizzle-orm";
 
-import { loadConfig, mailFrom } from "@flagstage/config";
+import { brandedEmailHtml, loadConfig, mailFrom } from "@flagstage/config";
 import {
   can,
   createInvitation,
@@ -99,12 +99,14 @@ async function mail(to: string, link: string) {
   const region = config.product?.region ?? config.S3_REGION;
   if (!config.MAIL_FROM || !region) return;
   const brand = await brandNow();
+  const text = `Open this link to join ${brand.name}:\n${link}`;
   await sendEmail({
     region,
     from: mailFrom(config.MAIL_FROM, brand),
     to: [to],
     subject: `You are invited to ${brand.name}`,
-    text: `Open this link to join ${brand.name}:\n${link}`
+    text,
+    html: brandedEmailHtml({ brand, origin: config.APP_URL, text })
   }).catch(() => undefined);
 }
 
