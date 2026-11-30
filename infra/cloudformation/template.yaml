@@ -162,9 +162,9 @@ Resources:
         - !Sub "*.${Domain}"
       ValidationMethod: DNS
       DomainValidationOptions:
+        # ACM validates a name and its wildcard with one CNAME. Listing both makes
+        # CloudFormation write that record twice in one Route 53 change batch.
         - DomainName: !Ref Domain
-          HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
-        - DomainName: !Sub "*.${Domain}"
           HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
 
   Vpc:
