@@ -28,7 +28,12 @@ import { t } from "@flagstage/ui";
 
 import { editor } from "./dispatch";
 import { database } from "./guard";
-import { edgeRulesCheck, invalidateLive, publishEdgeRedirects, publishHostMap } from "./publish-edge";
+import {
+  edgeRulesCheck,
+  invalidateLive,
+  publishEdgeRedirects,
+  publishHostMap
+} from "./publish-edge";
 import { isPublishStep, publishStepLabel } from "./publish-steps";
 import { liveHost } from "./site-host";
 
