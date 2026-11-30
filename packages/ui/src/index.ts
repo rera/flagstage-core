@@ -1,7 +1,7 @@
 export { Alert } from "./alert";
-export { AppBrand } from "./app-brand";
+export { AppBrand, BrandMark } from "./app-brand";
+export type { BrandMarkKind } from "./app-brand";
 export { Badge } from "./badge";
-export { brandTokens, contrastRatio } from "./brand-tokens";
 export { Button, buttonVariants } from "./button";
 export { Card } from "./card";
 export { cn } from "./cn";

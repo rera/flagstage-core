@@ -6,7 +6,7 @@ const shared = {
   target: "node22",
   format: "esm",
   banner: {
-    js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
+    js: "import { createRequire as __bundleCreateRequire } from 'node:module'; const require = __bundleCreateRequire(import.meta.url);"
   },
   // Sharp is a native module. The image installs it beside the bundles. Playwright
   // finds its browser through its own package files, so it stays a real package too.

@@ -10,9 +10,12 @@ The core Dockerfile copies the repository's own `flagstage.config.json` and `bra
 | -------------------------- | ------------------------------------------------------------------- |
 | Config                     | `FLAGSTAGE_CONFIG`, an absolute path to the file                    |
 | Brand logo (`brand.logo`)  | Relative to the config file. It cannot point outside that directory |
+| Favicon (`brand.favicon`)  | Same rule as the logo                                               |
 | Plugin modules (`plugins`) | Relative to the config file, or a package name installed beside it  |
 
 The web container, the import task, the chat Lambda, and the `flagstage` CLI all read the same variable, so one `ENV` line covers them. A missing or invalid file stops the process at start with the file named in the message.
+
+A platform admin can override the name, logo, and favicon in the app. See [Branding](branding.md) for the order.
 
 ## The overlay
 

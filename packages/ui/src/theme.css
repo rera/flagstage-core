@@ -1,7 +1,7 @@
 /*
  * Light-only product tokens. Surfaces are near-gray so any brand color sits on them cleanly; the
  * brand is the logo plus an optional primary color. A white-label install overrides only
- * --primary, --primary-foreground, --primary-text and --ring (see brandTokens in brand-tokens.ts).
+ * --primary, --primary-foreground and --ring (see resolveBrand in @flagstage/config).
  * No dark theme.
  */
 
@@ -32,7 +32,6 @@
   --border: oklch(0.9 0.004 265);
   --input: oklch(0.6 0.01 265);
   --ring: oklch(0.4 0.1 265);
-  --primary-text: var(--primary);
   --primary-tint: color-mix(in oklch, var(--primary) 9%, white);
   --chart-1: oklch(0.45 0.1 265);
   --chart-2: oklch(0.55 0.1 195);

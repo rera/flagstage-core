@@ -8,8 +8,8 @@ import { inArray } from "drizzle-orm";
 import { ACCOUNT_COOKIE, SIDEBAR_COOKIE } from "./account-cookie";
 import { AppShell, type ShellAccount } from "./app-shell";
 import { signOut } from "./actions";
+import { currentBrand } from "./brand";
 import { currentSession } from "./auth";
-import { chromeBrand } from "./chrome-brand";
 import { accountHome, database, visibleAccounts } from "./guard";
 
 export async function ShellFrame({ children }: { children: ReactNode }) {
@@ -21,7 +21,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
       </main>
     );
   }
-  const { name, logoSrc } = chromeBrand();
+  const brand = await currentBrand();
   let admin = false;
   let accounts: ShellAccount[] = [];
   let canEdit = false;
@@ -101,8 +101,10 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
   const person = session?.user?.name || session?.user?.email || "";
   return (
     <AppShell
-      name={name}
-      logoSrc={logoSrc}
+      name={brand.name}
+      logoSrc={brand.logoUrl}
+      mark={brand.mark}
+      showName={brand.showName}
       person={person}
       email={session?.user?.email ?? undefined}
       admin={admin}

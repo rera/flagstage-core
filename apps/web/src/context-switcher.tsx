@@ -228,7 +228,7 @@ export function ContextSwitcher({
                           setOpen(false);
                           onNewSite(account);
                         }}
-                        className={cn(rowClass, "font-medium text-[var(--primary-text)]")}
+                        className={cn(rowClass, "font-medium text-primary")}
                       >
                         <NavIcon name="plus" />
                         <span className="min-w-0 flex-1 truncate">New site</span>

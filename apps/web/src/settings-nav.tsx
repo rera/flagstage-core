@@ -8,7 +8,8 @@ import { tabLinkClass, tabNavClass } from "./tab-nav";
 const links = [
   { id: "install", href: "/admin/settings", label: "This install" },
   { id: "importer", href: "/admin/settings/importer", label: "Importer" },
-  { id: "editor", href: "/admin/settings/editor", label: "Editor" }
+  { id: "editor", href: "/admin/settings/editor", label: "Editor" },
+  { id: "brand", href: "/admin/settings/brand", label: "Branding" }
 ] as const;
 
 export type SettingsTab = (typeof links)[number]["id"];

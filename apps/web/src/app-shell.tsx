@@ -3,13 +3,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
-import { AppBrand, FlagstageMark, buttonVariants, cn } from "@flagstage/ui";
+import { BrandMark, buttonVariants, cn, type BrandMarkKind } from "@flagstage/ui";
 
 import { SIDEBAR_COOKIE } from "./account-cookie";
 import { ownerChoicesAction } from "./actions";
 import { ContextSwitcher, type SwitcherAccount } from "./context-switcher";
 import { NavIcon } from "./nav-icon";
 import { NewSiteDialog } from "./new-site-dialog";
+import { SidebarBrand } from "./sidebar-brand";
 import { UserMenu, type UserMenuLink } from "./user-menu";
 
 /**
@@ -84,7 +85,7 @@ function NavLink({
         current && "bg-[var(--primary-tint)] font-semibold text-foreground"
       )}
     >
-      <span className={cn("shrink-0", current && "text-[var(--primary-text)]")}>
+      <span className={cn("shrink-0", current && "text-primary")}>
         <NavIcon name={icon} />
       </span>
       <span className={rail ? "md:sr-only" : undefined}>{label}</span>
@@ -100,6 +101,8 @@ function NavLink({
 export function AppShell({
   name,
   logoSrc,
+  mark: markInitial,
+  showName = true,
   person,
   email,
   admin,
@@ -115,6 +118,8 @@ export function AppShell({
 }: {
   name: string;
   logoSrc?: string | null;
+  mark?: BrandMarkKind;
+  showName?: boolean;
   person: string;
   email?: string;
   admin: boolean;
@@ -219,6 +224,7 @@ export function AppShell({
     { href: "/admin/settings", label: "Settings", icon: "settings" }
   ];
   const rail = collapsed && !open;
+  const mark: BrandMarkKind = logoSrc ? "logo" : (markInitial ?? "flagstage");
   const close = () => setOpen(false);
   const siteLabel = currentSite?.name ?? (current ? "All sites" : "");
   async function startNewSite(account: ShellAccount) {
@@ -245,24 +251,7 @@ export function AppShell({
         )}
       >
         <div className={cn("px-4 pt-5 pb-2", rail && "md:px-2")}>
-          {rail ? (
-            <a href={home} aria-label={name} className="hidden justify-center rounded-md md:flex">
-              {logoSrc ? (
-                <img
-                  src={logoSrc}
-                  alt=""
-                  className="block h-auto max-h-9 w-auto max-w-9 object-contain"
-                />
-              ) : (
-                <span className="grid size-9 place-items-center overflow-hidden rounded-[9px] bg-[#111620]">
-                  <FlagstageMark className="size-9" />
-                </span>
-              )}
-            </a>
-          ) : null}
-          <div className={rail ? "md:hidden" : undefined}>
-            <AppBrand name={name} logoSrc={logoSrc} href={home} />
-          </div>
+          <SidebarBrand href={home} name={name} logoSrc={logoSrc} mark={mark} rail={rail} />
         </div>
         <div className={cn("px-3 pb-2", rail && "md:hidden")}>
           {adminMode ? (
@@ -271,7 +260,7 @@ export function AppShell({
               <a
                 href={backHref || "/sites"}
                 onClick={close}
-                className="mt-0.5 inline-block text-[13px] font-medium text-[var(--primary-text)] hover:underline"
+                className="mt-0.5 inline-block text-[13px] font-medium text-primary hover:underline"
               >
                 Back to sites
               </a>
@@ -418,24 +407,23 @@ export function AppShell({
             Menu
           </button>
           <a href={home} aria-label={name} className="shrink-0">
-            {logoSrc ? (
-              <img
-                src={logoSrc}
-                alt=""
-                className="block h-auto max-h-8 w-auto max-w-[120px] object-contain"
-              />
-            ) : (
-              <span className="grid size-8 place-items-center overflow-hidden rounded-lg bg-[#111620]">
-                <FlagstageMark className="size-8" />
-              </span>
-            )}
+            <BrandMark
+              logoSrc={logoSrc}
+              mark={mark}
+              name={name}
+              className="size-8 rounded-lg"
+              logoClassName="max-h-8 max-w-[9rem]"
+              markClassName="size-8"
+            />
           </a>
           <span className="min-w-0 truncate text-sm font-semibold">
             {adminMode
               ? "Platform admin"
               : current
                 ? `${accounts.length >= 2 || admin ? `${current.name} › ` : ""}${siteLabel}`
-                : name}
+                : showName
+                  ? name
+                  : ""}
           </span>
         </header>
         <main id="content" className="flex min-h-0 flex-1 flex-col">
