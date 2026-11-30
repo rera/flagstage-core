@@ -17,6 +17,7 @@
   "sites.name": "Site name",
   "sites.url": "Site address",
   "sites.account": "Account",
+  "sites.hostmapFailed": "The site was published, but its address could not be updated at the edge. Ask an administrator to check the server log.",
   "sites.failed": "The import did not finish. Check the address and try again.",
   "sites.fidelity": "What did not come across",
   "sites.missing": "Missing",

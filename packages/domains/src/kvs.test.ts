@@ -3,9 +3,11 @@ import {
   ListKeysCommand,
   UpdateKeysCommand
 } from "@aws-sdk/client-cloudfront-keyvaluestore";
+import { Readable } from "node:stream";
+
 import { describe, expect, it } from "vitest";
 
-import { KEY_VALUE_UPDATE_BATCH, cloudfrontKeyValueBatch } from "./kvs";
+import { KEY_VALUE_UPDATE_BATCH, cloudfrontKeyValueBatch, createKeyValueStoreClient } from "./kvs";
 
 describe("cloudfront key value batch", () => {
   it("pages the list and updates at most 50 keys at a time", async () => {
@@ -55,5 +57,34 @@ describe("cloudfront key value batch", () => {
     expect((updates[1]?.input.Puts as unknown[]).length).toBe(50);
     expect((updates[2]?.input.Puts as unknown[]).length).toBe(1);
     expect(updates[1]?.input.IfMatch).toBe("e1x");
+  });
+
+  it("signs key value store requests with SigV4a", async () => {
+    const client = createKeyValueStoreClient();
+    let authorization = "";
+    client.config.requestHandler = {
+      async handle(request: { headers: Record<string, string> }) {
+        authorization = request.headers.authorization ?? "";
+        return {
+          response: {
+            statusCode: 200,
+            headers: { "content-type": "application/json" },
+            body: Readable.from([JSON.stringify({ ETag: "e1", ItemCount: 0, TotalSizeInBytes: 0 })])
+          }
+        };
+      },
+      updateHttpClientConfig() {},
+      httpHandlerConfigs: () => ({})
+    } as never;
+    client.config.credentials = async () => ({
+      accessKeyId: "AKIAEXAMPLE",
+      secretAccessKey: "secret"
+    });
+    await client.send(
+      new DescribeKeyValueStoreCommand({
+        KvsARN: "arn:aws:cloudfront::123456789012:key-value-store/example"
+      })
+    );
+    expect(authorization).toContain("AWS4-ECDSA-P256-SHA256");
   });
 });

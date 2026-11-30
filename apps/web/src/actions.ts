@@ -70,7 +70,8 @@ import {
 import { ACCOUNT_COOKIE, SITE_COOKIE } from "./account-cookie";
 import { getAuth } from "./auth";
 import { applyAuthResponse } from "./cookies";
-import { database, landingPath, requirePrincipal } from "./guard";
+import { database, landingPath, requirePrincipal, requireSession } from "./guard";
+import { safeReturnPath, signInHref } from "./return-path";
 import { prepareContentfulImport, readContentfulForm } from "./contentful-import";
 import { failDeadImports } from "./import-task";
 import { retryImport } from "./import-retry";
@@ -153,9 +154,7 @@ async function invalidateLive(sync: LiveSync) {
 }
 
 function nextPath(formData: FormData, fallback: string) {
-  const next = String(formData.get("next") ?? "");
-  if (next.startsWith("/") && !next.startsWith("//") && !next.includes("://")) return next;
-  return fallback;
+  return safeReturnPath(formData.get("next"), fallback);
 }
 
 function failTo(formData: FormData, fallback: string, code = "1"): never {
@@ -177,13 +176,16 @@ export async function signInWithPassword(formData: FormData) {
     })
   );
   await applyAuthResponse(response);
-  if (!response.ok) redirect("/sign-in?error=1");
+  const next = nextPath(formData, "");
+  const failed = `${signInHref(next)}${next ? "&" : "?"}error=1`;
+  if (!response.ok) redirect(failed);
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
   const people = await database().select().from(user).where(eq(user.email, email)).limit(1);
   const person = people[0];
-  if (!person) redirect("/sign-in?error=1");
+  if (!person) redirect(failed);
+  if (next) redirect(next);
   const grants = await loadGrants(database(), person.id);
   const principal = {
     id: person.id,
@@ -221,15 +223,17 @@ export async function createAccountAction(formData: FormData) {
 }
 
 export async function acceptInviteAction(formData: FormData) {
-  const principal = await requirePrincipal();
+  const session = await requireSession();
+  if ((await loadGrants(database(), session.user.id)).disabled) redirect("/no-access");
   const invite = await acceptInvitation(
     database(),
     String(formData.get("token") ?? ""),
-    principal.id,
-    principal.email
+    session.user.id,
+    session.user.email
   );
+  if (invite.siteId) redirect(await siteHref(invite.siteId));
   const slug = await accountSlugFor(invite.accountId);
-  redirect(slug ? `/a/${slug}/sites` : await landingPath(principal));
+  redirect(slug ? `/a/${slug}/sites` : "/");
 }
 
 export async function setOrgRoleAction(formData: FormData) {
@@ -356,7 +360,12 @@ export async function approveSiteAction(formData: FormData) {
     beforeLive: edgeRulesCheck(siteId, liveHost(found.slug))
   });
   if (!published.ok) redirect(await siteHref(siteId, "/edit"));
-  await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
+  try {
+    await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
+  } catch (error) {
+    emitFailure(failureLogger("web"), "publish", { err: error, siteId }, "host mapping failed");
+    redirect(`${await siteHref(siteId)}?error=hostmap`);
+  }
   redirect(nextPath(formData, await siteHref(siteId)));
 }
 

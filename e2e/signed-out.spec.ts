@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 
 async function expectNoShell(page: Page) {
-  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await expect(page.getByTestId("user-menu")).toHaveCount(0);
   await expect(page.getByRole("complementary")).toHaveCount(0);
 }
 
@@ -68,7 +68,9 @@ test("a signed-in visitor to the home page still goes to their landing page", as
   await expect(page).toHaveURL(/\/admin\/accounts/);
   await page.goto("/");
   await expect(page).toHaveURL(/\/admin\/accounts/);
+  const account = page.getByTestId("user-menu");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  if (!(await account.isVisible()) && (await menu.isVisible())) await menu.click();
+  await account.click();
+  await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
 });

@@ -6,6 +6,7 @@ import { AppBrand, Alert, Button, Card, Field, t, type MessageKey } from "@flags
 import { currentBrand } from "../../../src/brand";
 import { database } from "../../../src/guard";
 import { resetPasswordAction } from "../../../src/profile-actions";
+import { safeReturnPath } from "../../../src/return-path";
 
 // The link is a credential, so the browser must not pass it on in a Referer header.
 export const metadata: Metadata = { referrer: "no-referrer", robots: { index: false } };
@@ -15,7 +16,7 @@ export default async function ResetPasswordPage({
   searchParams
 }: {
   params: Promise<{ token: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; next?: string }>;
 }) {
   const { token } = await params;
   const query = await searchParams;
@@ -52,6 +53,7 @@ export default async function ResetPasswordPage({
             <form action={resetPasswordAction} className="flex flex-col gap-4">
               {failed ? <Alert variant="destructive">{failed}</Alert> : null}
               <input type="hidden" name="token" value={token} />
+              <input type="hidden" name="next" value={safeReturnPath(query.next, "")} />
               <input
                 type="text"
                 name="username"
