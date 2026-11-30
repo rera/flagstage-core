@@ -396,7 +396,9 @@ export async function postMessage(input: {
   if (intent && currentSite) {
     if (!(await mayChangeTimelineRow(db, input.userId, "publish", currentSite))) {
       const reply = "You need publish access to this site to schedule a publish or take one down.";
-      await db.insert(message).values({ id: randomUUID(), threadId, author: "system", body: reply });
+      await db
+        .insert(message)
+        .values({ id: randomUUID(), threadId, author: "system", body: reply });
       return finish("open", reply);
     }
     if (intent.action === "publish") {
