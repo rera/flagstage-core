@@ -59,6 +59,19 @@ describe("public sign-up", () => {
   });
 });
 
+describe("Better Auth's own password endpoints", () => {
+  it.each(["change-password", "reset-password", "request-password-reset"])(
+    "closes %s, which would skip the password policy",
+    async (path) => {
+      const { auth } = await setup();
+      const response = await auth.handler(
+        post(path, { newPassword: "short", currentPassword: PASSWORD, token: "x" })
+      );
+      expect(response.status).toBe(404);
+    }
+  );
+});
+
 describe("first-admin bootstrap", () => {
   it("creates an admin who can sign in without the sign-up endpoint", async () => {
     const { db, auth } = await setup();

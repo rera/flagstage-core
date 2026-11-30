@@ -25,6 +25,9 @@ export function createAuth(input: CreateAuthInput) {
     secret: input.secret,
     baseURL: input.baseURL,
     trustedOrigins: input.trustedOrigins,
+    // Passwords are set only through the app's own reset, profile, and invitation actions, which
+    // apply the password policy. Better Auth's endpoints would accept any 8 to 128 characters.
+    disabledPaths: ["/change-password", "/reset-password", "/request-password-reset"],
     database: drizzleAdapter(input.database, {
       provider: "pg",
       camelCase: true,
