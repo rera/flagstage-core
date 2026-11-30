@@ -3,34 +3,49 @@ import { createHash } from "node:crypto";
 import {
   ASSET_MAP_PATH,
   emptyAssetMap,
-  parseAssetMap,
   serializeAssetMap,
   type AssetFile,
   type AssetMap
 } from "@flagstage/plugins";
 
-import { downloadAssets, type AssetRequest } from "./asset-download";
 import { imageSize } from "./image-size";
 import type { PreviousSource } from "./interface";
+import {
+  HOSTED_ROOT,
+  MediaDownloads,
+  hostedPath,
+  normalizeHosts,
+  trimMatch,
+  urlPattern,
+  type MediaResult
+} from "./media";
+import { mapMediaRefs, mediaRefsIn, type MediaKind } from "./media-refs";
 import type { CapturedFile, ImportResult, PageFetch } from "./types";
 
-export const HOSTED_ROOT = "assets/hosted";
+export { HOSTED_ROOT, hostedPath, normalizeHosts };
 
 const TEXT_FILE = /\.(?:html?|css|xml|rss|atom|json|txt|webmanifest)$/i;
-const FRAGMENT = /#.*$/;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const encoder = new TextEncoder();
 
 export type RehostOptions = {
   /** The imported site's address. Crawled images keep the address they had on it. */
   sourceUrl?: string;
-  /** Other hosts whose files are copied into the site. */
+  /** Hosts whose files are all copied into the site, as the site's settings name them. */
   hosts: readonly string[];
+  /** Hosts nothing is copied from. Wins over `hosts`. */
+  skipHosts?: readonly string[];
   fetchPage: PageFetch;
   /** The import's asset cap, counting files the importer already stored. */
   maxAssets: number;
   /** The previous snapshot's files. A file already in it is not downloaded again. */
   previous?: PreviousSource;
+  /**
+   * The downloads of this import, when the crawl already started them. Built
+   * from the same settings as the other options. Without it the asset step
+   * makes its own and downloads everything now.
+   */
+  media?: MediaDownloads;
 };
 
 export type RehostOutcome = {
@@ -39,68 +54,6 @@ export type RehostOutcome = {
   downloaded: number;
   reused: number;
 };
-
-/** Hostnames from settings, lowercase, with any scheme, port, or path removed. */
-export function normalizeHosts(values: readonly string[]): string[] {
-  const out = new Set<string>();
-  for (const value of values) {
-    const host = value
-      .trim()
-      .toLowerCase()
-      .replace(/^(?:https?:)?\/\//, "")
-      .replace(/[/?#].*$/, "");
-    if (/^[a-z0-9]([a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?$/.test(host)) out.add(host);
-  }
-  return [...out].sort();
-}
-
-function escapeRegex(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-function urlPattern(hosts: readonly string[]): RegExp {
-  const names = hosts.map(escapeRegex).join("|");
-  return new RegExp(`(?:https?:)?//(?:${names})(?![\\w.-])(?:/[^\\s"'<>()\\\\]*)?`, "gi");
-}
-
-/** Cuts a match back to the URL: no trailing punctuation, and no HTML-escaped quote after it. */
-function trimMatch(raw: string): string {
-  const cut = raw.search(/&(?:quot|apos|lt|gt|#0*39);/i);
-  return (cut < 0 ? raw : raw.slice(0, cut)).replace(/[.,;:!?]+$/, "");
-}
-
-function fetchUrl(raw: string): { key: string; fragment: string } | null {
-  const fragment = FRAGMENT.exec(raw)?.[0] ?? "";
-  const bare = raw.slice(0, raw.length - fragment.length).replaceAll("&amp;", "&");
-  const key = bare.startsWith("//") ? `https:${bare}` : bare;
-  try {
-    const url = new URL(key);
-    if (url.pathname === "/" && !url.search) return null;
-  } catch {
-    return null;
-  }
-  return { key, fragment };
-}
-
-function safeName(url: string): string {
-  let last = "";
-  try {
-    last = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() ?? "");
-  } catch {
-    last = "";
-  }
-  const cleaned = last
-    .normalize("NFKD")
-    .replace(/[^A-Za-z0-9._-]+/g, "-")
-    .replace(/^[-.]+|-+$/g, "");
-  return cleaned || "file";
-}
-
-/** A stable path for an address: the same URL is stored at the same path on every import. */
-export function hostedPath(url: string): string {
-  const id = createHash("sha256").update(url).digest("hex");
-  return `${HOSTED_ROOT}/${id}/${safeName(url)}`;
-}
 
 function sha256(body: Uint8Array): string {
   return createHash("sha256").update(body).digest("hex");
@@ -140,91 +93,123 @@ function describe(file: CapturedFile): AssetFile {
   };
 }
 
+function mediaKindOf(path: string): MediaKind | null {
+  if (/\.html?$/i.test(path)) return "html";
+  if (/\.css$/i.test(path)) return "css";
+  return null;
+}
+
 /**
  * The asset step every import runs, whatever the source.
  *
- * - Files on the `hosts` the site names are downloaded into the site under
- *   `assets/hosted/`. The path comes from the address, so a re-import writes
- *   the same path. Files with the same bytes are stored once.
- * - Every reference to those addresses is rewritten across pages, templates,
- *   includes, feeds, and stylesheets. An address that did not download is left
- *   as it was and listed in the report.
+ * - Media that pages, templates, and stylesheets load from any host is
+ *   downloaded into the site under `assets/hosted/`: `img`, `source`,
+ *   `video`, and `audio` sources, `srcset` and the lazy-loading `data-*`
+ *   attributes, a video's poster, share images and icons in the head, and
+ *   `url()` in styles. A link to another site is not media and is left alone.
+ *   Only responses that say they are an image, font, video, or audio file are
+ *   kept. Files from a host the site names in `hosts` are kept whatever they
+ *   are, other than active content, and are found wherever their address
+ *   appears. A host in `skipHosts` is never copied.
+ * - Every reference to a copied address is rewritten across pages, templates,
+ *   includes, feeds, and stylesheets, `srcset` entries and `data-*`
+ *   attributes included. An address that did not download is left as it was
+ *   and listed in the report.
  * - A file that the previous snapshot already has is read from it. It is not
  *   downloaded again.
  * - `.flagstage/assets.json` records old address to new path, and each image's
  *   size, for the Images plugin and for anything that wants to redirect old links.
  *
  * It does not need to know which importer made the result. An importer that
- * stores files itself can list them in `assetRewrites`.
+ * stores files itself can list them in `assetRewrites`, and one that keeps
+ * files on their host on purpose can list that host in `linkedHosts`.
  */
 export async function rehostAssets(
   result: ImportResult,
   options: RehostOptions
 ): Promise<RehostOutcome> {
-  const hosts = normalizeHosts(options.hosts);
-  const priorText = await options.previous?.(ASSET_MAP_PATH);
-  const prior = priorText ? parseAssetMap(decoder.decode(priorText)) : emptyAssetMap();
+  const media =
+    options.media ??
+    new MediaDownloads({
+      ...options,
+      maxAssets: Math.max(0, options.maxAssets - result.assets.length)
+    });
+  const prior = await media.priorMap();
+  const linked = new Set(normalizeHosts(result.linkedHosts ?? []));
+  for (const host of media.hosts) linked.delete(host);
+  const addressOf = (raw: string) => {
+    const found = media.address(raw);
+    if (!found) return null;
+    return linked.has(new URL(found.key).host) ? null : found;
+  };
 
   const texts = new Map<string, string>();
-  const wanted = new Map<string, string>();
-  if (hosts.length > 0) {
-    const pattern = urlPattern(hosts);
-    for (const file of [...result.pages, ...result.assets]) {
-      const text = textOf(file);
-      if (text === null) continue;
-      texts.set(file.path, text);
-      for (const match of text.matchAll(pattern)) {
-        const found = fetchUrl(trimMatch(match[0]));
-        if (found) wanted.set(found.key, hostedPath(found.key));
-      }
+  const wanted = new Set<string>();
+  const pattern = media.hosts.size > 0 ? urlPattern([...media.hosts]) : null;
+  for (const file of [...result.pages, ...result.assets]) {
+    const text = textOf(file);
+    if (text === null) continue;
+    texts.set(file.path, text);
+    for (const match of pattern ? text.matchAll(pattern) : []) {
+      const found = addressOf(trimMatch(match[0]).replaceAll("&amp;", "&"));
+      if (found) wanted.add(found.key);
+    }
+    const kind = mediaKindOf(file.path);
+    if (!kind) continue;
+    for (const raw of mediaRefsIn(text, kind)) {
+      const found = addressOf(raw);
+      if (found) wanted.add(found.key);
     }
   }
 
-  const keys = [...wanted.keys()].sort();
-  const reused = new Map<string, CapturedFile>();
-  if (options.previous) {
-    const previous = options.previous;
-    await mapLimited(keys, async (key) => {
-      const path = prior.urls[key];
-      if (!path) return;
-      const known = prior.files[path];
-      const body = known ? await previous(path.slice(1)) : null;
-      if (body && known && sha256(body) === known.sha256) {
-        reused.set(key, { path: path.slice(1), body, contentType: known.contentType });
-      }
-    });
-  }
-  const requests: AssetRequest[] = keys
-    .filter((key) => !reused.has(key))
-    .map((key) => ({ id: key, url: key, path: wanted.get(key) ?? hostedPath(key) }));
-  const fetched = await downloadAssets(requests, options.fetchPage, {
-    maxAssets: Math.max(0, options.maxAssets - result.assets.length - reused.size)
+  const keys = [...wanted].sort();
+  const outcomes = new Map<string, MediaResult>();
+  await mapLimited(keys, async (key) => {
+    outcomes.set(key, await media.request(key));
   });
-  const downloaded = new Map(fetched.files.map((file) => [file.path, file]));
 
+  let room = Math.max(0, options.maxAssets - result.assets.length);
+  let downloaded = 0;
+  let reused = 0;
   const stored = new Map<string, CapturedFile>();
   const bytesAt = new Map<string, string>();
   const target = new Map<string, string>();
+  const missingUrls: string[] = [];
   for (const key of keys) {
-    const file = reused.get(key) ?? downloaded.get(wanted.get(key) ?? "");
-    if (!file) continue;
+    const outcome = outcomes.get(key);
+    if (!outcome?.ok) {
+      if (outcome?.report !== false) missingUrls.push(key);
+      continue;
+    }
+    if (outcome.reused) reused += 1;
+    else downloaded += 1;
+    const file = outcome.file;
     const digest = sha256(file.body);
     const same = bytesAt.get(digest);
     if (same) {
       target.set(key, same);
       continue;
     }
+    if (room <= 0) {
+      missingUrls.push(key);
+      continue;
+    }
+    room -= 1;
     bytesAt.set(digest, file.path);
     stored.set(file.path, file);
     target.set(key, file.path);
   }
 
-  const pattern = hosts.length > 0 ? urlPattern(hosts) : null;
-  const rewrite = (text: string): string =>
+  const rewriteRef = (raw: string): string | null => {
+    const found = addressOf(raw);
+    const path = found ? target.get(found.key) : undefined;
+    return found && path ? `/${path}${found.fragment}` : null;
+  };
+  const rewriteNamed = (text: string): string =>
     pattern
       ? text.replace(pattern, (whole) => {
           const raw = trimMatch(whole);
-          const found = fetchUrl(raw);
+          const found = addressOf(raw.replaceAll("&amp;", "&"));
           const path = found ? target.get(found.key) : undefined;
           return found && path ? `/${path}${found.fragment}${whole.slice(raw.length)}` : whole;
         })
@@ -232,7 +217,8 @@ export async function rehostAssets(
   const rewriteFile = (file: CapturedFile): CapturedFile => {
     const text = texts.get(file.path);
     if (text === undefined) return file;
-    const next = rewrite(text);
+    const kind = mediaKindOf(file.path);
+    const next = rewriteNamed(kind ? mapMediaRefs(text, kind, rewriteRef) : text);
     return next === text ? file : { ...file, body: encoder.encode(next) };
   };
 
@@ -266,12 +252,11 @@ export async function rehostAssets(
           }
         ]
       : [];
-  const missingUrls = keys.filter((key) => !target.has(key));
 
   return {
     map,
-    downloaded: fetched.files.length,
-    reused: reused.size,
+    downloaded,
+    reused,
     result: {
       ...result,
       pages: [...pages.filter((file) => file.path !== ASSET_MAP_PATH), ...mapFile],

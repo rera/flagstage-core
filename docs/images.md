@@ -74,16 +74,17 @@ Every site has these defaults. To change them, use the Images page of the site's
 }
 ```
 
-| Setting       | Default                           | Meaning                                                                                                                                |
-| ------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `widths`      | `[480, 960, 1440]`                | Breakpoints in pixels. An image gets one size for each that is narrower than it, and its own width.                                    |
-| `quality`     | `75`                              | Quality of the copies, from 1 to 100. AVIF is encoded 20 lower, which looks the same at a smaller size. It is part of the file's name. |
-| `formats`     | `["avif", "webp"]`                | Modern formats to make, best first. Use `[]` to make only sizes in the original format.                                                |
-| `sizes`       | `(min-width: 960px) 960px, 100vw` | The `sizes` attribute for a generated `srcset`. An image that sets `width="300"` gets `(max-width: 300px) 100vw, 300px` instead.       |
-| `eager`       | `1`                               | How many images in the body of each page load right away.                                                                              |
-| `rehostHosts` | `[]`                              | Other hosts an import copies images from. The imported site's own host is always copied.                                               |
-| `providers`   | `[]`                              | Image hosts that resize from a URL parameter, as `{ host, param }`. Their images get a `srcset` and are not copied.                    |
-| `resizer`     | empty                             | An address with `{src}` and `{width}`. When set, stored images use that service and publish makes no copies of its own.                |
+| Setting       | Default                           | Meaning                                                                                                                                            |
+| ------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `widths`      | `[480, 960, 1440]`                | Breakpoints in pixels. An image gets one size for each that is narrower than it, and its own width.                                                |
+| `quality`     | `75`                              | Quality of the copies, from 1 to 100. AVIF is encoded 20 lower, which looks the same at a smaller size. It is part of the file's name.             |
+| `formats`     | `["avif", "webp"]`                | Modern formats to make, best first. Use `[]` to make only sizes in the original format.                                                            |
+| `sizes`       | `(min-width: 960px) 960px, 100vw` | The `sizes` attribute for a generated `srcset`. An image that sets `width="300"` gets `(max-width: 300px) 100vw, 300px` instead.                   |
+| `eager`       | `1`                               | How many images in the body of each page load right away.                                                                                          |
+| `rehostHosts` | `[]`                              | Hosts an import copies every file from, such as a file CDN. An import already copies the images, fonts, video, and audio pages load from any host. |
+| `skipHosts`   | `[]`                              | Hosts an import never copies from. Their media stays on the host.                                                                                  |
+| `providers`   | `[]`                              | Image hosts that resize from a URL parameter, as `{ host, param }`. Their images get a `srcset` and are not copied.                                |
+| `resizer`     | empty                             | An address with `{src}` and `{width}`. When set, stored images use that service and publish makes no copies of its own.                            |
 
 Set `"enabled": false` on the `images` entry to turn the whole pipeline off for a site. Pages are no longer rewritten. Sized copies that a page already names, such as those an import wrote into the source, are still published, so no image breaks.
 

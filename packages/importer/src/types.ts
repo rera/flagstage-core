@@ -117,6 +117,11 @@ export type ImportResult = {
    */
   assetRewrites?: Array<{ from: string; to: string }>;
   /**
+   * Hosts the importer left files on by choice, such as a CDN that resizes
+   * from a URL parameter. The asset step does not copy from them.
+   */
+  linkedHosts?: string[];
+  /**
    * Set when page and asset bytes were streamed under this prefix
    * (`files/` plus the storage path). `body` may be empty until read back.
    */

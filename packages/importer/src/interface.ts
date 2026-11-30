@@ -1,5 +1,6 @@
 import type { BlobStore } from "@flagstage/storage";
 
+import type { MediaScanner } from "./media";
 import type { ImportCaps, ImportResult, PageFetch, SkippedPage } from "./types";
 
 /** What the crawl is doing. The import row stores this for the progress UI. */
@@ -41,6 +42,13 @@ export type ImportOptions = {
   renderPage?: PageFetch;
   /** Workers for one crawl. Clamped to 1–20. Defaults to 6. */
   concurrency?: number;
+  /**
+   * Gets each page and stylesheet the crawl captures, right after it is read.
+   * Media on other hosts is downloaded then, while a signed address is still
+   * good, and the asset step reuses the files. Optional: without it the asset
+   * step downloads everything after the crawl.
+   */
+  media?: MediaScanner;
   /**
    * Settings for this importer, from `import_run.options.config`. Each importer
    * validates its own shape. Never put a secret here.
