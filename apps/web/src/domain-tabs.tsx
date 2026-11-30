@@ -34,6 +34,7 @@ import {
   updateRouteAction
 } from "./domain-actions";
 import { HostSelect } from "./host-select";
+import { tabLinkClass, tabNavClass } from "./tab-nav";
 import { Hostname } from "./hostname";
 
 export const DOMAIN_TABS = [
@@ -50,16 +51,13 @@ export function parseDomainTab(value: string | undefined): DomainTab {
 
 export function DomainTabNav({ base, current }: { base: string; current: DomainTab }) {
   return (
-    <nav className="flex flex-wrap gap-1 border-b border-border pb-2" aria-label="Domains">
+    <nav className={tabNavClass} aria-label="Domains">
       {DOMAIN_TABS.map((tab) => (
         <a
           key={tab.id}
           href={`${base}?tab=${tab.id}`}
           aria-current={tab.id === current ? "page" : undefined}
-          className={cn(
-            "rounded-[10px] px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground",
-            tab.id === current && "bg-[var(--wash)] font-semibold text-foreground"
-          )}
+          className={tabLinkClass(tab.id === current)}
         >
           {tab.label}
         </a>
@@ -109,7 +107,7 @@ function ApplyBar({
   return (
     <section
       aria-label="Apply changes"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-warning/40 bg-warning/10 px-4 py-3 text-sm"
     >
       <p className="min-w-0 flex-1">
         <span className="font-semibold">
@@ -224,7 +222,7 @@ export function DnsTab({
                 {domain.status}
               </Badge>
             </div>
-            <div className="overflow-hidden rounded-xl border border-[var(--line)]">
+            <div className="overflow-hidden rounded-[10px] border border-[var(--line)]">
               {records.map((record) => (
                 <div
                   key={`${record.type}${record.name}${record.value}`}
@@ -305,7 +303,7 @@ export function RoutingTab({
         />
       ) : null}
       {summary.rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+        <p className="rounded-[10px] border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
           No routes yet. Every path is served from the site.
         </p>
       ) : (
@@ -415,7 +413,7 @@ export function RoutingTab({
         <form
           action={addRouteAction}
           aria-label="Add route"
-          className="grid items-end gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-[1fr_1.4fr_auto]"
+          className="grid items-end gap-3 rounded-[10px] border border-border bg-card shadow-sm p-4 sm:grid-cols-[1fr_1.4fr_auto]"
         >
           <Hidden scope={scope} tab="routing" host={host} />
           <Field
@@ -527,7 +525,7 @@ export function RedirectsTab({
         />
       ) : null}
       {summary.rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
+        <p className="rounded-[10px] border border-dashed border-border px-4 py-6 text-sm text-muted-foreground">
           No redirects yet.
         </p>
       ) : (
@@ -619,7 +617,7 @@ export function RedirectsTab({
         <form
           action={addRedirectAction}
           aria-label="Add redirect"
-          className="grid items-end gap-3 rounded-xl border border-border bg-card p-4 sm:grid-cols-[1fr_1fr_8rem_auto]"
+          className="grid items-end gap-3 rounded-[10px] border border-border bg-card shadow-sm p-4 sm:grid-cols-[1fr_1fr_8rem_auto]"
         >
           <Hidden scope={scope} tab="redirects" />
           <Field
@@ -644,7 +642,7 @@ export function RedirectsTab({
           + Add redirect
         </a>
       )}
-      <details className="rounded-xl border border-border bg-card px-4 py-3">
+      <details className="rounded-[10px] border border-border bg-card shadow-sm px-4 py-3">
         <summary className="cursor-pointer text-sm font-medium">Paste a redirect map</summary>
         <form action={importRedirectsAction} className="mt-3 space-y-3">
           <Hidden scope={scope} tab="redirects" />
@@ -663,7 +661,7 @@ export function RedirectsTab({
       <form
         action={saveRedirectOptionsAction}
         aria-label="Redirect options"
-        className="space-y-3 rounded-xl border border-border bg-card px-4 py-4 text-sm"
+        className="space-y-3 rounded-[10px] border border-border bg-card shadow-sm px-4 py-4 text-sm"
       >
         <Hidden scope={scope} tab="redirects" />
         <label className="flex items-start gap-3">

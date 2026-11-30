@@ -32,7 +32,7 @@ export default async function AdminSitesPage() {
               <a
                 key={row.id}
                 href={`/a/${owner.slug}/sites/${row.id}`}
-                className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card px-5 py-4 hover:bg-[var(--wash)]"
+                className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-card shadow-sm px-5 py-4 hover:bg-muted"
               >
                 <span>
                   <span className="block font-semibold">{row.name}</span>

@@ -63,7 +63,7 @@ export default async function AdminAccountsPage() {
               <a
                 key={row.id}
                 href={`/a/${row.slug}`}
-                className="grid gap-4 rounded-xl border border-border bg-card px-5 py-4 hover:bg-[var(--wash)] sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))] sm:items-center"
+                className="grid gap-4 rounded-[10px] border border-border bg-card shadow-sm px-5 py-4 hover:bg-muted sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))] sm:items-center"
               >
                 <span>
                   <span className="block font-semibold">{row.name}</span>

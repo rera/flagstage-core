@@ -32,7 +32,7 @@ export function SkillList({
         <li key={skill.slug}>
           <a
             href={hrefFor(skill)}
-            className="flex items-center justify-between gap-4 rounded-xl border border-border bg-card px-5 py-4 hover:bg-[var(--wash)]"
+            className="flex items-center justify-between gap-4 rounded-[10px] border border-border bg-card shadow-sm px-5 py-4 hover:bg-muted"
           >
             <span className="min-w-0">
               <span className="block font-semibold">{skill.name}</span>
@@ -84,7 +84,7 @@ export function SkillEditor({
         </div>
       </div>
       {readOnly ? (
-        <p className="rounded-xl border border-border bg-[var(--wash)] px-4 py-3 text-sm">
+        <p className="rounded-[10px] border border-border bg-[var(--wash)] px-4 py-3 text-sm">
           View only. You can read this skill and its history.
         </p>
       ) : null}
@@ -107,7 +107,7 @@ export function SkillEditor({
             </div>
           )}
         </form>
-        <aside className="rounded-xl border border-border bg-card">
+        <aside className="rounded-[10px] border border-border bg-card shadow-sm">
           <h2 className="border-b border-border px-4 py-3 text-sm font-semibold">History</h2>
           <ol className="divide-y divide-border">
             {history.map((entry) => (

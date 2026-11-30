@@ -265,7 +265,7 @@ type Cards = {
 
 function HistoryCard({ history, found, byId, canPublish }: Cards) {
   return (
-    <section className="rounded-xl border border-border bg-card px-4 py-4">
+    <section className="rounded-[10px] border border-border bg-card shadow-sm px-4 py-4">
       <h2 className="text-base font-semibold">History</h2>
       {history.length === 0 ? (
         <p className="mt-3 text-sm text-muted-foreground">
@@ -311,7 +311,7 @@ function HistoryCard({ history, found, byId, canPublish }: Cards) {
 
 function ScheduledCard({ upcoming, base, zone }: Cards) {
   return (
-    <section className="rounded-xl border border-border bg-card px-4 py-4">
+    <section className="rounded-[10px] border border-border bg-card shadow-sm px-4 py-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold">Schedule</h2>
         <a href={`${base}/schedule`} className="text-sm font-medium text-primary">
@@ -337,7 +337,7 @@ function ScheduledCard({ upcoming, base, zone }: Cards) {
 
 function DomainCard({ domains, base, host }: Cards) {
   return (
-    <section className="rounded-xl border border-border bg-card px-4 py-4">
+    <section className="rounded-[10px] border border-border bg-card shadow-sm px-4 py-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold">Domain</h2>
         <a href={`${base}/settings/domain`} className="text-sm font-medium text-primary">
@@ -378,7 +378,7 @@ function DomainCard({ domains, base, host }: Cards) {
 
 function AnalyticsCard({ pageviews, visitors, base }: Cards) {
   return (
-    <section className="rounded-xl border border-border bg-card px-4 py-4">
+    <section className="rounded-[10px] border border-border bg-card shadow-sm px-4 py-4">
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold">Analytics</h2>
         <a href={`${base}/analytics`} className="text-sm font-medium text-primary">
@@ -404,7 +404,10 @@ function AnalyticsCard({ pageviews, visitors, base }: Cards) {
 function PeopleCard({ access, base, wide }: Cards & { wide?: boolean }) {
   return (
     <section
-      className={cn("rounded-xl border border-border bg-card px-4 py-4", wide && "lg:col-span-2")}
+      className={cn(
+        "rounded-[10px] border border-border bg-card shadow-sm px-4 py-4",
+        wide && "lg:col-span-2"
+      )}
     >
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-base font-semibold">People</h2>

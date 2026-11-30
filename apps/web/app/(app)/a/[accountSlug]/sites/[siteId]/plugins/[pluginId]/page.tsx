@@ -88,7 +88,7 @@ export default async function PluginPage({
         <Alert>Saved to your draft. Go live to publish the change.</Alert>
       ) : null}
       {row.secrets.length > 0 ? (
-        <section className="grid max-w-xl gap-4 rounded-xl border border-border bg-card px-5 py-5">
+        <section className="grid max-w-xl gap-4 rounded-[10px] border border-border bg-card shadow-sm px-5 py-5">
           <div>
             <h3 className="text-base font-semibold">Server-side keys</h3>
             <p className="mt-1 text-sm text-muted-foreground">
@@ -141,7 +141,7 @@ export default async function PluginPage({
       {row.publish ? (
         <section
           aria-labelledby="publish-status"
-          className="grid max-w-xl gap-2 rounded-xl border border-border bg-card px-5 py-5"
+          className="grid max-w-xl gap-2 rounded-[10px] border border-border bg-card shadow-sm px-5 py-5"
         >
           <h3 id="publish-status" className="text-base font-semibold">
             Last publish
@@ -165,7 +165,7 @@ export default async function PluginPage({
       ) : null}
       <form
         action={savePluginSettingsAction}
-        className="grid max-w-xl gap-4 rounded-xl border border-border bg-card px-5 py-5"
+        className="grid max-w-xl gap-4 rounded-[10px] border border-border bg-card shadow-sm px-5 py-5"
       >
         <input type="hidden" name="siteId" value={found.id} />
         <input type="hidden" name="pluginId" value={row.id} />

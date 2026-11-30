@@ -82,7 +82,7 @@ export default async function SchedulePage({
               <h3 id={`schedule-${group}`} className="text-sm font-semibold">
                 {title}
               </h3>
-              <ul className="divide-y divide-border rounded-xl border border-border">
+              <ul className="divide-y divide-border rounded-[10px] border border-border">
                 {timeline[group].map((row) => (
                   <li
                     key={`${row.type}-${row.type === "alert" ? row.alert.id : row.row.id}`}

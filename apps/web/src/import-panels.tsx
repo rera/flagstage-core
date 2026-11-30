@@ -69,7 +69,7 @@ function PluginNote({ notes }: { notes: string[] }) {
 
 function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-xl border border-border bg-card px-4 py-3">
+    <div className="rounded-[10px] border border-border bg-card shadow-sm px-4 py-3">
       <p className="text-xs font-medium text-muted-foreground">{label}</p>
       <p className="mt-1 text-2xl font-semibold tracking-tight">{formatCount(value)}</p>
     </div>
@@ -99,7 +99,7 @@ export function ImportResultPanel({
         <Stat label="Page types" value={summary.pageTypes.length} />
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <section className="rounded-xl border border-border bg-card px-4 py-4">
+        <section className="rounded-[10px] border border-border bg-card shadow-sm px-4 py-4">
           <h2 className="text-base font-semibold">Shared sections</h2>
           <ul className="mt-3 divide-y divide-border text-sm">
             {summary.sections.map((section) => (
@@ -110,7 +110,7 @@ export function ImportResultPanel({
             ))}
           </ul>
         </section>
-        <section className="rounded-xl border border-border bg-card px-4 py-4">
+        <section className="rounded-[10px] border border-border bg-card shadow-sm px-4 py-4">
           <h2 className="text-base font-semibold">Page types</h2>
           <ul className="mt-3 divide-y divide-border text-sm">
             {summary.pageTypes.map((type) => (

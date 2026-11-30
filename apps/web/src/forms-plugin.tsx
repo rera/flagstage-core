@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
 
-import { PageHeader, cn } from "@flagstage/ui";
+import { PageHeader } from "@flagstage/ui";
 
 import { Page } from "./page";
+import { tabLinkClass, tabNavClass } from "./tab-nav";
 import { SiteIdentity } from "./site-nav";
 
 const tabs = [
@@ -34,7 +35,7 @@ export function FormsPluginFrame({
           <PageHeader level={2} title="Forms" description="Submissions from forms on this site." />
         </div>
       </div>
-      <nav className="flex flex-wrap gap-1" aria-label="Forms">
+      <nav className={tabNavClass} aria-label="Forms">
         {tabs.map((tab) => {
           const on = tab.id === current;
           return (
@@ -42,10 +43,7 @@ export function FormsPluginFrame({
               key={tab.id}
               href={`${base}${tab.path}`}
               aria-current={on ? "page" : undefined}
-              className={cn(
-                "rounded-[10px] px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground",
-                on && "bg-[var(--wash)] font-semibold text-foreground"
-              )}
+              className={tabLinkClass(on)}
             >
               {tab.label}
             </a>

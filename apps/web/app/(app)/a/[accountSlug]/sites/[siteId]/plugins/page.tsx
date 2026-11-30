@@ -42,7 +42,7 @@ export default async function SitePluginsPage({
             <li key={row.id} className="flex flex-wrap items-center gap-3">
               <a
                 href={href}
-                className="flex min-w-0 flex-1 items-center justify-between gap-4 rounded-xl border border-border bg-card px-5 py-4 hover:bg-[var(--wash)]"
+                className="flex min-w-0 flex-1 items-center justify-between gap-4 rounded-[10px] border border-border bg-card shadow-sm px-5 py-4 hover:bg-muted"
               >
                 <span className="min-w-0">
                   <span className="flex items-center gap-2">

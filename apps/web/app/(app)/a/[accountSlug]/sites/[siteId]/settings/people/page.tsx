@@ -85,7 +85,7 @@ export default async function SitePeoplePage({
           <h3 className="text-sm font-semibold">On this site</h3>
           <p className="mt-1 text-sm text-muted-foreground">Roles apply to {found.name} only.</p>
         </div>
-        <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+        <ul className="divide-y divide-border rounded-[10px] border border-border bg-card shadow-sm">
           {onSite.map((person) => (
             <li
               key={person.email}
@@ -125,7 +125,7 @@ export default async function SitePeoplePage({
             Inherited. Account admins manage every site in {foundAccount.name}.
           </p>
         </div>
-        <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+        <ul className="divide-y divide-border rounded-[10px] border border-border bg-card shadow-sm">
           {inherited.map((person) => (
             <li
               key={person.email}

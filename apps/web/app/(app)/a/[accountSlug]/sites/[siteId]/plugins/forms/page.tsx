@@ -36,7 +36,6 @@ export default async function FormsPluginPage({
     <FormsPluginFrame site={found} base={base} current="submissions">
       {forms.length === 0 ? (
         <EmptyState
-          className="max-w-xl"
           title="No forms yet"
           description="Forms show up here when an import finds one on the site. Submissions show up after someone fills one in."
         />
@@ -54,7 +53,6 @@ export default async function FormsPluginPage({
           </div>
           {rows.length === 0 ? (
             <EmptyState
-              className="max-w-xl"
               title="No submissions yet"
               description={
                 selected

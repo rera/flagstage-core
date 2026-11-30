@@ -63,7 +63,7 @@ export default async function AccountUsagePage({
         title="Usage"
         description="Estimated model cost for this account, against the monthly budget."
       />
-      <section className="space-y-4 rounded-xl border border-border bg-card px-4 py-4">
+      <section className="space-y-4 rounded-[10px] border border-border bg-card shadow-sm px-4 py-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 className="text-base font-semibold">This month</h2>

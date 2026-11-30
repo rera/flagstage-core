@@ -56,7 +56,7 @@ export default async function AccountSitesPage({
     <Page>
       <PageHeader
         title={t("sites.title")}
-        description={sites.length === 0 ? t("sites.lead") : "Sites in this account."}
+        description="Sites in this account."
         actions={
           canCreate ? (
             <NewSiteDialog accounts={[{ id: found.id, name: found.name }]} people={people} />
@@ -81,7 +81,7 @@ export default async function AccountSitesPage({
               <a
                 key={row.id}
                 href={`/a/${found.slug}/sites/${row.id}`}
-                className="grid min-w-0 grid-cols-1 gap-2 rounded-xl border border-border bg-card px-5 py-4 hover:bg-[var(--wash)] lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.95fr)_minmax(0,1.15fr)_minmax(0,1.2fr)] lg:items-center lg:gap-x-4"
+                className="grid min-w-0 grid-cols-1 gap-2 rounded-[10px] border border-border bg-card shadow-sm px-5 py-4 hover:bg-muted lg:grid-cols-[minmax(0,1.45fr)_minmax(0,0.95fr)_minmax(0,1.15fr)_minmax(0,1.2fr)] lg:items-center lg:gap-x-4"
               >
                 <span className="min-w-0 truncate font-semibold" title={row.name}>
                   {row.name}
