@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { loadConfig } from "@flagstage/config";
 import { can } from "@flagstage/core";
 import { siteDomain } from "@flagstage/db";
+import { failStalePublishRuns, latestPublishRun } from "@flagstage/publish";
 import { summarizeDomains } from "@flagstage/plugins";
 import { Alert, PageHeader, t } from "@flagstage/ui";
 
@@ -19,7 +20,8 @@ import {
   readDraftPluginsFile,
   readLivePluginsFile
 } from "../../../../../../../../src/plugin-config";
-import { liveHost } from "../../../../../../../../src/publish-draft";
+import { PublishPanel, publishNeedsAttention } from "../../../../../../../../src/publish-panel";
+import { liveHost } from "../../../../../../../../src/publish-edge";
 import { SiteSettingsNav } from "../../../../../../../../src/site-settings-nav";
 import { SiteIdentity } from "../../../../../../../../src/site-nav";
 
@@ -74,6 +76,8 @@ export default async function DomainPage({
 
   const tab = parseDomainTab(query.tab);
   const db = database();
+  await failStalePublishRuns(db, siteId);
+  const publishRun = await latestPublishRun(db, siteId);
   const domains = await db.select().from(siteDomain).where(eq(siteDomain.siteId, siteId));
   const hosts = [primary, ...domains.map((domain) => domain.hostname)];
   const host = query.host && hosts.includes(query.host) ? query.host : primary;
@@ -100,8 +104,17 @@ export default async function DomainPage({
       <PageHeader level={2} title={t("domains.title")} description={lead} />
       <DomainTabNav base={base} current={tab} />
       {query.error ? <Alert variant="destructive">{query.error}</Alert> : null}
+      <PublishPanel
+        run={publishRun}
+        siteId={found.id}
+        checksHref={`${siteBase}/edit`}
+        canRetry={canPublish}
+        retryNext={`${base}?saved=applied`}
+      />
       {query.saved === "applied" ? (
-        <Alert>Applied. The site is live with these changes.</Alert>
+        publishNeedsAttention(publishRun) ? null : (
+          <Alert>Applied. The site is live with these changes.</Alert>
+        )
       ) : query.saved ? (
         <Alert>Saved to your draft. Apply changes to put it live.</Alert>
       ) : null}

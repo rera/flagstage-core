@@ -7,6 +7,7 @@ import { Page } from "../../../../src/page";
 function statusLabel(status: string) {
   if (status === "live") return "Live";
   if (status === "importing") return "Importing";
+  if (status === "publishing") return "Publishing";
   if (status === "preview") return "Draft";
   if (status === "failed") return "Didn't finish";
   return status;

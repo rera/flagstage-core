@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import type { Brand } from "@flagstage/config";
 import { Alert, BrandMark, Button, Textarea, t } from "@flagstage/ui";
 import { can } from "@flagstage/core";
+import { failStalePublishRuns, isActivePublish, latestPublishRun } from "@flagstage/publish";
 import { changeRequest, importRun, message, site, snapshot, thread } from "@flagstage/db";
 
 import {
@@ -17,6 +18,7 @@ import { assessRetry } from "../../../../../../../src/import-retry";
 import { RetryImportForm } from "../../../../../../../src/retry-import-form";
 import { currentBrand } from "../../../../../../../src/brand";
 import { BrowserFrame } from "../../../../../../../src/browser-frame";
+import { PublishPanel, publishNeedsAttention } from "../../../../../../../src/publish-panel";
 import { SchedulePanel } from "../../../../../../../src/schedule-form";
 import { database, requireSite } from "../../../../../../../src/guard";
 import { Hostname } from "../../../../../../../src/hostname";
@@ -84,14 +86,20 @@ export default async function SitePage({
   const { accountSlug, siteId } = await params;
   const query = await searchParams;
   const brand = await currentBrand();
-  const { principal, site: found } = await requireSite(accountSlug, siteId);
+  const { principal, site: loaded } = await requireSite(accountSlug, siteId);
   if (
-    !can(principal, "site.edit", { accountId: found.accountId, siteId: found.id }) &&
-    !can(principal, "site.comment", { accountId: found.accountId, siteId: found.id })
+    !can(principal, "site.edit", { accountId: loaded.accountId, siteId: loaded.id }) &&
+    !can(principal, "site.comment", { accountId: loaded.accountId, siteId: loaded.id })
   ) {
     notFound();
   }
   const db = database();
+  const found =
+    (await failStalePublishRuns(db, siteId)) > 0 && loaded.status === "publishing"
+      ? { ...loaded, status: "preview" }
+      : loaded;
+  const publishRun = await latestPublishRun(db, siteId);
+  const publishing = isActivePublish(publishRun);
   const base = "/a/" + accountSlug + "/sites/" + found.id;
   const runs = await db.select().from(importRun).where(eq(importRun.siteId, siteId));
   const latest = runs[runs.length - 1];
@@ -155,13 +163,15 @@ export default async function SitePage({
           {pendingSnapshot &&
           canPublish &&
           !found.currentSnapshotId &&
-          found.status === "preview" ? (
+          (found.status === "preview" || found.status === "publishing") ? (
             <form action={approveSiteAction}>
               <input type="hidden" name="siteId" value={found.id} />
               <input type="hidden" name="accountId" value={found.accountId} />
               <input type="hidden" name="snapshotId" value={pendingSnapshot.id} />
               <input type="hidden" name="next" value={`${base}/edit`} />
-              <Button type="submit">{t("sites.goLive")}</Button>
+              <Button type="submit" disabled={publishing}>
+                {publishing ? t("publish.working") : t("sites.goLive")}
+              </Button>
             </form>
           ) : null}
           {canEdit && found.draftSnapshotId ? (
@@ -205,9 +215,10 @@ export default async function SitePage({
                 )}
                 <Button
                   type="submit"
+                  disabled={publishing}
                   style={{ borderTopRightRadius: 0, borderBottomRightRadius: 0 }}
                 >
-                  {t("chat.approve")}
+                  {publishing ? t("publish.working") : t("chat.approve")}
                 </Button>
               </form>
               <SchedulePanel
@@ -233,7 +244,20 @@ export default async function SitePage({
             assessRetry({ sourceUrl: found.sourceUrl, runs }).ok ? (
               <RetryImportForm siteId={found.id} />
             ) : null}
+            <PublishPanel
+              run={publishRun}
+              siteId={found.id}
+              checksHref={`${base}/edit`}
+              canRetry={
+                canPublish &&
+                !(pendingSnapshot && !found.currentSnapshotId && found.status === "preview") &&
+                !(found.draftSnapshotId && found.draftSnapshotId !== found.currentSnapshotId)
+              }
+              retryNext={`${base}/edit`}
+            />
             {found.status === "live" &&
+            !publishing &&
+            !publishNeedsAttention(publishRun) &&
             (!found.draftSnapshotId || found.draftSnapshotId === found.currentSnapshotId) ? (
               <p
                 role="status"
