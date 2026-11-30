@@ -335,4 +335,21 @@ describe("limits", () => {
     expect(out.map((item) => item.ok)).toEqual([true, true, false]);
     expect(out[2]).toMatchObject({ ok: false, report: true });
   });
+
+  it("downloads nothing more once a file did not fit in the total", async () => {
+    const { media, net } = session(
+      {
+        [url("a")]: { body: new Uint8Array(100), type: "video/mp4" },
+        [url("b")]: { body: new Uint8Array(100), type: "video/mp4" },
+        [url("c")]: { body: new Uint8Array(100), type: "video/mp4" },
+        [url("d")]: { body: new Uint8Array(100), type: "video/mp4" }
+      },
+      { maxTotalBytes: 150, concurrency: 1 }
+    );
+    const out = [];
+    for (const name of ["a", "b", "c", "d"]) out.push(await media.request(url(name)));
+    expect(out.map((item) => item.ok)).toEqual([true, false, false, false]);
+    expect(out[3]).toMatchObject({ ok: false, report: true, reason: expect.stringMatching(/limit/) });
+    expect(net.requests).toEqual([url("a"), url("b")]);
+  });
 });

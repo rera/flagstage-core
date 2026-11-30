@@ -262,6 +262,8 @@ export class MediaDownloads implements MediaScanner {
   private prior: Promise<AssetMap> | undefined;
   private started = 0;
   private bytes = 0;
+  /** Set once a file did not fit in the total, so later files are not downloaded only to be dropped. */
+  private full = false;
 
   constructor(private readonly options: MediaOptions) {
     this.hosts = new Set(normalizeHosts(options.hosts ?? []));
@@ -358,6 +360,8 @@ export class MediaDownloads implements MediaScanner {
     if (this.started >= this.options.maxAssets) {
       return fail("The asset limit for this import was reached.");
     }
+    const total = this.options.maxTotalBytes ?? MAX_HOSTED_TOTAL_BYTES;
+    if (this.full) return fail(this.totalReason(total));
     this.started += 1;
     const url = new URL(key);
     const own = this.isOwn(url);
@@ -390,9 +394,9 @@ export class MediaDownloads implements MediaScanner {
         return fail("The image is a tracking pixel.", false);
       }
     }
-    const total = this.options.maxTotalBytes ?? MAX_HOSTED_TOTAL_BYTES;
     if (this.bytes + size > total) {
-      return fail(`This import reached its ${megabytes(total)} limit for media from other hosts.`);
+      this.full = true;
+      return fail(this.totalReason(total));
     }
     this.bytes += size;
     return {
@@ -400,6 +404,10 @@ export class MediaDownloads implements MediaScanner {
       reused: false,
       file: { path: hostedPath(key, contentType), body: response.body, contentType }
     };
+  }
+
+  private totalReason(total: number): string {
+    return `This import reached its ${megabytes(total)} limit for media from other hosts.`;
   }
 }
 
