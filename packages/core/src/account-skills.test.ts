@@ -12,6 +12,7 @@ import * as fullSchema from "@flagstage/db";
 
 import { accountSkillSlug, createAccountSkill, deleteAccountSkill } from "./account-skills";
 import type { Principal } from "./policy";
+import { isSkillSlug } from "./skill-file";
 
 const orgAdmin: Principal = { id: "admin", orgRole: "admin", memberships: [] };
 const accountAdmin: Principal = {
@@ -65,6 +66,22 @@ describe("accountSkillSlug", () => {
   it("refuses a name with nothing to address it by", () => {
     expect(accountSkillSlug("")).toBeNull();
     expect(accountSkillSlug("  !!! ")).toBeNull();
+  });
+
+  it("folds accented letters instead of dropping them", () => {
+    expect(accountSkillSlug("Café menu")).toBe("cafe-menu");
+    expect(accountSkillSlug("Résumé tips")).toBe("resume-tips");
+  });
+
+  it("never ends on a dash when a long name is cut short", () => {
+    const slug = accountSkillSlug(`${"a".repeat(47)} b`);
+    expect(slug).toBe("a".repeat(47));
+    expect(isSkillSlug(slug ?? "")).toBe(true);
+  });
+
+  it("keeps a path out of the address", () => {
+    expect(accountSkillSlug("../../etc/passwd")).toBe("etc-passwd");
+    expect(accountSkillSlug("a/b\\c")).toBe("a-b-c");
   });
 });
 
@@ -131,6 +148,18 @@ describe("creating an account skill", () => {
       slug: "voice"
     });
     expect(await db.select().from(skillRevision)).toHaveLength(2);
+    await client.close();
+  });
+
+  it("lets only one of two simultaneous creates with the same address win", async () => {
+    const { db, client } = await database();
+    const results = await Promise.all([
+      createAccountSkill(db, orgAdmin, { accountId: "acme", name: "Voice" }),
+      createAccountSkill(db, accountAdmin, { accountId: "acme", name: "voice!" })
+    ]);
+    expect(results.filter((result) => "slug" in result)).toHaveLength(1);
+    expect(await db.select().from(accountSkill)).toHaveLength(1);
+    expect(await db.select().from(skillRevision)).toHaveLength(1);
     await client.close();
   });
 });

@@ -3,10 +3,11 @@ import { randomUUID } from "node:crypto";
 import { and, eq } from "drizzle-orm";
 import { accountSkill, skillRevision, type Database } from "@flagstage/db";
 
-import { slugify } from "./accounts";
 import { can, type Principal } from "./policy";
+import { isSkillSlug } from "./skill-file";
 
 const ACCOUNT_SKILL_NAME_MAX = 80;
+const ACCOUNT_SKILL_SLUG_MAX = 48;
 
 const FORBIDDEN = "You do not have permission to change this account's skills.";
 
@@ -14,11 +15,19 @@ function oneLine(value: string): string {
   return value.trim().replace(/\s+/g, " ");
 }
 
-/** The slug is the skill's address, so it comes from the name and never changes. */
+/**
+ * The slug is the skill's address, so it comes from the name and never changes.
+ * It must pass `isSkillSlug`, or the editor's save route refuses the skill.
+ */
 export function accountSkillSlug(name: string): string | null {
-  if (!/[a-z0-9]/i.test(name)) return null;
-  const slug = slugify(name);
-  return slug.length > 0 ? slug : null;
+  const slug = name
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, ACCOUNT_SKILL_SLUG_MAX)
+    .replace(/^-+|-+$/g, "");
+  return isSkillSlug(slug) ? slug : null;
 }
 
 export async function createAccountSkill(
