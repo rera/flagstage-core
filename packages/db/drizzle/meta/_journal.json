@@ -92,6 +92,20 @@
       "when": 1763030000000,
       "tag": "0012_site_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1763040000000,
+      "tag": "0013_import_task_sizing",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1763050000000,
+      "tag": "0014_import_run_task",
+      "breakpoints": true
     }
   ]
 }

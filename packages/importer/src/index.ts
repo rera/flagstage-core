@@ -1,3 +1,9 @@
+export {
+  DEAD_RUN_GRACE_MS,
+  failDeadImportRuns,
+  type ImportTaskLookup,
+  type ImportTaskState
+} from "./dead-runs";
 export { mergeCapOverrides, readImportCaps, type CapOverrides } from "./caps";
 export {
   BrowserUnavailableError,

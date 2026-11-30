@@ -1,5 +1,13 @@
-import { DEFAULT_DECISION_MODEL_ID } from "@flagstage/config";
-import { getImporterSettings } from "@flagstage/core";
+import { redirect } from "next/navigation";
+
+import {
+  DEFAULT_DECISION_MODEL_ID,
+  FARGATE_TASK_SIZES,
+  MAX_IMPORT_RENDER_CONCURRENCY,
+  MAX_IMPORT_RENDER_IDLE_MS,
+  MIN_IMPORT_RENDER_IDLE_MS
+} from "@flagstage/config";
+import { can, getImporterSettings } from "@flagstage/core";
 import {
   Badge,
   Button,
@@ -14,7 +22,7 @@ import {
 } from "@flagstage/ui";
 
 import { saveImporterSettingsAction, toggleImporterAction } from "../../../../../src/actions";
-import { database } from "../../../../../src/guard";
+import { database, requirePrincipal } from "../../../../../src/guard";
 import { installedImporters } from "../../../../../src/installed-importers";
 import { SettingsPage } from "../../../../../src/settings-nav";
 
@@ -26,11 +34,25 @@ function decisionModels(current: string) {
   return models;
 }
 
+function cpuLabel(cpu: number) {
+  return `${cpu / 1024} vCPU`;
+}
+
+function memoryLabel(memory: number) {
+  return `${memory / 1024} GB`;
+}
+
+const MEMORY_SIZES = [...new Set(FARGATE_TASK_SIZES.flatMap((size) => size.memory))].sort(
+  (left, right) => left - right
+);
+
 export default async function ImporterSettingsPage({
   searchParams
 }: {
   searchParams: Promise<{ error?: string }>;
 }) {
+  const principal = await requirePrincipal();
+  if (!can(principal, "org.manage")) redirect("/no-access");
   const query = await searchParams;
   const settings = await getImporterSettings(database());
   const importers = installedImporters().map((item) => ({
@@ -43,7 +65,11 @@ export default async function ImporterSettingsPage({
       description="How this install imports sites, and the caps that apply."
     >
       {query.error ? (
-        <p className="text-sm text-destructive">Enter whole numbers for the page and asset caps.</p>
+        <p className="text-sm text-destructive">
+          {query.error === "size"
+            ? "Set the import task CPU and memory together, and pick a pair Fargate supports. Leave both on the default to keep the deployed size."
+            : "Enter whole numbers for the caps, the render concurrency, and the idle wait."}
+        </p>
       ) : null}
       <form action={saveImporterSettingsAction} className="max-w-md space-y-4">
         <Field
@@ -84,6 +110,73 @@ export default async function ImporterSettingsPage({
           required
           defaultValue={settings.maxAssets}
           hint="Images, files, and other media copied with the site."
+        />
+        <h2 className="pt-2 text-base font-semibold">Import task</h2>
+        <p className="text-sm text-muted-foreground">
+          For large crawls on AWS. Each import runs as its own Fargate task. Leave a field on its
+          default to keep the value the stack deploys, which is 2 vCPU, 4 GB, 4 pages at a time, and
+          a 10 second idle wait. Local and CLI imports ignore these.
+        </p>
+        <Field
+          label="CPU"
+          id="importTaskCpu"
+          hint="Set CPU and memory together. Fargate only accepts certain pairs, listed in the importing docs."
+        >
+          <select
+            id="importTaskCpu"
+            name="importTaskCpu"
+            defaultValue={settings.importTaskCpu ?? ""}
+            className={fieldClass}
+          >
+            <option value="">Default</option>
+            {FARGATE_TASK_SIZES.map((size) => (
+              <option key={size.cpu} value={size.cpu}>
+                {cpuLabel(size.cpu)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Memory" id="importTaskMemory">
+          <select
+            id="importTaskMemory"
+            name="importTaskMemory"
+            defaultValue={settings.importTaskMemory ?? ""}
+            className={fieldClass}
+          >
+            <option value="">Default</option>
+            {MEMORY_SIZES.map((memory) => (
+              <option key={memory} value={memory}>
+                {memoryLabel(memory)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field
+          id="importRenderConcurrency"
+          name="importRenderConcurrency"
+          label="Render concurrency"
+          type="number"
+          inputMode="numeric"
+          min={1}
+          max={MAX_IMPORT_RENDER_CONCURRENCY}
+          placeholder="Default"
+          defaultValue={settings.importRenderConcurrency ?? ""}
+          hint="Pages rendered at the same time. Each one needs memory."
+        />
+        <Field
+          id="importRenderIdleSeconds"
+          name="importRenderIdleSeconds"
+          label="Idle wait (seconds)"
+          type="number"
+          inputMode="decimal"
+          step="any"
+          min={MIN_IMPORT_RENDER_IDLE_MS / 1000}
+          max={MAX_IMPORT_RENDER_IDLE_MS / 1000}
+          placeholder="Default"
+          defaultValue={
+            settings.importRenderIdleMs === null ? "" : settings.importRenderIdleMs / 1000
+          }
+          hint="How long a page may keep making requests before the importer takes it as it is."
         />
         <Button type="submit">Save</Button>
       </form>

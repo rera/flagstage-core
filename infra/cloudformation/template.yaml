@@ -1420,6 +1420,10 @@ Resources:
                   - ecs:RunTask
                   - sns:Publish
                 Resource: "*"
+              - Sid: DescribeImportTasks
+                Effect: Allow
+                Action: ecs:DescribeTasks
+                Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task/${Name}/*"
               - Sid: PassImportRoles
                 Effect: Allow
                 Action: iam:PassRole
@@ -1912,6 +1916,9 @@ Resources:
     Properties:
       Family: !Sub "${Name}-import"
       # 2 vCPU and 4 GB. 0.5 vCPU and 1 GB ran out of memory on large sites.
+      # Admin importer settings can override the task size per run. The
+      # container sets no CPU or memory of its own, so any valid Fargate size
+      # fits and this block needs no change for that.
       Cpu: "2048"
       Memory: "4096"
       NetworkMode: awsvpc

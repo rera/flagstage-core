@@ -6,6 +6,7 @@ import { loadConfig } from "@flagstage/config";
 import { importRun, message, pgConnectionConfig, site, thread } from "@flagstage/db";
 
 import { database, requirePrincipal } from "../../../../../src/guard";
+import { failDeadImports } from "../../../../../src/import-task";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +26,7 @@ export async function GET(_request: Request, context: { params: Promise<{ siteId
       let last = "";
       const send = async () => {
         if (closed) return;
+        await failDeadImports(db, siteId);
         const current = await db.select().from(site).where(eq(site.id, siteId)).limit(1);
         const threads = await db.select().from(thread).where(eq(thread.siteId, siteId)).limit(1);
         const threadId = threads[0]?.id;
