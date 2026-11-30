@@ -8,7 +8,7 @@ import { Alert, Button, Field } from "@flagstage/ui";
 import { ModalDialog } from "./modal-dialog";
 import { RolePicker } from "./role-picker";
 
-function DialogFrame({ children }: { children: ReactNode }) {
+export function DialogFrame({ children }: { children: ReactNode }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   return (
     <ModalDialog dialogRef={dialogRef} open>
@@ -17,7 +17,7 @@ function DialogFrame({ children }: { children: ReactNode }) {
   );
 }
 
-function CloseButton({ href }: { href: string }) {
+export function CloseButton({ href }: { href: string }) {
   return (
     <a
       href={href}
@@ -138,12 +138,14 @@ export function RemovePersonDialog({
   closeHref,
   title,
   body,
+  confirmLabel = "Remove",
   hidden
 }: {
   action: (formData: FormData) => Promise<void>;
   closeHref: string;
   title: string;
   body: string;
+  confirmLabel?: string;
   hidden: Record<string, string>;
 }) {
   return (
@@ -163,7 +165,7 @@ export function RemovePersonDialog({
         <div className="flex justify-end gap-2">
           <CloseButton href={closeHref} />
           <Button type="submit" variant="destructive">
-            Remove
+            {confirmLabel}
           </Button>
         </div>
       </form>

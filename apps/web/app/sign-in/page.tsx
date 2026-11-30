@@ -1,12 +1,13 @@
 import { AppBrand, Card, t } from "@flagstage/ui";
 
 import { currentBrand } from "../../src/brand";
+import { safeReturnPath } from "../../src/return-path";
 import { SignInForm } from "../../src/sign-in-form";
 
 export default async function SignInPage({
   searchParams
 }: {
-  searchParams: Promise<{ error?: string; reset?: string }>;
+  searchParams: Promise<{ error?: string; reset?: string; next?: string }>;
 }) {
   const params = await searchParams;
   const brand = await currentBrand();
@@ -36,7 +37,11 @@ export default async function SignInPage({
               </p>
             </div>
           </div>
-          <SignInForm failed={Boolean(params.error)} sent={Boolean(params.reset)} />
+          <SignInForm
+            failed={Boolean(params.error)}
+            reset={params.reset === "done" ? "done" : params.reset ? "sent" : undefined}
+            next={safeReturnPath(params.next, "")}
+          />
         </div>
       </Card>
     </div>

@@ -1,3 +1,7 @@
+// Key value store requests are signed with SigV4a. This import registers the
+// JavaScript signer the SDK looks up at request time. Nothing references it by
+// name, so it must stay a side-effect import.
+import "@aws-sdk/signature-v4a";
 import {
   CloudFrontKeyValueStoreClient,
   DescribeKeyValueStoreCommand,
@@ -27,14 +31,17 @@ type KvsSender = {
   send(command: unknown): Promise<KvsPage>;
 };
 
+export function createKeyValueStoreClient(): CloudFrontKeyValueStoreClient {
+  return new CloudFrontKeyValueStoreClient({ region: "us-east-1" }); // pragma: allowlist secret
+}
+
 /**
  * Read and replace keys in one CloudFront key value store.
  * Deletes are sent before puts so a full store frees space first.
  * Each request stays within the 50-key UpdateKeys quota.
  */
 export function cloudfrontKeyValueBatch(arn: string, client?: KvsSender): KeyValueBatch {
-  const kvs: KvsSender =
-    client ?? (new CloudFrontKeyValueStoreClient({ region: "us-east-1" }) as unknown as KvsSender);
+  const kvs: KvsSender = client ?? (createKeyValueStoreClient() as unknown as KvsSender);
 
   async function etag(): Promise<string> {
     const described = await kvs.send(new DescribeKeyValueStoreCommand({ KvsARN: arn }));

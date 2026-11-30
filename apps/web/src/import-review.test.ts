@@ -32,6 +32,18 @@ const drift = JSON.stringify({
     {
       virtual: "/_inc/store-hours.html",
       placements: [{ page: "visit/index.html" }]
+    },
+    {
+      virtual: "/_inc/site-head.html",
+      placements: [
+        { page: "index.html" },
+        { page: "boots/index.html" },
+        { page: "visit/index.html" }
+      ]
+    },
+    {
+      virtual: "/_inc/section-2.html",
+      placements: [{ page: "visit/index.html" }]
     }
   ]
 });
@@ -125,6 +137,8 @@ describe("import review", () => {
       ["Header", 2],
       ["Navigation", 1],
       ["Footer", 2],
+      ["Section 2", 1],
+      ["Site head", 3],
       ["Store hours", 1]
     ]);
     expect(summary.pageTypes.map((type) => [type.name, typePages(type.pages)])).toEqual([

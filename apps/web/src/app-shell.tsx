@@ -3,12 +3,13 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
-import { Badge, BrandMark, Button, buttonVariants, cn, type BrandMarkKind } from "@flagstage/ui";
+import { Badge, BrandMark, buttonVariants, cn, type BrandMarkKind } from "@flagstage/ui";
 
 import { SIDEBAR_COOKIE } from "./account-cookie";
 import { NavIcon } from "./nav-icon";
 import { SidebarBrand } from "./sidebar-brand";
 import { NewSiteDialog } from "./new-site-dialog";
+import { UserMenu } from "./user-menu";
 
 function active(pathname: string, href: string, exact = false) {
   if (exact) return pathname === href;
@@ -43,15 +44,6 @@ function siteCurrent(
 
 function rememberCollapsed(next: boolean) {
   document.cookie = `${SIDEBAR_COOKIE}=${next ? "collapsed" : "expanded"}; Path=/; Max-Age=31536000; SameSite=Lax`;
-}
-
-function initials(person: string) {
-  const parts = person.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  const first = parts[0] ?? "";
-  const last = parts.length > 1 ? (parts[parts.length - 1] ?? "") : "";
-  const letters = last ? `${first[0] ?? ""}${last[0] ?? ""}` : first.slice(0, 2);
-  return letters.toUpperCase();
 }
 
 export type ShellAccount = { id: string; slug: string; name: string };
@@ -109,6 +101,7 @@ export function AppShell({
   mark: markInitial,
   showName = true,
   person,
+  avatarSrc,
   admin,
   accounts,
   sites,
@@ -128,6 +121,7 @@ export function AppShell({
   mark?: BrandMarkKind;
   showName?: boolean;
   person: string;
+  avatarSrc?: string | null;
   admin: boolean;
   accounts: ShellAccount[];
   sites: ShellSite[];
@@ -535,18 +529,7 @@ export function AppShell({
         </div>
         <div className="mt-auto border-t border-border p-3">
           <div className={cn("flex items-center gap-2", rail && "md:flex-col")}>
-            <span
-              className={cn(
-                "grid size-9 shrink-0 place-items-center rounded-full border border-border text-xs font-semibold",
-                rail ? "md:grid" : "hidden"
-              )}
-              title={person || name}
-            >
-              {initials(person || name)}
-            </span>
-            <p className={cn("min-w-0 flex-1 truncate text-sm font-medium", rail && "md:sr-only")}>
-              {person || name}
-            </p>
+            <UserMenu person={person || name} avatarSrc={avatarSrc} rail={rail} signOut={signOut} />
             <button
               type="button"
               className="hidden size-9 shrink-0 items-center justify-center rounded-[10px] text-muted-foreground hover:text-foreground md:inline-flex"
@@ -564,23 +547,6 @@ export function AppShell({
               <NavIcon name={collapsed ? "expand" : "collapse"} />
             </button>
           </div>
-          <form action={signOut} className="mt-1">
-            <Button
-              type="submit"
-              variant="ghost"
-              size="sm"
-              className={cn("w-full justify-start", rail && "md:justify-center md:px-0")}
-              title="Sign out"
-            >
-              <span className={rail ? "md:sr-only" : undefined}>Sign out</span>
-              <span
-                className={cn("hidden text-base leading-none", rail && "md:inline")}
-                aria-hidden
-              >
-                ↪
-              </span>
-            </Button>
-          </form>
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">

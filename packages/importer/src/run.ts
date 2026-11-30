@@ -24,6 +24,7 @@ import { deleteCapture, hydrateCaptured } from "./capture";
 import { discoverForImport } from "./discovery";
 import { explainUncertainBlocks } from "./explain";
 import { extractSharedBlocks } from "./extract";
+import { mapSiteMetas } from "./site-metas";
 import { IMPORT_HTML_STEPS, runHtmlSteps } from "./html-steps";
 import { defaultFetch } from "./fetch-page";
 import { openRenderer, type RenderOptions, type Renderer } from "./render";
@@ -325,7 +326,7 @@ export async function runImport(input: {
       ...discovery
     }).result;
     const rewritten = runHtmlSteps(
-      extractSharedBlocks(handedOff),
+      extractSharedBlocks(mapSiteMetas(handedOff)),
       {
         sourceUrl: input.sourceUrl,
         assets: assetMap,

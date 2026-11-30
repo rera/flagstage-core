@@ -19,6 +19,8 @@ import { createBlobStore } from "@flagstage/storage";
 import { Alert, Badge, Button, EmptyState, cn, t } from "@flagstage/ui";
 
 import { approveSiteAction, rollbackAction } from "../../../../../../src/actions";
+import { assessRetry } from "../../../../../../src/import-retry";
+import { RetryImportForm, retryRefusal } from "../../../../../../src/retry-import-form";
 import { database, requireSite } from "../../../../../../src/guard";
 import { failDeadImports } from "../../../../../../src/import-task";
 import { ImportProgressPanel, ImportResultPanel } from "../../../../../../src/import-panels";
@@ -44,11 +46,15 @@ const ROLE_RANK: Record<string, number> = {
 };
 
 export default async function SiteOverviewPage({
-  params
+  params,
+  searchParams
 }: {
   params: Promise<{ accountSlug: string; siteId: string }>;
+  searchParams: Promise<{ error?: string; retry?: string }>;
 }) {
   const { accountSlug, siteId } = await params;
+  const query = await searchParams;
+  const refusal = retryRefusal(query.retry);
   const { principal, site: loaded } = await requireSite(accountSlug, siteId);
   const db = database();
   const found =
@@ -135,6 +141,10 @@ export default async function SiteOverviewPage({
   );
   const latest = runs.at(-1);
   const importing = found.status === "importing";
+  const canRetry =
+    (found.status === "failed" || importing) &&
+    can(principal, "site.manage", { accountId: found.accountId, siteId: found.id }) &&
+    assessRetry({ sourceUrl: found.sourceUrl, runs }).ok;
   const progress = readImportProgress(latest?.stats);
   const summary =
     showGoLive && pending
@@ -195,10 +205,15 @@ export default async function SiteOverviewPage({
           ))}
         </section>
       ) : null}
+      {refusal ? <Alert variant="destructive">{refusal}</Alert> : null}
       {importing ? <ImportProgressPanel progress={progress} /> : null}
+      {query.error === "hostmap" ? (
+        <Alert variant="destructive">{t("sites.hostmapFailed")}</Alert>
+      ) : null}
       {found.status === "failed" ? (
         <Alert variant="destructive">{latest?.error || t("sites.failed")}</Alert>
       ) : null}
+      {canRetry ? <RetryImportForm siteId={found.id} /> : null}
       {summary ? (
         <ImportResultPanel
           summary={summary}

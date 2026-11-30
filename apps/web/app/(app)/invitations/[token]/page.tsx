@@ -8,6 +8,7 @@ import { acceptInviteAction } from "../../../../src/actions";
 import { currentSession } from "../../../../src/auth";
 import { database } from "../../../../src/guard";
 import { Page } from "../../../../src/page";
+import { signInHref } from "../../../../src/return-path";
 
 export default async function InvitationPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
@@ -44,7 +45,10 @@ export default async function InvitationPage({ params }: { params: Promise<{ tok
         </form>
       ) : (
         <p>
-          <a href="/sign-in" className="text-sm font-medium text-primary">
+          <a
+            href={signInHref(`/invitations/${token}`)}
+            className="text-sm font-medium text-primary"
+          >
             {t("invite.signIn")}
           </a>
         </p>

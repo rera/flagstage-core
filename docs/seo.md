@@ -22,11 +22,12 @@ To set a page's own values, ask the editor. It has two tools, `seo_get_page` and
 
 ## Imported sites
 
-The import runs two steps over every page (see `IMPORT_HTML_STEPS`): images, then SEO. They run after shared blocks are pulled out into `_inc/`, so a page may hold an include directive where a shared header or head tag was.
+The import runs two steps over every page (see `IMPORT_HTML_STEPS`): images, then SEO. They run after shared blocks are pulled out into `_inc/`, so a page may hold an include directive where a shared header or the shared head tags were.
 
 - The source's titles, descriptions, canonicals, robots tags, and JSON-LD are kept as written.
 - The SEO step fills what the source left out and a person may want to edit: the title, the description, and `og:title`, `og:description`, and `og:type`. They are written into the page.
-- A page whose `<head>` holds an include directive is left for the publish, because the tags the include stands for cannot be seen from the page. The publish sees the finished page and fills what is still missing.
+- The shared head tags are in `_inc/site-head.html`. The SEO step reads that file as if its tags were in the page, so it adds a tag only when neither has it. A title, description, canonical link, or robots tag is never in the file, so each page still gets its own. A head include the step cannot open leaves the page for the publish.
+- When one `og:site_name`, `twitter:site`, or `og:image` is on most pages, the import sets `siteName`, `twitterSite`, or `defaultImage` from it and removes the tag from the pages that have that value. The publish writes the tags back from the settings. A page with a different value keeps its own. An import leaves these tags in the pages when SEO is off, `metaTags` is off, or a person set a different value.
 - It writes nothing that depends on the site's address: no canonical, no `og:url`, no absolute image address, no structured data. The address can change after an import, and a publish adds all of those from `origin`.
 - Discovery sets `origin` from the home page's canonical link (or else the address most canonical links name, or else the address the site was imported from) and `productionHosts` to its host. It is the site's primary domain until someone changes it on the SEO page.
 

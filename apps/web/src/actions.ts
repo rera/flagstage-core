@@ -9,14 +9,11 @@ import { redirect } from "next/navigation";
 
 import {
   BRAND_IMAGE_MAX_BYTES,
-  brandedEmailHtml,
   emitFailure,
   failureLogger,
   isFargateTaskSize,
-  loadConfig,
-  mailFrom
+  loadConfig
 } from "@flagstage/config";
-import { setUserPassword } from "@flagstage/auth";
 import {
   acceptInvitation,
   BrandSettingsError,
@@ -34,7 +31,6 @@ import {
   type Principal
 } from "@flagstage/core";
 import { importRun, message, site, thread, user } from "@flagstage/db";
-import { sendEmail } from "@flagstage/forms";
 import { approveImport, getImporter } from "@flagstage/importer";
 import { startImport, startTurn } from "./dispatch";
 import { createBlobStore, livePrefix } from "@flagstage/storage";
@@ -73,13 +69,16 @@ import {
 
 import { ACCOUNT_COOKIE, SITE_COOKIE } from "./account-cookie";
 import { getAuth } from "./auth";
-import { brandNow } from "./brand";
 import { applyAuthResponse } from "./cookies";
-import { database, landingPath, requirePrincipal } from "./guard";
+import { database, landingPath, requirePrincipal, requireSession } from "./guard";
+import { safeReturnPath, signInHref } from "./return-path";
 import { prepareContentfulImport, readContentfulForm } from "./contentful-import";
+import { failDeadImports } from "./import-task";
+import { retryImport } from "./import-retry";
 import { installedImporters } from "./installed-importers";
 import { edgeRulesCheck, publishDraftFor } from "./publish-draft";
 import { ownerChoices } from "./roster";
+import { deleteSite } from "./site-delete";
 
 async function allowedSite(principal: Principal, siteId: string, action: Action) {
   const rows = await database().select().from(site).where(eq(site.id, siteId)).limit(1);
@@ -88,26 +87,6 @@ async function allowedSite(principal: Principal, siteId: string, action: Action)
     return null;
   }
   return found;
-}
-
-async function deliver(
-  to: string,
-  subject: (brandName: string) => string,
-  text: (brandName: string) => string
-) {
-  const config = loadConfig();
-  const region = config.product?.region ?? config.S3_REGION;
-  if (!config.MAIL_FROM || !region) return;
-  const brand = await brandNow();
-  const body = text(brand.name);
-  await sendEmail({
-    region,
-    from: mailFrom(config.MAIL_FROM, brand),
-    to: [to],
-    subject: subject(brand.name),
-    text: body,
-    html: brandedEmailHtml({ brand, origin: config.APP_URL, text: body })
-  }).catch(() => undefined);
 }
 
 function appUrl() {
@@ -175,9 +154,7 @@ async function invalidateLive(sync: LiveSync) {
 }
 
 function nextPath(formData: FormData, fallback: string) {
-  const next = String(formData.get("next") ?? "");
-  if (next.startsWith("/") && !next.startsWith("//") && !next.includes("://")) return next;
-  return fallback;
+  return safeReturnPath(formData.get("next"), fallback);
 }
 
 function failTo(formData: FormData, fallback: string, code = "1"): never {
@@ -199,13 +176,16 @@ export async function signInWithPassword(formData: FormData) {
     })
   );
   await applyAuthResponse(response);
-  if (!response.ok) redirect("/sign-in?error=1");
+  const next = nextPath(formData, "");
+  const failed = `${signInHref(next)}${next ? "&" : "?"}error=1`;
+  if (!response.ok) redirect(failed);
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
   const people = await database().select().from(user).where(eq(user.email, email)).limit(1);
   const person = people[0];
-  if (!person) redirect("/sign-in?error=1");
+  if (!person) redirect(failed);
+  if (next) redirect(next);
   const grants = await loadGrants(database(), person.id);
   const principal = {
     id: person.id,
@@ -233,23 +213,6 @@ export async function signOut() {
   redirect("/sign-in");
 }
 
-export async function requestPasswordReset(formData: FormData) {
-  const email = String(formData.get("email") ?? "")
-    .trim()
-    .toLowerCase();
-  try {
-    const reset = await setUserPassword(database(), { email });
-    await deliver(
-      reset.email,
-      (name) => `Your new ${name} password`,
-      (name) => `Your new ${name} password is ${reset.password}`
-    );
-  } catch {
-    // The response is the same when the address is unknown.
-  }
-  redirect("/sign-in?reset=1");
-}
-
 export async function createAccountAction(formData: FormData) {
   const principal = await requirePrincipal();
   if (!can(principal, "org.manage")) redirect("/no-access");
@@ -260,15 +223,17 @@ export async function createAccountAction(formData: FormData) {
 }
 
 export async function acceptInviteAction(formData: FormData) {
-  const principal = await requirePrincipal();
+  const session = await requireSession();
+  if ((await loadGrants(database(), session.user.id)).disabled) redirect("/no-access");
   const invite = await acceptInvitation(
     database(),
     String(formData.get("token") ?? ""),
-    principal.id,
-    principal.email
+    session.user.id,
+    session.user.email
   );
+  if (invite.siteId) redirect(await siteHref(invite.siteId));
   const slug = await accountSlugFor(invite.accountId);
-  redirect(slug ? `/a/${slug}/sites` : await landingPath(principal));
+  redirect(slug ? `/a/${slug}/sites` : "/");
 }
 
 export async function setOrgRoleAction(formData: FormData) {
@@ -395,7 +360,12 @@ export async function approveSiteAction(formData: FormData) {
     beforeLive: edgeRulesCheck(siteId, liveHost(found.slug))
   });
   if (!published.ok) redirect(await siteHref(siteId, "/edit"));
-  await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
+  try {
+    await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
+  } catch (error) {
+    emitFailure(failureLogger("web"), "publish", { err: error, siteId }, "host mapping failed");
+    redirect(`${await siteHref(siteId)}?error=hostmap`);
+  }
   redirect(nextPath(formData, await siteHref(siteId)));
 }
 
@@ -593,6 +563,41 @@ export async function updateSiteTimeZoneAction(formData: FormData) {
   }
   await database().update(site).set({ timeZone: requested }).where(eq(site.id, siteId));
   redirect(await siteHref(siteId, "/settings"));
+}
+
+export async function retryImportAction(formData: FormData) {
+  const principal = await requirePrincipal();
+  const siteId = String(formData.get("siteId") ?? "");
+  if (!(await allowedSite(principal, siteId, "site.manage"))) redirect("/no-access");
+  const db = database();
+  await failDeadImports(db, siteId);
+  const outcome = await retryImport({ db, siteId, start: startImport });
+  const home = await siteHref(siteId);
+  redirect(outcome.ok ? home : `${home}?retry=${outcome.reason}`);
+}
+
+export async function deleteSiteAction(formData: FormData) {
+  const principal = await requirePrincipal();
+  const siteId = String(formData.get("siteId") ?? "");
+  const found = await allowedSite(principal, siteId, "site.manage");
+  if (!found) redirect("/no-access");
+  const settings = await siteHref(siteId, "/settings");
+  if (String(formData.get("confirmName") ?? "").trim() !== found.name) {
+    redirect(`${settings}?delete=name`);
+  }
+  const db = database();
+  await failDeadImports(db, siteId);
+  const slug = await accountSlugFor(found.accountId);
+  const config = loadConfig();
+  const outcome = await deleteSite({
+    db,
+    store: createBlobStore(config),
+    siteId,
+    invalidate: invalidateLive,
+    edge: redirectEdge(config)
+  });
+  if (!outcome.ok && outcome.reason === "importing") redirect(`${settings}?delete=importing`);
+  redirect(slug ? `/a/${slug}/sites` : "/");
 }
 
 export async function rollbackAction(formData: FormData) {
