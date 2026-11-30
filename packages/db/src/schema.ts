@@ -62,6 +62,23 @@ export const editSettings = pgTable("edit_settings", {
 });
 
 /**
+ * Platform branding an admin saves in the app. One row. Null columns fall back
+ * to the deployment config, then to the Flagstage defaults. The image bytes
+ * live in blob storage; the version is a content hash that busts caches.
+ */
+export const brandSettings = pgTable("brand_settings", {
+  id: text("id").primaryKey(),
+  productName: text("product_name"),
+  hideWordmark: boolean("hide_wordmark"),
+  logoType: text("logo_type"),
+  logoVersion: text("logo_version"),
+  faviconType: text("favicon_type"),
+  faviconVersion: text("favicon_version"),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  updatedBy: text("updated_by")
+});
+
+/**
  * Better Auth user, plus organization role.
  * Column names follow Better Auth's default camelCase fields so the adapter
  * can read the table without a custom map. org_role is an additional field.

@@ -23,6 +23,10 @@ export const fileConfigSchema = z.object({
   brand: z.object({
     name: z.string().min(1),
     logo: z.string().min(1).optional(),
+    /** Browser tab icon, relative to this file. PNG, ICO, or SVG. */
+    favicon: z.string().min(1).optional(),
+    /** Show only the logo, not the name beside it. Needs a logo. */
+    hideWordmark: z.boolean().optional(),
     color
   })
 });

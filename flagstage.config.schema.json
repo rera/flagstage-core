@@ -55,6 +55,15 @@
           "minLength": 1,
           "description": "Path to a logo file, relative to this config file."
         },
+        "favicon": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Path to a browser tab icon (PNG, ICO, or SVG), relative to this config file."
+        },
+        "hideWordmark": {
+          "type": "boolean",
+          "description": "Show only the logo, not the product name beside it. Needs a logo."
+        },
         "color": {
           "type": "string",
           "pattern": "^#[0-9a-fA-F]{6}$"
