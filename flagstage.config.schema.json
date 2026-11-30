@@ -64,6 +64,16 @@
           "type": "boolean",
           "description": "Show only the logo, not the product name beside it. Needs a logo."
         },
+        "primaryColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Optional primary color for buttons, links, and focus rings. Needs to be readable on white. Unset keeps the neutral default."
+        },
+        "accentColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$",
+          "description": "Optional accent color for highlights and hover washes. Unset keeps the neutral default."
+        },
         "color": {
           "type": "string",
           "pattern": "^#[0-9a-fA-F]{6}$"

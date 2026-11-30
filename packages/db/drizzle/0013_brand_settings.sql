@@ -8,6 +8,8 @@ CREATE TABLE "brand_settings" (
   "logo_version" text,
   "favicon_type" text,
   "favicon_version" text,
+  "primary_color" text,
+  "accent_color" text,
   "updated_at" timestamptz NOT NULL DEFAULT now(),
   "updated_by" text
 );

@@ -187,6 +187,59 @@ describe("brand settings", () => {
     }
   });
 
+  it("stores brand colors, normalized, and refuses a bad or unreadable one without writing", async () => {
+    const { db, client } = await database();
+    const { store } = memoryStore();
+    try {
+      const input = { productName: "", hideWordmark: false };
+      await updateBrandSettings(db, store, admin, {
+        ...input,
+        primaryColor: " #7A1FA2 ",
+        accentColor: "#FFD400"
+      });
+      expect(await getBrandSettings(db)).toMatchObject({
+        primaryColor: "#7a1fa2",
+        accentColor: "#ffd400"
+      });
+      const css = (await loadBrand(db)).css;
+      expect(css).toContain("--primary:#7a1fa2");
+      expect(css).toContain("--brand-signal:#ffd400");
+      for (const bad of ["red", "#12", "#7a1fa2;x", "#ffd400"]) {
+        await expectRejected(
+          updateBrandSettings(db, store, admin, { ...input, primaryColor: bad }),
+          "primaryColor"
+        );
+      }
+      await expectRejected(
+        updateBrandSettings(db, store, admin, { ...input, accentColor: "rgb(0,0,0)" }),
+        "accentColor"
+      );
+      expect(await getBrandSettings(db)).toMatchObject({ primaryColor: "#7a1fa2" });
+      await updateBrandSettings(db, store, admin, input);
+      expect((await loadBrand(db)).css).toBe("");
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("refuses colors from anyone who is not a platform admin", async () => {
+    const { db, client } = await database();
+    const { store } = memoryStore();
+    try {
+      await expectRejected(
+        updateBrandSettings(db, store, accountAdmin, {
+          productName: "",
+          hideWordmark: false,
+          primaryColor: "#7a1fa2"
+        }),
+        "forbidden"
+      );
+      expect((await getBrandSettings(db)).primaryColor).toBeNull();
+    } finally {
+      await client.close();
+    }
+  });
+
   it("resets to the deployment defaults and removes the stored images", async () => {
     const { db, client } = await database();
     const { files, store } = memoryStore();

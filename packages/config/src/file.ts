@@ -27,6 +27,9 @@ export const fileConfigSchema = z.object({
     favicon: z.string().min(1).optional(),
     /** Show only the logo, not the name beside it. Needs a logo. */
     hideWordmark: z.boolean().optional(),
+    /** Optional design-token colors. Unset keeps the neutral defaults. */
+    primaryColor: color.optional(),
+    accentColor: color.optional(),
     color
   })
 });

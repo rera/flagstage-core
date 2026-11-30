@@ -25,12 +25,15 @@ export async function sendEmail(input: {
   to: string[];
   subject: string;
   text: string;
+  /** An HTML alternative to `text`. */
+  html?: string;
   send?: (message: {
     region: string;
     from: string;
     to: string[];
     subject: string;
     text: string;
+    html?: string;
   }) => Promise<void>;
 }): Promise<void> {
   if (input.to.length === 0) return;
@@ -42,6 +45,7 @@ export async function sendEmail(input: {
       to: string[];
       subject: string;
       text: string;
+      html?: string;
     }) => {
       const client = new SESv2Client({ region: message.region });
       await client.send(
@@ -51,7 +55,10 @@ export async function sendEmail(input: {
           Content: {
             Simple: {
               Subject: { Data: message.subject },
-              Body: { Text: { Data: message.text } }
+              Body: {
+                Text: { Data: message.text },
+                ...(message.html ? { Html: { Data: message.html } } : {})
+              }
             }
           }
         })
@@ -62,6 +69,7 @@ export async function sendEmail(input: {
     from: input.from,
     to: input.to,
     subject: input.subject,
-    text: input.text
+    text: input.text,
+    ...(input.html ? { html: input.html } : {})
   });
 }

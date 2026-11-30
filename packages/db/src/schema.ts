@@ -74,6 +74,8 @@ export const brandSettings = pgTable("brand_settings", {
   logoVersion: text("logo_version"),
   faviconType: text("favicon_type"),
   faviconVersion: text("favicon_version"),
+  primaryColor: text("primary_color"),
+  accentColor: text("accent_color"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by")
 });

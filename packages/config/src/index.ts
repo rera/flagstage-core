@@ -28,13 +28,21 @@ export {
   DEFAULT_BRAND_NAME,
   DEFAULT_BRAND_TITLE,
   brandBlobKey,
+  brandColorProblem,
   brandNameProblem,
+  brandedEmailHtml,
   checkBrandImage,
   describeBrandImageRules,
   mailFrom,
   resolveBrand
 } from "./brand";
-export type { Brand, BrandImageKind, DeploymentBrand, PlatformBrand } from "./brand";
+export type {
+  Brand,
+  BrandColorKind,
+  BrandImageKind,
+  DeploymentBrand,
+  PlatformBrand
+} from "./brand";
 export { renderConfigurationMarkdown } from "./docs";
 export {
   FAILURE_METRICS,

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
   brandBlobKey,
+  brandColorProblem,
   brandNameProblem,
   checkBrandImage,
   describeBrandImageRules,
@@ -19,7 +20,8 @@ import { can, type Principal } from "./policy";
 /** Singleton row. Absent means every field falls back to the deployment config. */
 export const BRAND_SETTINGS_ID = "platform";
 
-export type BrandSettingsField = "forbidden" | "productName" | "logo" | "favicon";
+export type BrandSettingsField =
+  "forbidden" | "productName" | "logo" | "favicon" | "primaryColor" | "accentColor";
 
 export class BrandSettingsError extends Error {
   readonly field: BrandSettingsField;
@@ -48,7 +50,9 @@ const EMPTY: StoredBrand = {
   logo: null,
   favicon: null,
   logoType: null,
-  faviconType: null
+  faviconType: null,
+  primaryColor: null,
+  accentColor: null
 };
 
 export async function getBrandSettings(db: Database): Promise<StoredBrand> {
@@ -65,7 +69,9 @@ export async function getBrandSettings(db: Database): Promise<StoredBrand> {
     logo: row.logoVersion && row.logoType ? { version: row.logoVersion } : null,
     favicon: row.faviconVersion && row.faviconType ? { version: row.faviconVersion } : null,
     logoType: row.logoType,
-    faviconType: row.faviconType
+    faviconType: row.faviconType,
+    primaryColor: row.primaryColor,
+    accentColor: row.accentColor
   };
 }
 
@@ -78,6 +84,9 @@ export type BrandInput = {
   /** Blank clears it, so the deployment name or "Flagstage" shows. */
   productName: string;
   hideWordmark: boolean;
+  /** `#rrggbb`. Blank clears it, so the neutral color shows. */
+  primaryColor?: string;
+  accentColor?: string;
   /** Absent keeps the saved image. */
   logo?: Uint8Array;
   removeLogo?: boolean;
@@ -106,6 +115,14 @@ export async function updateBrandSettings(
   if (name) {
     const problem = brandNameProblem(name);
     if (problem) throw new BrandSettingsError("productName", problem);
+  }
+  const colors: Record<"primary" | "accent", string | null> = { primary: null, accent: null };
+  for (const kind of ["primary", "accent"] as const) {
+    const value = (input[`${kind}Color`] ?? "").trim().toLowerCase();
+    if (!value) continue;
+    const problem = brandColorProblem(kind, value);
+    if (problem) throw new BrandSettingsError(`${kind}Color`, problem);
+    colors[kind] = value;
   }
   const images: Partial<Record<BrandImageKind, { bytes: Uint8Array; type: string }>> = {};
   for (const kind of ["logo", "favicon"] as const) {
@@ -139,6 +156,8 @@ export async function updateBrandSettings(
   const values = {
     productName: name || null,
     hideWordmark: input.hideWordmark,
+    primaryColor: colors.primary,
+    accentColor: colors.accent,
     ...next,
     updatedAt: now,
     updatedBy: actor.id
