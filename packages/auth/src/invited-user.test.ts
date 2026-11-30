@@ -146,6 +146,24 @@ describe("createInvitedUser", () => {
     expect(await db.select().from(authAccount)).toHaveLength(1);
   });
 
+  it("signs in with an accepted password longer than 128 UTF-16 units", async () => {
+    const { auth } = await setup();
+    const password = Array.from({ length: 70 }, (_, index) =>
+      String.fromCodePoint(0x1f600 + 2 * index)
+    ).join("");
+    expect(password.length).toBeGreaterThan(128);
+    const result = await createInvitedUser(auth, {
+      email: "mia@example.com",
+      name: "Mia",
+      password
+    });
+    expect(result.status).toBe("created");
+    const signedIn = await auth.handler(
+      post("sign-in/email", { email: "mia@example.com", password })
+    );
+    expect(signedIn.ok).toBe(true);
+  });
+
   it.each([
     ["short", "too-short"],
     ["long", "x".repeat(129)],

@@ -5,6 +5,8 @@ import { user as userTable, type Database } from "@flagstage/db";
 
 import * as schema from "@flagstage/db";
 
+import { PASSWORD_MAX_LENGTH } from "./password-policy";
+
 const authTables = {
   user: schema.user,
   session: schema.session,
@@ -58,7 +60,10 @@ export function createAuth(input: CreateAuthInput) {
       enabled: input.emailAndPassword,
       // Accounts exist only by invitation, the first-admin bootstrap, or the CLI. The public
       // sign-up endpoint would let anyone claim an address before its owner accepts an invite.
-      disableSignUp: true
+      disableSignUp: true,
+      // Better Auth measures UTF-16 code units and the policy counts characters, which can take
+      // two units each, so sign-in must allow twice the policy's maximum.
+      maxPasswordLength: PASSWORD_MAX_LENGTH * 2
     }
   });
 }
