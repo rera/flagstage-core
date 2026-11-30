@@ -46,6 +46,10 @@ export const importerSettings = pgTable("importer_settings", {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
+  importTaskCpu: integer("import_task_cpu"),
+  importTaskMemory: integer("import_task_memory"),
+  importRenderConcurrency: integer("import_render_concurrency"),
+  importRenderIdleMs: integer("import_render_idle_ms"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by")
 });
@@ -311,6 +315,8 @@ export const importRun = pgTable("import_run", {
     .default(sql`'{}'::jsonb`),
   fidelityReport: jsonb("fidelity_report"),
   error: text("error"),
+  /** The ECS task running this import. Empty when the import runs inside the web process. */
+  taskArn: text("task_arn"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow()
 });

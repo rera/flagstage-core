@@ -29,6 +29,38 @@ export const MAX_IMPORT_MAX_PAGES = 1_000_000;
 /** Largest asset cap an import may use, from Admin settings, the environment, or the CLI. */
 export const MAX_IMPORT_MAX_ASSETS = 10_000_000;
 
+/** Largest render concurrency the importer honors. Matches the browser renderer's own clamp. */
+export const MAX_IMPORT_RENDER_CONCURRENCY = 16;
+
+/** Bounds for the render idle wait, in milliseconds. */
+export const MIN_IMPORT_RENDER_IDLE_MS = 1_000;
+export const MAX_IMPORT_RENDER_IDLE_MS = 60_000;
+
+function range(from: number, to: number, step: number): number[] {
+  const sizes: number[] = [];
+  for (let size = from; size <= to; size += step) sizes.push(size);
+  return sizes;
+}
+
+/**
+ * The CPU and memory pairs Fargate accepts, in CPU units and MiB (Linux tasks).
+ * `memory` lists every valid size for that CPU.
+ */
+export const FARGATE_TASK_SIZES: ReadonlyArray<{ cpu: number; memory: readonly number[] }> = [
+  { cpu: 256, memory: [512, 1024, 2048] },
+  { cpu: 512, memory: range(1024, 4096, 1024) },
+  { cpu: 1024, memory: range(2048, 8192, 1024) },
+  { cpu: 2048, memory: range(4096, 16384, 1024) },
+  { cpu: 4096, memory: range(8192, 30720, 1024) },
+  { cpu: 8192, memory: range(16384, 61440, 4096) },
+  { cpu: 16384, memory: range(32768, 122880, 8192) }
+];
+
+/** True when Fargate accepts this CPU (units) and memory (MiB) pair. */
+export function isFargateTaskSize(cpu: number, memory: number): boolean {
+  return FARGATE_TASK_SIZES.some((size) => size.cpu === cpu && size.memory.includes(memory));
+}
+
 export const decisionModelSchema = z
   .object({
     provider: z.literal("bedrock"),
@@ -36,18 +68,50 @@ export const decisionModelSchema = z
   })
   .strict();
 
-export const importerSettingsSchema = z
+/**
+ * `null` on the four import task settings means the deployment's own value:
+ * the task definition's size, and `IMPORT_RENDER_CONCURRENCY` and
+ * `IMPORT_RENDER_TIMEOUT_MS` on the task. They are RunTask overrides, so they
+ * change the AWS import task only.
+ */
+const importerSettingsFields = z
   .object({
     decisionModel: decisionModelSchema,
     decisionEnabled: z.boolean(),
     decisionConfidenceThreshold: z.number().min(0).max(1),
     maxPages: z.number().int().positive().max(MAX_IMPORT_MAX_PAGES),
     maxAssets: z.number().int().positive().max(MAX_IMPORT_MAX_ASSETS),
-    disabledImporters: z.array(z.string().trim().min(1).max(64)).max(64)
+    disabledImporters: z.array(z.string().trim().min(1).max(64)).max(64),
+    importTaskCpu: z.number().int().nullable(),
+    importTaskMemory: z.number().int().nullable(),
+    importRenderConcurrency: z.number().int().min(1).max(MAX_IMPORT_RENDER_CONCURRENCY).nullable(),
+    importRenderIdleMs: z
+      .number()
+      .int()
+      .min(MIN_IMPORT_RENDER_IDLE_MS)
+      .max(MAX_IMPORT_RENDER_IDLE_MS)
+      .nullable()
   })
   .strict();
 
-export const importerSettingsPatchSchema = importerSettingsSchema
+export const importerSettingsSchema = importerSettingsFields.superRefine((value, ctx) => {
+  const { importTaskCpu: cpu, importTaskMemory: memory } = value;
+  if ((cpu === null) !== (memory === null)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: [cpu === null ? "importTaskCpu" : "importTaskMemory"],
+      message: "Set the import task CPU and memory together, or leave both unset."
+    });
+  } else if (cpu !== null && memory !== null && !isFargateTaskSize(cpu, memory)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["importTaskMemory"],
+      message: `${cpu} CPU units with ${memory} MiB is not a Fargate size. Pick a memory size that CPU supports.`
+    });
+  }
+});
+
+export const importerSettingsPatchSchema = importerSettingsFields
   .partial()
   .strict()
   .refine((value) => Object.values(value).some((item) => item !== undefined), {
@@ -65,7 +129,11 @@ export function defaultImporterSettings(): ImporterSettings {
     decisionConfidenceThreshold: DEFAULT_DECISION_CONFIDENCE_THRESHOLD,
     maxPages: DEFAULT_IMPORT_MAX_PAGES,
     maxAssets: DEFAULT_IMPORT_MAX_ASSETS,
-    disabledImporters: []
+    disabledImporters: [],
+    importTaskCpu: null,
+    importTaskMemory: null,
+    importRenderConcurrency: null,
+    importRenderIdleMs: null
   };
 }
 

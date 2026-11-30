@@ -30,6 +30,12 @@ the run with `IMPORT_MAX_PAGES` and `IMPORT_MAX_ASSETS`, or with
 variable, and the variable wins over the Admin setting. Link depth stays
 `IMPORT_MAX_DEPTH`.
 
+The size of the AWS import task, how many pages it renders at once, and the
+idle wait are platform settings as well, in Admin under Settings, Importer.
+Only a platform admin can change them. They override the task definition and
+`IMPORT_RENDER_CONCURRENCY` and `IMPORT_RENDER_TIMEOUT_MS` for imports the web
+app starts on AWS. See [Importing](importing.md#sizing-the-import-task-on-aws).
+
 The public crawler renders pages in headless Chromium by default
 (`IMPORT_RENDER=browser`), so content that a script adds is imported. Set
 `IMPORT_RENDER=http` to read only the HTML the server sends.

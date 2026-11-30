@@ -27,7 +27,11 @@ const accountAdmin: Principal = {
 async function database() {
   const client = new PGlite();
   const root = join(dirname(fileURLToPath(import.meta.url)), "../../db/drizzle");
-  for (const file of ["0005_importer_settings.sql", "0008_import_caps.sql"]) {
+  for (const file of [
+    "0005_importer_settings.sql",
+    "0008_import_caps.sql",
+    "0013_import_task_sizing.sql"
+  ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
     for (const statement of sqlText.split("--> statement-breakpoint")) {
       const query = statement.trim();
@@ -44,7 +48,11 @@ const defaults = {
   decisionConfidenceThreshold: 0.6,
   maxPages: 5000,
   maxAssets: 20000,
-  disabledImporters: [] as string[]
+  disabledImporters: [] as string[],
+  importTaskCpu: null,
+  importTaskMemory: null,
+  importRenderConcurrency: null,
+  importRenderIdleMs: null
 };
 
 describe("importer settings", () => {
@@ -77,7 +85,11 @@ describe("importer settings", () => {
         decisionConfidenceThreshold: 0.25,
         maxPages: 5000,
         maxAssets: 20000,
-        disabledImporters: []
+        disabledImporters: [],
+        importTaskCpu: null,
+        importTaskMemory: null,
+        importRenderConcurrency: null,
+        importRenderIdleMs: null
       });
       expect(await getImporterSettings(db)).toEqual(merged);
     } finally {
@@ -130,6 +142,110 @@ describe("importer settings", () => {
         /maxAssets/
       );
       expect((await getImporterSettings(db)).maxPages).toBe(12);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("stores the import task size and render settings, and clears them back to the default", async () => {
+    const { db, client } = await database();
+    try {
+      const saved = await updateImporterSettings(db, admin, {
+        importTaskCpu: 8192,
+        importTaskMemory: 16384,
+        importRenderConcurrency: 12,
+        importRenderIdleMs: 30_000
+      });
+      expect(saved).toMatchObject({
+        importTaskCpu: 8192,
+        importTaskMemory: 16384,
+        importRenderConcurrency: 12,
+        importRenderIdleMs: 30_000
+      });
+      expect(await getImporterSettings(db)).toEqual(saved);
+
+      const unrelated = await updateImporterSettings(db, admin, { maxPages: 99 });
+      expect(unrelated.importTaskCpu).toBe(8192);
+      expect(unrelated.importRenderConcurrency).toBe(12);
+
+      const cleared = await updateImporterSettings(db, admin, {
+        importTaskCpu: null,
+        importTaskMemory: null,
+        importRenderConcurrency: null,
+        importRenderIdleMs: null
+      });
+      expect(cleared).toMatchObject({
+        importTaskCpu: null,
+        importTaskMemory: null,
+        importRenderConcurrency: null,
+        importRenderIdleMs: null
+      });
+      expect(await getImporterSettings(db)).toEqual(cleared);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("refuses a task size Fargate does not offer and values out of range", async () => {
+    const { db, client } = await database();
+    try {
+      await expect(
+        updateImporterSettings(db, admin, { importTaskCpu: 1024, importTaskMemory: 16384 })
+      ).rejects.toThrow(/not a Fargate size/);
+      await expect(updateImporterSettings(db, admin, { importTaskCpu: 4096 })).rejects.toThrow(
+        /together/
+      );
+      await expect(
+        updateImporterSettings(db, admin, { importRenderConcurrency: 17 })
+      ).rejects.toThrow(/importRenderConcurrency/);
+      await expect(updateImporterSettings(db, admin, { importRenderIdleMs: 10 })).rejects.toThrow(
+        /importRenderIdleMs/
+      );
+      expect(await getImporterSettings(db)).toEqual(defaults);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("lets only a platform admin change the import task size and render settings", async () => {
+    const { db, client } = await database();
+    try {
+      const patch = {
+        importTaskCpu: 8192,
+        importTaskMemory: 16384,
+        importRenderConcurrency: 12,
+        importRenderIdleMs: 30_000
+      };
+      const others: Principal[] = [
+        accountAdmin,
+        { id: "member", orgRole: "none", memberships: [{ accountId: "acct", role: "member" }] },
+        {
+          id: "owner",
+          orgRole: "none",
+          memberships: [],
+          siteGrants: [{ siteId: "site", accountId: "acct", role: "owner" }]
+        },
+        { id: "nobody", orgRole: "none", memberships: [] },
+        { ...admin, disabled: true }
+      ];
+      for (const actor of others) {
+        await expect(updateImporterSettings(db, actor, patch)).rejects.toMatchObject({
+          code: "forbidden"
+        });
+        await expect(updateImporterSettings(db, actor, { importTaskCpu: null })).rejects.toThrow(
+          /platform admin/
+        );
+      }
+      expect(await getImporterSettings(db)).toEqual(defaults);
+
+      await updateImporterSettings(db, admin, patch);
+      await expect(
+        updateImporterSettings(db, accountAdmin, {
+          importTaskCpu: null,
+          importTaskMemory: null
+        })
+      ).rejects.toBeInstanceOf(ImporterSettingsError);
+      expect(await getImporterSettings(db)).toMatchObject(patch);
     } finally {
       await client.close();
     }

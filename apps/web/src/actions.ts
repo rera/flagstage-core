@@ -6,7 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { emitFailure, failureLogger, loadConfig } from "@flagstage/config";
+import { emitFailure, failureLogger, isFargateTaskSize, loadConfig } from "@flagstage/config";
 import { setUserPassword } from "@flagstage/auth";
 import {
   acceptInvitation,
@@ -666,11 +666,31 @@ export async function saveImporterSettingsAction(formData: FormData) {
   const modelId = String(formData.get("decisionModel") ?? "").trim();
   const maxPages = Number(formData.get("maxPages"));
   const maxAssets = Number(formData.get("maxAssets"));
+  const optionalNumber = (name: string) => {
+    const raw = String(formData.get(name) ?? "").trim();
+    return raw === "" ? null : Number(raw);
+  };
+  const importTaskCpu = optionalNumber("importTaskCpu");
+  const importTaskMemory = optionalNumber("importTaskMemory");
+  const idleSeconds = optionalNumber("importRenderIdleSeconds");
+  const sized = importTaskCpu !== null || importTaskMemory !== null;
+  if (
+    sized &&
+    (importTaskCpu === null ||
+      importTaskMemory === null ||
+      !isFargateTaskSize(importTaskCpu, importTaskMemory))
+  ) {
+    redirect("/admin/settings/importer?error=size");
+  }
   try {
     await updateImporterSettings(database(), principal, {
       decisionModel: { provider: "bedrock", modelId },
       maxPages,
-      maxAssets
+      maxAssets,
+      importTaskCpu,
+      importTaskMemory,
+      importRenderConcurrency: optionalNumber("importRenderConcurrency"),
+      importRenderIdleMs: idleSeconds === null ? null : Math.round(idleSeconds * 1000)
     });
   } catch {
     redirect("/admin/settings/importer?error=1");
