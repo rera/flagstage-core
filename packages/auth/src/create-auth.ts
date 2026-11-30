@@ -52,7 +52,10 @@ export function createAuth(input: CreateAuthInput) {
       }
     },
     emailAndPassword: {
-      enabled: input.emailAndPassword
+      enabled: input.emailAndPassword,
+      // Accounts exist only by invitation, the first-admin bootstrap, or the CLI. The public
+      // sign-up endpoint would let anyone claim an address before its owner accepts an invite.
+      disableSignUp: true
     }
   });
 }

@@ -14,6 +14,7 @@ import {
   isFargateTaskSize,
   loadConfig
 } from "@flagstage/config";
+import { createInvitedUser } from "@flagstage/auth";
 import {
   acceptInvitation,
   BrandSettingsError,
@@ -68,9 +69,15 @@ import {
 } from "@flagstage/domains";
 
 import { ACCOUNT_COOKIE, SITE_COOKIE } from "./account-cookie";
-import { getAuth } from "./auth";
+import { currentSession, getAuth } from "./auth";
 import { applyAuthResponse } from "./cookies";
 import { database, landingPath, requirePrincipal, requireSession } from "./guard";
+import {
+  INVITE_NAME_MAX_LENGTH,
+  INVITE_TOKEN_MAX_LENGTH,
+  pendingInvitation,
+  userExistsFor
+} from "./invite";
 import { safeReturnPath, signInHref } from "./return-path";
 import { prepareContentfulImport, readContentfulForm } from "./contentful-import";
 import { failDeadImports } from "./import-task";
@@ -164,16 +171,20 @@ function failTo(formData: FormData, fallback: string, code = "1"): never {
   redirect(`${url.pathname}${url.search}`);
 }
 
-export async function signInWithPassword(formData: FormData) {
-  const response = await getAuth().handler(
+function passwordSignIn(email: string, password: string) {
+  return getAuth().handler(
     new Request(`${appUrl()}/api/auth/sign-in/email`, {
       method: "POST",
       headers: { "content-type": "application/json", origin: new URL(appUrl()).origin },
-      body: JSON.stringify({
-        email: String(formData.get("email") ?? ""),
-        password: String(formData.get("password") ?? "")
-      })
+      body: JSON.stringify({ email, password })
     })
+  );
+}
+
+export async function signInWithPassword(formData: FormData) {
+  const response = await passwordSignIn(
+    String(formData.get("email") ?? ""),
+    String(formData.get("password") ?? "")
   );
   await applyAuthResponse(response);
   const next = nextPath(formData, "");
@@ -222,6 +233,12 @@ export async function createAccountAction(formData: FormData) {
   redirect(nextPath(formData, `/a/${created.slug}/sites`));
 }
 
+async function inviteLanding(invite: { siteId: string | null; accountId: string }) {
+  if (invite.siteId) return siteHref(invite.siteId);
+  const slug = await accountSlugFor(invite.accountId);
+  return slug ? `/a/${slug}/sites` : "/";
+}
+
 export async function acceptInviteAction(formData: FormData) {
   const session = await requireSession();
   if ((await loadGrants(database(), session.user.id)).disabled) redirect("/no-access");
@@ -231,9 +248,44 @@ export async function acceptInviteAction(formData: FormData) {
     session.user.id,
     session.user.email
   );
-  if (invite.siteId) redirect(await siteHref(invite.siteId));
-  const slug = await accountSlugFor(invite.accountId);
-  redirect(slug ? `/a/${slug}/sites` : "/");
+  redirect(await inviteLanding(invite));
+}
+
+/**
+ * Sets the first password for the person an invitation names, then accepts it.
+ * Sign-up is closed, so this is the only way a new person gets an account, and
+ * the address always comes from the stored invitation, never from the form.
+ */
+export async function setInvitePasswordAction(formData: FormData) {
+  const token = String(formData.get("token") ?? "").slice(0, INVITE_TOKEN_MAX_LENGTH);
+  const page = (code?: string) =>
+    `/invitations/${encodeURIComponent(token)}${code ? `?error=${code}` : ""}`;
+  const signIn = signInHref(`/invitations/${token}`);
+  const db = database();
+  const invite = await pendingInvitation(db, token);
+  if (!invite || !loadConfig().EMAIL_PASSWORD_ENABLED) redirect(page());
+  if (await currentSession()) redirect(page());
+  if (await userExistsFor(db, invite.email)) redirect(signIn);
+
+  const password = String(formData.get("password") ?? "");
+  if (password !== String(formData.get("confirm") ?? "")) redirect(page("mismatch"));
+  const name = String(formData.get("name") ?? "").trim() || invite.personName || invite.email;
+  if (name.length > INVITE_NAME_MAX_LENGTH) redirect(page("name-long"));
+
+  const created = await createInvitedUser(getAuth(), { email: invite.email, name, password });
+  if (created.status === "exists") redirect(signIn);
+  if (created.status !== "created") redirect(page(created.status));
+
+  let accepted;
+  try {
+    accepted = await acceptInvitation(db, token, created.userId, invite.email);
+  } catch {
+    redirect(page());
+  }
+  const response = await passwordSignIn(invite.email, password);
+  await applyAuthResponse(response);
+  if (!response.ok) redirect("/sign-in");
+  redirect(await inviteLanding(accepted));
 }
 
 export async function setOrgRoleAction(formData: FormData) {

@@ -1,6 +1,8 @@
 export { bootstrapAdmin } from "./bootstrap";
 export { countUsers, createAuth } from "./create-auth";
 export type { CreateAuthInput } from "./create-auth";
+export { createInvitedUser } from "./invited-user";
+export type { InvitedUserResult } from "./invited-user";
 export { setUserPassword } from "./password";
 export {
   PASSWORD_MAX_LENGTH,

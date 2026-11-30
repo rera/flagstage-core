@@ -14,6 +14,10 @@ To CloudFront, then to the site's live files in S3. Shared includes are stitched
 
 With an email and a password. An admin invites someone to an account, or `flagstage admin add` creates another admin. The first admin comes from `flagstage.config.json` or the CLI.
 
+## Can someone sign up on their own?
+
+No. Sign-up is closed, and `/api/auth/sign-up/email` refuses every request. A new person gets an account in one of three ways: they open an invitation link and choose a password there, the first admin is created from `adminEmail`, or an operator runs `flagstage admin add`. The account is always for the address the invitation or command names. See [Invite account admins](account-admins.md).
+
 ## Do we have to bring a model key?
 
 No. OpenCode calls Amazon Bedrock with the task role. `flagstage doctor` checks that call. There is no model API key and no mock editor.
