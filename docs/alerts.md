@@ -32,7 +32,7 @@ Nothing is rebuilt and nothing is published when an alert starts or ends: the fi
 
 A visitor with scripts off sees no banner. A page that fails to read the file shows nothing. The script uses no markup from the message, so the message cannot add elements to a page.
 
-The first build after upgrading writes the script and a tag into every page, so every page is written once.
+The first build after upgrading writes the script and a tag into every page, so every page is written once. Until a site is published after the upgrade, its live pages have no tag and show no alerts. A rollback to a snapshot published before the upgrade has the same effect until the next publish.
 
 ## The alerts file
 
