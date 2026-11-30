@@ -35,19 +35,32 @@ const ICON_RELS = new Set(["icon", "apple-touch-icon", "apple-touch-icon-precomp
 const TAG = /<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
 const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`=]+)))?/g;
 const STYLE_BLOCK = /(<style\b[^>]*>)([\s\S]*?)(<\/style\s*>)/gi;
-const QUOTE = String.raw`(?:&quot;|&#0*39;|&apos;|["'])`;
+const QUOTE = String.raw`(?:&quot;|&#0*39;|&#x0*27;|&apos;|["'])`;
 const CSS_URL = new RegExp(
-  String.raw`(url\(\s*${QUOTE}?)((?:(?!&quot;|&#0*39;|&apos;)[^"')\s])+?)(${QUOTE}?\s*\))`,
+  String.raw`(url\(\s*${QUOTE}?)((?:(?!&quot;|&#0*39;|&#x0*27;|&apos;)[^"')\s])+?)(${QUOTE}?\s*\))`,
   "gi"
 );
+const ENTITY = /&(?:#(\d{1,7})|#x([0-9a-f]{1,6})|(quot|apos|lt|gt|amp));/gi;
+const NAMED: Readonly<Record<string, string>> = {
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  amp: "&"
+};
 
+/** Decodes in one pass, so `&amp;#38;` stays `&#38;` and is not decoded twice. */
 export function decodeEntities(value: string): string {
-  return value
-    .replace(/&quot;/gi, '"')
-    .replace(/&(?:apos|#0*39|#x0*27);/gi, "'")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&amp;/gi, "&");
+  return value.replace(
+    ENTITY,
+    (whole: string, decimal?: string, hex?: string, name?: string) => {
+      if (name) return NAMED[name.toLowerCase()] ?? whole;
+      const code = decimal ? Number(decimal) : Number.parseInt(hex ?? "", 16);
+      return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
+        ? String.fromCodePoint(code)
+        : whole;
+    }
+  );
 }
 
 function escapeEntities(value: string): string {

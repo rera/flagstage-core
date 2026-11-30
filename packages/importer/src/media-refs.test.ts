@@ -102,6 +102,17 @@ describe("media references in HTML", () => {
     ]);
   });
 
+  it("decodes numeric entities, and decodes each entity once", () => {
+    expect(
+      html(
+        `<img src="https://a.example/p?x=1&#38;y=2&#x26;z=3"><img src="https://a.example/q?a=&amp;#38;">`
+      )
+    ).toEqual(["https://a.example/p?x=1&y=2&z=3", "https://a.example/q?a=&#38;"]);
+    expect(
+      html(`<div style="background:url(&#x27;https://a.example/s.png&#x27;)"></div>`)
+    ).toEqual(["https://a.example/s.png"]);
+  });
+
   it("reads uppercase tags and unquoted values", () => {
     expect(html(`<IMG SRC=https://a.example/u.png ALT=x>`)).toEqual(["https://a.example/u.png"]);
   });

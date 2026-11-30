@@ -142,6 +142,17 @@ describe("media from any host", () => {
     expect(net.requests).toEqual([signed]);
   });
 
+  it("fetches the address a numeric entity spells, not the part before it", async () => {
+    const signed = "https://media.example.org/img?id=1&sig=abc";
+    const net = network({ [signed]: image(1) });
+    const out = await rehostAssets(
+      result([text("index.html", `<img src="https://media.example.org/img?id=1&#38;sig=abc">`)]),
+      { hosts: [], fetchPage: net.fetchPage, maxAssets: 100 }
+    );
+    expect(net.requests).toEqual([signed]);
+    expect(body(out.result, "index.html")).toBe(`<img src="/${hostedPath(signed, "image/png")}">`);
+  });
+
   it("rewrites every srcset entry and data attribute, and keeps the rest of the attribute", async () => {
     const net = network({ [M("a.png")]: image(1), [M("b.png")]: image(2), [M("c.png")]: image(3) });
     const page = `<img srcset="${M("a.png")} 480w,${M("b.png")} 960w, https://down.example.net/c.png 2x" data-srcset='${M("c.png")}  1x' data-src=${M("a.png")}>`;
