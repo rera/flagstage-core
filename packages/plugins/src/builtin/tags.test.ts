@@ -332,7 +332,7 @@ describe("discovery of other third-party scripts", () => {
     "<script>(function(){var s=document.createElement('script');s.src='https://track.vendor.example/t.js';document.head.appendChild(s)})()</script>";
 
   it("turns a vendor script and a loader snippet into enabled custom tags, in page order, and removes them", () => {
-    const html = `<html><head><script src="/app.js"></script>${CHAT}${LOADER}</head><body><p>Hi</p><script src="https://widget.vendor.example/body.js"></script></body></html>`;
+    const html = `<html><head><script src="/app.js"></script>${CHAT}${LOADER}</head><body><p>Hi</p><script defer src="https://widget.vendor.example/body.js"></script></body></html>`;
     const result = find(html);
     expect(result.config.plugins.tags).toMatchObject({ enabled: true, source: "import" });
     const custom = tags(result).customTags;
@@ -380,6 +380,33 @@ describe("discovery of other third-party scripts", () => {
     const result = find(html);
     expect(result.claims).toEqual([]);
     expect(result.replaced.size).toBe(0);
+  });
+
+  it("leaves a script that loads in place, a document.write snippet, and a consent manager's CDN in the page", () => {
+    const html = `<head>
+<script src="https://js.payments.example/v3/"></script>
+<script>Payments("pk_test");</script>
+<script>var s=document.createElement('script');document.write('<script src="https://ads.vendor.example/a.js"><\\/script>');</script>
+<script async src="https://cdn.cookielaw.org/scripttemplates/otSDKStub.js" data-domain-script="abc"></script>
+<script async src="https://sdk.privacy-center.org/loader.js"></script>
+</head>`;
+    const result = find(html);
+    expect(result.claims).toEqual([]);
+    expect(result.replaced.size).toBe(0);
+  });
+
+  it("counts the other subdomains of a site imported from a subdomain as its own", () => {
+    const own = '<script async src="https://static.example.co.uk/app.js"></script>';
+    const result = discoverPlugins({
+      importer: "public",
+      only: ["tags"],
+      sourceUrl: "https://blog.example.co.uk/",
+      pages: [{ path: "index.html", html: `<head>${own}${CHAT}</head>` }]
+    });
+    expect(tags(result).customTags.map((tag) => tag.src)).toEqual([
+      "https://chat.vendor.example/widget.js?k=1&v=2"
+    ]);
+    expect(result.replaced.get("index.html")).toBe(`<head>${own}</head>`);
   });
 
   it("does nothing without the address of the source site, which says what is third-party", () => {

@@ -19,7 +19,7 @@ const GTM =
   "<script>(function(w,d,s,l,i){var j=d.createElement(s);j.src='https://www.googletagmanager.com/gtm.js?id='+i;d.head.appendChild(j)})(window,document,'script','dataLayer','GTM-ABC1234');</script>";
 const LIBRARY = '<script src="https://cdn.jsdelivr.net/npm/lib@1/dist/lib.min.js"></script>';
 const OWN_SCRIPT = '<script src="/js/site.js"></script>';
-const BODY_WIDGET = '<script src="https://widget.vendor.example/body.js"></script>';
+const BODY_WIDGET = '<script defer src="https://widget.vendor.example/body.js"></script>';
 const SHARED_IMAGE = '<meta property="og:image" content="https://www.example.com/img/share.png">';
 
 const SITE_HEAD_TAGS = [
