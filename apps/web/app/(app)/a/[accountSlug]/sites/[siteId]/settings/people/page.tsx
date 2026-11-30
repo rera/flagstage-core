@@ -59,7 +59,6 @@ export default async function SitePeoplePage({
   const canManage = can(principal, "site.people", { accountId: found.accountId, siteId: found.id });
   const selected = onSite.find((person) => person.email === query.person) ?? onSite[0];
   const closeHref = `/a/${accountSlug}/sites/${found.id}/settings/people`;
-  const host = `${found.slug}.localhost`;
   return (
     <Page>
       <PageHeader title="Settings" description={`Settings for ${found.name}.`} />

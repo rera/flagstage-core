@@ -17,7 +17,7 @@ export default async function FormSubmissionPage({
   if (!row || !form) notFound();
   const entries = submissionEntries(row.fields);
   return (
-    <FormsPluginFrame site={found} base={base} current="submissions">
+    <FormsPluginFrame base={base} current="submissions">
       <article className="max-w-2xl space-y-3">
         <a href={`${base}/plugins/forms`} className="text-sm font-medium text-primary">
           All submissions

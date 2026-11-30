@@ -33,7 +33,7 @@ export default async function FormsPluginPage({
     ? `${base}/plugins/forms/export?form=${encodeURIComponent(selected.formKey)}`
     : `${base}/plugins/forms/export`;
   return (
-    <FormsPluginFrame site={found} base={base} current="submissions">
+    <FormsPluginFrame base={base} current="submissions">
       {forms.length === 0 ? (
         <EmptyState
           title="No forms yet"

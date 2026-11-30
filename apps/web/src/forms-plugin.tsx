@@ -13,12 +13,10 @@ const tabs = [
 export type FormsPluginTab = (typeof tabs)[number]["id"];
 
 export function FormsPluginFrame({
-  site,
   base,
   current,
   children
 }: {
-  site: { name: string; status: string; slug: string };
   base: string;
   current: FormsPluginTab;
   children: ReactNode;

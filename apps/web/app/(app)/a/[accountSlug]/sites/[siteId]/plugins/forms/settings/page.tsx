@@ -21,7 +21,7 @@ export default async function FormsPluginSettingsPage({
   const { found, forms, canManage, base } = await loadFormsPlugin(accountSlug, siteId);
   const error = query.error ? ERRORS[query.error] : undefined;
   return (
-    <FormsPluginFrame site={found} base={base} current="settings">
+    <FormsPluginFrame base={base} current="settings">
       {forms.length === 0 ? (
         <EmptyState
           title="No forms yet"
