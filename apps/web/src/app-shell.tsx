@@ -233,8 +233,9 @@ export function AppShell({
     const people = await ownerChoicesAction(account.id).catch(() => []);
     setCreating({ account, people });
   }
+  // The shell is exactly the viewport tall: the sidebar never moves, and only <main> scrolls.
   return (
-    <div className="flex min-h-dvh bg-[var(--wash)]">
+    <div className="flex h-dvh overflow-hidden bg-[var(--wash)]">
       {open ? (
         <button
           type="button"
@@ -246,7 +247,7 @@ export function AppShell({
       <aside
         data-collapsed={collapsed ? "true" : "false"}
         className={cn(
-          "fixed inset-y-0 left-0 z-overlay flex h-dvh max-h-dvh w-[216px] max-w-[216px] shrink-0 flex-col border-r border-border bg-background md:sticky md:top-0 md:max-h-dvh",
+          "fixed inset-y-0 left-0 z-overlay flex h-dvh max-h-dvh w-[216px] max-w-[216px] shrink-0 flex-col border-r border-border bg-background md:static",
           open ? "flex" : "hidden md:flex",
           collapsed ? "md:w-16 md:max-w-16" : "md:w-[216px]"
         )}
@@ -398,7 +399,7 @@ export function AppShell({
         </div>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 items-center gap-2 border-b border-border bg-background px-4 md:hidden">
+        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border bg-background px-4 md:hidden">
           <button
             type="button"
             className="h-8 shrink-0 rounded-md border border-border px-2.5 text-sm"
@@ -428,7 +429,7 @@ export function AppShell({
                   : ""}
           </span>
         </header>
-        <main id="content" className="flex min-h-0 flex-1 flex-col">
+        <main id="content" className="flex min-h-0 flex-1 flex-col overflow-y-auto">
           {children}
         </main>
       </div>

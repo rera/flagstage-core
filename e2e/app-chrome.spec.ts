@@ -134,3 +134,41 @@ test("every page shares one content width", async ({ page }) => {
       .evaluate((element) => getComputedStyle(element).maxWidth)
   ).toBe("1280px");
 });
+
+test("the sidebar never scrolls with the page and the user menu stays in view", async ({
+  page
+}) => {
+  await signIn(page, "e2e@example.com");
+  await page.setViewportSize({ width: 1440, height: 420 });
+  await page.goto("/admin");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const main = page.locator("main#content");
+  const user = userButton(page);
+  const sidebar = page.locator("aside");
+
+  async function expectPinned() {
+    const height = page.viewportSize()?.height ?? 0;
+    const box = await user.boundingBox();
+    expect(box, "the user button is rendered").not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(height);
+    expect((await sidebar.boundingBox())!.y).toBe(0);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
+
+  expect(await main.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await expectPinned();
+  await main.evaluate((el) => el.scrollTo(0, el.scrollHeight));
+  expect(await main.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+  await expectPinned();
+  await main.evaluate((el) => el.scrollTo(0, 0));
+  await expectPinned();
+
+  await page.setViewportSize({ width: 1440, height: 300 });
+  const list = page.locator("aside > div.overflow-y-auto");
+  expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+  await expectPinned();
+  await expect(page.locator("aside a[aria-label]").first()).toBeInViewport();
+  await user.click();
+  await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeInViewport();
+});
