@@ -67,7 +67,7 @@ Migration `0016_user_profile` adds the nullable `first_name`, `last_name`, and `
 
 ## Invitation-only sign-up
 
-Email and password sign-up is closed. The sign-up endpoint refuses every request, so anything that created accounts by calling it no longer works. A new person now chooses their password on the invitation page, the first admin still comes from `adminEmail`, and `flagstage admin add` still creates an admin. Existing accounts, sign-in, and password reset are unchanged. There is no setting to turn sign-up back on. See [Invite account admins](account-admins.md).
+Email and password sign-up is closed. The sign-up endpoint refuses every request, so anything that created accounts by calling it no longer works. A new person now chooses their password on the invitation page, the first admin still comes from `adminEmail`, and `flagstage admin add` still creates an admin. Existing accounts and sign-in are unchanged, and nobody has to change a password. A password chosen from now on, on the invitation page, the reset page, or Profile, has to meet the [password rules](faq.md#what-are-the-password-rules). There is no setting to turn sign-up back on. See [Invite account admins](account-admins.md).
 
 ## Rolling back
 
