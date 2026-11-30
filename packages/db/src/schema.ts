@@ -46,6 +46,10 @@ export const importerSettings = pgTable("importer_settings", {
     .$type<string[]>()
     .notNull()
     .default(sql`'[]'::jsonb`),
+  importTaskCpu: integer("import_task_cpu"),
+  importTaskMemory: integer("import_task_memory"),
+  importRenderConcurrency: integer("import_render_concurrency"),
+  importRenderIdleMs: integer("import_render_idle_ms"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by")
 });
@@ -57,6 +61,25 @@ export const importerSettings = pgTable("importer_settings", {
 export const editSettings = pgTable("edit_settings", {
   id: text("id").primaryKey(),
   handEditPageLimit: integer("hand_edit_page_limit").notNull().default(8),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  updatedBy: text("updated_by")
+});
+
+/**
+ * Platform branding an admin saves in the app. One row. Null columns fall back
+ * to the deployment config, then to the Flagstage defaults. The image bytes
+ * live in blob storage; the version is a content hash that busts caches.
+ */
+export const brandSettings = pgTable("brand_settings", {
+  id: text("id").primaryKey(),
+  productName: text("product_name"),
+  hideWordmark: boolean("hide_wordmark"),
+  logoType: text("logo_type"),
+  logoVersion: text("logo_version"),
+  faviconType: text("favicon_type"),
+  faviconVersion: text("favicon_version"),
+  primaryColor: text("primary_color"),
+  accentColor: text("accent_color"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by")
 });
@@ -314,6 +337,8 @@ export const importRun = pgTable("import_run", {
     .default(sql`'{}'::jsonb`),
   fidelityReport: jsonb("fidelity_report"),
   error: text("error"),
+  /** The ECS task running this import. Empty when the import runs inside the web process. */
+  taskArn: text("task_arn"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow()
 });

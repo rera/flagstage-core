@@ -74,7 +74,11 @@ describe("mergeCapOverrides", () => {
 
 describe("readImportCaps", () => {
   it("uses the platform defaults when the settings row is missing", async () => {
-    const { client, db } = await database(["0005_importer_settings.sql", "0008_import_caps.sql"]);
+    const { client, db } = await database([
+      "0005_importer_settings.sql",
+      "0008_import_caps.sql",
+      "0013_import_task_sizing.sql"
+    ]);
     expect(await readImportCaps(db, 3)).toEqual({
       maxPages: DEFAULT_IMPORT_MAX_PAGES,
       maxDepth: 3,
@@ -84,14 +88,22 @@ describe("readImportCaps", () => {
   });
 
   it("reads max pages and max assets from the platform row", async () => {
-    const { client, db } = await database(["0005_importer_settings.sql", "0008_import_caps.sql"]);
+    const { client, db } = await database([
+      "0005_importer_settings.sql",
+      "0008_import_caps.sql",
+      "0013_import_task_sizing.sql"
+    ]);
     await updateImporterSettings(db, admin, { maxPages: 12, maxAssets: 34 });
     expect(await readImportCaps(db, 6)).toEqual({ maxPages: 12, maxDepth: 6, maxAssets: 34 });
     await client.close();
   });
 
   it("lets a run override either cap and keeps the stored value for the other", async () => {
-    const { client, db } = await database(["0005_importer_settings.sql", "0008_import_caps.sql"]);
+    const { client, db } = await database([
+      "0005_importer_settings.sql",
+      "0008_import_caps.sql",
+      "0013_import_task_sizing.sql"
+    ]);
     await updateImporterSettings(db, admin, { maxPages: 12, maxAssets: 34 });
     expect(await readImportCaps(db, 6, { maxPages: 100_000 })).toEqual({
       maxPages: 100_000,
@@ -111,7 +123,11 @@ describe("readImportCaps", () => {
   });
 
   it("refuses an override outside the platform bounds instead of clamping it", async () => {
-    const { client, db } = await database(["0005_importer_settings.sql", "0008_import_caps.sql"]);
+    const { client, db } = await database([
+      "0005_importer_settings.sql",
+      "0008_import_caps.sql",
+      "0013_import_task_sizing.sql"
+    ]);
     for (const maxPages of [0, -5, 1.5, Number.NaN, 1_000_001]) {
       await expect(readImportCaps(db, 6, { maxPages })).rejects.toThrow(
         /maxPages must be a whole number from 1 to 1,000,000/
@@ -128,12 +144,14 @@ describe("readImportCaps", () => {
   it("applies the database page cap during import", async () => {
     const { client, db } = await database([
       "0000_init.sql",
+      "0014_import_run_task.sql",
       "0001_auth_plugins.sql",
       "0003_builder.sql",
       "0004_schedule.sql",
       "0005_importer_settings.sql",
       "0007_snapshot_bytes.sql",
-      "0008_import_caps.sql"
+      "0008_import_caps.sql",
+      "0013_import_task_sizing.sql"
     ]);
     await updateImporterSettings(db, admin, { maxPages: 1, maxAssets: 5 });
     await db.insert(account).values({ id: "acct-caps", name: "Caps", slug: "caps" });
@@ -195,12 +213,14 @@ describe("runImport cap overrides", () => {
   it("crawls past the stored cap when the run overrides it", async () => {
     const { client, db } = await database([
       "0000_init.sql",
+      "0014_import_run_task.sql",
       "0001_auth_plugins.sql",
       "0003_builder.sql",
       "0004_schedule.sql",
       "0005_importer_settings.sql",
       "0007_snapshot_bytes.sql",
-      "0008_import_caps.sql"
+      "0008_import_caps.sql",
+      "0013_import_task_sizing.sql"
     ]);
     await updateImporterSettings(db, admin, { maxPages: 1, maxAssets: 5 });
     await db.insert(account).values({ id: "acct-over", name: "Over", slug: "over" });

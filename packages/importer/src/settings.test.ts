@@ -23,7 +23,11 @@ const SUMMARY: ListingSummary = {
 async function database() {
   const client = new PGlite();
   const root = join(dirname(fileURLToPath(import.meta.url)), "../../db/drizzle");
-  for (const file of ["0005_importer_settings.sql", "0008_import_caps.sql"]) {
+  for (const file of [
+    "0005_importer_settings.sql",
+    "0008_import_caps.sql",
+    "0013_import_task_sizing.sql"
+  ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
     for (const statement of sqlText.split("--> statement-breakpoint")) {
       const query = statement.trim();

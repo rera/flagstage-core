@@ -20,6 +20,7 @@ import { Alert, Badge, Button, EmptyState, cn, t } from "@flagstage/ui";
 
 import { approveSiteAction, rollbackAction } from "../../../../../../src/actions";
 import { database, requireSite } from "../../../../../../src/guard";
+import { failDeadImports } from "../../../../../../src/import-task";
 import { ImportProgressPanel, ImportResultPanel } from "../../../../../../src/import-panels";
 import { readImportProgress } from "../../../../../../src/import-review";
 import { readSnapshotImport } from "../../../../../../src/import-snapshot";
@@ -48,8 +49,12 @@ export default async function SiteOverviewPage({
   params: Promise<{ accountSlug: string; siteId: string }>;
 }) {
   const { accountSlug, siteId } = await params;
-  const { principal, site: found } = await requireSite(accountSlug, siteId);
+  const { principal, site: loaded } = await requireSite(accountSlug, siteId);
   const db = database();
+  const found =
+    loaded.status === "importing" && (await failDeadImports(db, siteId)) > 0
+      ? { ...loaded, status: "failed" }
+      : loaded;
   const base = `/a/${accountSlug}/sites/${found.id}`;
   const host = `${found.slug}.localhost`;
   const zone = found.timeZone || "UTC";

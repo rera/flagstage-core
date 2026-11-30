@@ -15,3 +15,29 @@ The New site dialog keeps one address field. After the address is entered it sho
 Go live, publishing an edit, and a scheduled publish copy the site's redirects into the CloudFront key value store. A visitor who requests a stored path, including a query string such as `/?p=ID`, gets a 301. Any other request is a published file. A site whose redirects would exceed the store limits does not go live. Those limits are in [Deploy on AWS](self-hosting/aws.md).
 
 Leave the source unset and detection chooses the importer. The public crawler's id is `public`. [Write your own importer](importers.md) to register another one.
+
+## Sizing the import task on AWS
+
+On AWS each import runs as its own Fargate task, 2 vCPU and 4 GB with 4 pages rendering at a time and a 10 second idle wait. For a large headless-browser crawl, change that in Admin under Settings, Importer, in the Import task section. Only a platform admin can open or change these settings, not an account or site admin. Nothing changes until you set a value.
+
+| Setting            | Values                                                                                     | Applied as                                     |
+| ------------------ | ------------------------------------------------------------------------------------------ | ---------------------------------------------- |
+| CPU and memory     | A Fargate pair, from 0.25 vCPU and 0.5 GB up to 16 vCPU and 120 GB. They are set together. | The `cpu` and `memory` overrides of `RunTask`. |
+| Render concurrency | 1 to 16                                                                                    | `IMPORT_RENDER_CONCURRENCY` on the task.       |
+| Idle wait          | 1 to 60 seconds                                                                            | `IMPORT_RENDER_TIMEOUT_MS` on the task.        |
+
+Fargate only accepts these pairs, and the page refuses any other:
+
+| vCPU | Memory                      |
+| ---- | --------------------------- |
+| 0.25 | 0.5, 1, 2 GB                |
+| 0.5  | 1 to 4 GB, in 1 GB steps    |
+| 1    | 2 to 8 GB, in 1 GB steps    |
+| 2    | 4 to 16 GB, in 1 GB steps   |
+| 4    | 8 to 30 GB, in 1 GB steps   |
+| 8    | 16 to 60 GB, in 4 GB steps  |
+| 16   | 32 to 120 GB, in 8 GB steps |
+
+Each rendered page costs memory, so raise the concurrency together with the memory. The settings apply to imports started from the web app on AWS. Local imports and the CLI keep using the environment variables. The stack needs no change for the task size, since the task definition reserves no CPU or memory per container.
+
+If the import task stops before the import finishes, for example when it runs out of memory, the run is marked failed with the stop reason the next time the site page is opened or its status is polled. ECS keeps the record of a stopped task for about an hour. After that the run is failed without a reason. The check needs the `ecs:DescribeTasks` permission on the web task role, which the stack grants. Update the stack to get it. Without it the check logs a warning and the run stays as it was.

@@ -329,6 +329,44 @@ describe("CloudFormation template ECS services", () => {
   });
 });
 
+describe("CloudFormation template import task sizing", () => {
+  type Statement = { Sid?: string; Action?: string | string[]; Effect?: string; Resource?: Node };
+  const statements = (role: string): Statement[] =>
+    (
+      template.Resources[role]?.Properties as {
+        Policies: Array<{ PolicyDocument: { Statement: Statement[] } }>;
+      }
+    ).Policies.flatMap((policy) => policy.PolicyDocument.Statement);
+  const actions = (role: string) =>
+    statements(role).flatMap((statement) =>
+      Array.isArray(statement.Action) ? statement.Action : [String(statement.Action)]
+    );
+
+  it("lets RunTask override the task size, because no container reserves CPU or memory", () => {
+    const properties = template.Resources.ImportTaskDefinition?.Properties as {
+      Cpu: string;
+      Memory: string;
+      ContainerDefinitions: Array<Record<string, unknown>>;
+    };
+    expect(properties.Cpu).toBe("2048");
+    expect(properties.Memory).toBe("4096");
+    for (const container of properties.ContainerDefinitions) {
+      expect(container, "container-level reservations").not.toHaveProperty("Cpu");
+      expect(container, "container-level reservations").not.toHaveProperty("Memory");
+      expect(container, "container-level reservations").not.toHaveProperty("MemoryReservation");
+    }
+    expect(actions("TaskRole")).toContain("ecs:RunTask");
+  });
+
+  it("lets the web task read the state of import tasks in its own cluster only", () => {
+    const lookup = statements("TaskRole").find(
+      (statement) => statement.Sid === "DescribeImportTasks"
+    );
+    expect(lookup?.Action).toBe("ecs:DescribeTasks");
+    expect(JSON.stringify(lookup?.Resource)).toContain("task/${Name}/*");
+  });
+});
+
 describe("CloudFormation template ECS service startup", () => {
   it("gives a first boot time to migrate before load balancer health checks can stop the task", () => {
     const services = Object.entries(template.Resources).filter(

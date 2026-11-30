@@ -9,6 +9,15 @@ export {
   syncOrganization
 } from "./accounts";
 export {
+  BRAND_SETTINGS_ID,
+  BrandSettingsError,
+  getBrandSettings,
+  loadBrand,
+  resetBrandSettings,
+  updateBrandSettings
+} from "./brand-settings";
+export type { BrandInput, BrandSettingsField, BrandStore, StoredBrand } from "./brand-settings";
+export {
   EDIT_SETTINGS_ID,
   EditSettingsError,
   getEditSettings,

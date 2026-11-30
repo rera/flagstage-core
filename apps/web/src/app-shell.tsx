@@ -3,10 +3,11 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
-import { Badge, FlagstageMark, buttonVariants, cn } from "@flagstage/ui";
+import { Badge, BrandMark, buttonVariants, cn, type BrandMarkKind } from "@flagstage/ui";
 
 import { SIDEBAR_COOKIE } from "./account-cookie";
 import { NavIcon } from "./nav-icon";
+import { SidebarBrand } from "./sidebar-brand";
 import { NewSiteDialog } from "./new-site-dialog";
 import { UserMenu } from "./user-menu";
 
@@ -97,6 +98,8 @@ function NavLink({
 export function AppShell({
   name,
   logoSrc,
+  mark: markInitial,
+  showName = true,
   person,
   avatarSrc,
   admin,
@@ -115,6 +118,8 @@ export function AppShell({
 }: {
   name: string;
   logoSrc?: string | null;
+  mark?: BrandMarkKind;
+  showName?: boolean;
   person: string;
   avatarSrc?: string | null;
   admin: boolean;
@@ -218,6 +223,7 @@ export function AppShell({
     { href: "/admin/settings", label: "Settings", icon: "settings" }
   ];
   const rail = collapsed && !open;
+  const mark: BrandMarkKind = logoSrc ? "logo" : (markInitial ?? "flagstage");
   const siteLabel = currentSite?.name ?? "All sites";
   const close = () => {
     setOpen(false);
@@ -241,16 +247,8 @@ export function AppShell({
           collapsed ? "md:w-16 md:max-w-16" : "md:w-60"
         )}
       >
-        <div className={cn("relative flex items-start gap-2.5 px-3 pt-4", rail && "md:px-2")}>
-          <a href={home} className="mt-0.5 shrink-0" aria-label={name}>
-            {logoSrc ? (
-              <img src={logoSrc} alt="" width={36} height={36} className="size-9 rounded-[9px]" />
-            ) : (
-              <span className="grid size-9 place-items-center overflow-hidden rounded-[9px] bg-[#111620]">
-                <FlagstageMark className="size-9" />
-              </span>
-            )}
-          </a>
+        <div className={cn("relative flex flex-col gap-2 px-3 pt-4", rail && "md:px-2")}>
+          <SidebarBrand href={home} name={name} logoSrc={logoSrc} mark={mark} rail={rail} />
           <div className={cn("flex min-w-0 flex-1 flex-col overflow-hidden", rail && "md:hidden")}>
             {adminMode ? (
               <>
@@ -563,20 +561,23 @@ export function AppShell({
             Menu
           </button>
           <a href={home} aria-label={name} className="shrink-0">
-            {logoSrc ? (
-              <img src={logoSrc} alt="" width={32} height={32} className="size-8 rounded-lg" />
-            ) : (
-              <span className="grid size-8 place-items-center overflow-hidden rounded-lg bg-[#111620]">
-                <FlagstageMark className="size-8" />
-              </span>
-            )}
+            <BrandMark
+              logoSrc={logoSrc}
+              mark={mark}
+              name={name}
+              className="size-8 rounded-lg"
+              logoClassName="max-h-8 max-w-[9rem]"
+              markClassName="size-8"
+            />
           </a>
           <span className="min-w-0 truncate text-sm font-semibold">
             {adminMode
               ? "Platform admin"
               : current
                 ? `${showAccount ? `${current.name} › ` : ""}${siteLabel}`
-                : name}
+                : showName
+                  ? name
+                  : ""}
           </span>
         </header>
         <main id="content" className="flex min-h-0 flex-1 flex-col">

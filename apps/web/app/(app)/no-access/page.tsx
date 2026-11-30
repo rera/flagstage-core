@@ -1,8 +1,10 @@
 import { EmptyState, PageHeader, t } from "@flagstage/ui";
 
+import { requireSession } from "../../../src/guard";
 import { Page } from "../../../src/page";
 
-export default function NoAccessPage() {
+export default async function NoAccessPage() {
+  await requireSession();
   return (
     <Page>
       <PageHeader title={t("noAccess.title")} />

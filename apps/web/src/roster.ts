@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { and, eq, inArray } from "drizzle-orm";
 
-import { loadConfig } from "@flagstage/config";
+import { brandedEmailHtml, loadConfig, mailFrom } from "@flagstage/config";
 import {
   can,
   createInvitation,
@@ -14,6 +14,8 @@ import {
 } from "@flagstage/core";
 import { membership, site, siteMembership, user, type Database } from "@flagstage/db";
 import { sendEmail } from "@flagstage/forms";
+
+import { brandNow } from "./brand";
 
 export type PersonRow = {
   id: string;
@@ -96,12 +98,15 @@ async function mail(to: string, link: string) {
   const config = loadConfig();
   const region = config.product?.region ?? config.S3_REGION;
   if (!config.MAIL_FROM || !region) return;
+  const brand = await brandNow();
+  const text = `Open this link to join ${brand.name}:\n${link}`;
   await sendEmail({
     region,
-    from: config.MAIL_FROM,
+    from: mailFrom(config.MAIL_FROM, brand),
     to: [to],
-    subject: "You are invited",
-    text: `Open this link to join:\n${link}`
+    subject: `You are invited to ${brand.name}`,
+    text,
+    html: brandedEmailHtml({ brand, origin: config.APP_URL, text })
   }).catch(() => undefined);
 }
 

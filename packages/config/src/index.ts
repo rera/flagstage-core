@@ -5,11 +5,16 @@ export {
   DEFAULT_DECISION_MODEL_ID,
   DEFAULT_IMPORT_MAX_ASSETS,
   DEFAULT_IMPORT_MAX_PAGES,
+  FARGATE_TASK_SIZES,
   MAX_IMPORT_MAX_ASSETS,
   MAX_IMPORT_MAX_PAGES,
+  MAX_IMPORT_RENDER_CONCURRENCY,
+  MAX_IMPORT_RENDER_IDLE_MS,
+  MIN_IMPORT_RENDER_IDLE_MS,
   decisionModelSchema,
   defaultImporterSettings,
   formatImporterSettingsIssues,
+  isFargateTaskSize,
   importerSettingsPatchSchema,
   importerSettingsSchema
 } from "./importer-settings";
@@ -22,6 +27,27 @@ export {
   formatEditSettingsIssues
 } from "./edit-settings";
 export type { EditSettings, EditSettingsPatch } from "./edit-settings";
+export {
+  BRAND_IMAGE_MAX_BYTES,
+  BRAND_NAME_MAX,
+  DEFAULT_BRAND_NAME,
+  DEFAULT_BRAND_TITLE,
+  brandBlobKey,
+  brandColorProblem,
+  brandNameProblem,
+  brandedEmailHtml,
+  checkBrandImage,
+  describeBrandImageRules,
+  mailFrom,
+  resolveBrand
+} from "./brand";
+export type {
+  Brand,
+  BrandColorKind,
+  BrandImageKind,
+  DeploymentBrand,
+  PlatformBrand
+} from "./brand";
 export { renderConfigurationMarkdown } from "./docs";
 export {
   FAILURE_METRICS,
