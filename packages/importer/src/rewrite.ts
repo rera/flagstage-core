@@ -46,7 +46,7 @@ export function rewriteCapturedHtml(
 ): string {
   const rewrite = (raw: string) => rewriteResourceUrl(raw, origin, imported);
   let next = html.replace(
-    /\b(href|src|action)=(["'])([^"']*)\2/gi,
+    /\b(href|src|action|poster|data-original)=(["'])([^"']*)\2/gi,
     (_match, attr: string, quote: string, value: string) =>
       `${attr}=${quote}${rewrite(value)}${quote}`
   );

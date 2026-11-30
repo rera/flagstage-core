@@ -454,6 +454,7 @@ async function runContentful(
     pages: [...pageFiles, ...metaFiles],
     assets: assetFiles,
     assetRewrites: assets.rewrites(),
+    ...(assets.linkedHosts().length > 0 ? { linkedHosts: assets.linkedHosts() } : {}),
     redirects,
     pagePaths: [...livePaths].sort(),
     forms: [...keptForms(templates), ...embeddedForms.values()],
@@ -596,6 +597,7 @@ async function resolveTemplates(input: {
         store: undefined,
         capturePrefix: undefined,
         onProgress: undefined,
+        media: undefined,
         caps: { ...options.caps, maxPages: urls.length }
       });
     } catch (error) {

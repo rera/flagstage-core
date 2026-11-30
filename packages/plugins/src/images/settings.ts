@@ -19,7 +19,13 @@ export const imageSettingsSchema = z.object({
     .array(z.string())
     .default([])
     .describe(
-      "Other hosts whose images an import copies into the site, one per line. Files on the imported site's own host are always copied."
+      "Hosts an import copies every file from, one per line, such as a file CDN. An import already copies the images, fonts, video, and audio that pages load from any host, so list a host here only to copy more than that, such as downloads linked from a page."
+    ),
+  skipHosts: z
+    .array(z.string())
+    .default([])
+    .describe(
+      "Hosts an import never copies from, one per line. Their media stays on the host. Use it for a host that must serve its own files, such as an image service that resizes for each visitor."
     ),
   providers: z
     .array(provider)

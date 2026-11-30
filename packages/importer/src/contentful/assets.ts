@@ -77,6 +77,7 @@ export class AssetPlan {
   private readonly wanted = new Map<string, ResolvedAsset>();
   readonly notes: AssetNote[] = [];
   private copied: string[] = [];
+  private readonly linked = new Set<string>();
 
   constructor(
     private readonly graph: ContentGraph,
@@ -113,9 +114,17 @@ export class AssetPlan {
       }
       return undefined;
     }
-    if (this.mode === "link") return remote;
+    if (this.mode === "link") {
+      this.linked.add(new URL(remote).host);
+      return remote;
+    }
     if (register) this.wanted.set(id, asset);
     return `/${assetPath(asset)}`;
+  }
+
+  /** Hosts `link` mode left files on. The asset step must not copy from them. */
+  linkedHosts(): string[] {
+    return [...this.linked].sort();
   }
 
   /** `srcset` for an image. Only meaningful in `link` mode, where the CDN resizes. */
