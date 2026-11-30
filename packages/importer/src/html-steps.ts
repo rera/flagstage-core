@@ -15,6 +15,8 @@ export type HtmlStepContext = {
   pluginsText: string | null;
   /** Whether this process can make sized copies of images. */
   canMakeVariants: boolean;
+  /** The text of a shared file by its include address, such as `/_inc/site-head.html`. Null when the import has none. */
+  readInclude(virtual: string): string | null;
 };
 
 export type HtmlStepPage = {
@@ -40,7 +42,8 @@ export type HtmlStepPage = {
  * can write different markup into the same block on different pages, such
  * as lazy loading that depends on how many images come before it. Each
  * `_inc/` fragment is run as a page of its own, and a page sees an include
- * directive where the block was.
+ * directive where the block was. A step that needs to know what is in a
+ * shared block reads it with `context.readInclude`.
  */
 export type HtmlStep = {
   id: string;
@@ -57,16 +60,24 @@ function isStepPage(file: CapturedFile): boolean {
 /** Run `steps` over every HTML page of an import. Other files pass through untouched. */
 export function runHtmlSteps(
   result: ImportResult,
-  context: Omit<HtmlStepContext, "pluginsText">,
+  context: Omit<HtmlStepContext, "pluginsText" | "readInclude">,
   steps: readonly HtmlStep[]
 ): ImportResult {
   if (steps.length === 0) return result;
   const plugins = result.pages.find((file) => file.path === PLUGINS_PATH);
+  const decoder = new TextDecoder();
+  const includes = new Map<string, Uint8Array>();
+  for (const file of result.pages) {
+    if (file.path.startsWith("_inc/")) includes.set(`/${file.path}`, file.body);
+  }
   const full: HtmlStepContext = {
     ...context,
-    pluginsText: plugins ? new TextDecoder().decode(plugins.body) : null
+    pluginsText: plugins ? decoder.decode(plugins.body) : null,
+    readInclude: (virtual) => {
+      const body = includes.get(virtual);
+      return body ? decoder.decode(body) : null;
+    }
   };
-  const decoder = new TextDecoder();
   const encoder = new TextEncoder();
   const pages = result.pages.map((file) => {
     if (!isStepPage(file)) return file;

@@ -1,4 +1,4 @@
-export { enhanceHtml, type EnhanceMode } from "./enhance";
+export { enhanceHtml, type EnhanceMode, type IncludeReader } from "./enhance";
 export { readFacts, type SeoFacts } from "./facts";
 export { PageSeoError, readPageSeo, setPageSeo, type PageSeo, type PageSeoView } from "./page";
 export {

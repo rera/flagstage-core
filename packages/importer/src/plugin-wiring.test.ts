@@ -435,7 +435,13 @@ describe("importer to plugin wiring", () => {
       const left = (
         row?.fidelityReport as { plugins?: Array<{ kind: string; detail: string }> }
       ).plugins?.filter((item) => /^No plugin took/.test(item.detail));
-      expect(left?.map((item) => item.kind).sort()).toEqual(["consent-script", "promo"]);
+      expect(left?.map((item) => item.kind).sort()).toEqual(["promo"]);
+      const tagSettings = plugins?.plugins.tags?.settings as
+        { customTags?: Array<{ src?: string; consent?: string }> } | undefined;
+      expect(plugins?.plugins.tags?.enabled).toBe(true);
+      expect(tagSettings?.customTags?.map((tag) => tag.src)).toEqual([
+        expect.stringContaining("embedsocial")
+      ]);
     } finally {
       await client.close();
     }

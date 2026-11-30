@@ -295,6 +295,7 @@ const CHARSET = `<meta charset="utf-8">`;
 const VIEWPORT = `<meta name="viewport" content="width=device-width, initial-scale=1">`;
 const STYLESHEET = `<link rel="stylesheet" href="/css/site.css">`;
 const SCRIPT = `<script src="/js/site.js"></script>`;
+const SITE_HEAD = [CHARSET, VIEWPORT, STYLESHEET, SCRIPT].join("\n");
 
 const MARKERS = [
   (href: string) => `<a href="${href}" class="active" aria-current="page">`,
@@ -377,15 +378,11 @@ function generateCorpus(): GeneratedPage[] {
           : CUSTOM_FOOTER;
     const cookieHtml = !cookie ? "" : bucket < 45 ? COOKIE_A : COOKIE_B;
     const newsletterHtml = newsletter ? NEWSLETTER : "";
-    const shell = (header: string, footer: string) => `<!doctype html>
+    const own = `<title>Story ${index}</title>\n<meta name="description" content="Unique description ${index}">`;
+    const shell = (header: string, footer: string, head: string) => `<!doctype html>
 <html lang="en">
 <head>
-${CHARSET}
-<title>Story ${index}</title>
-${VIEWPORT}
-<meta name="description" content="Unique description ${index}">
-${STYLESHEET}
-${SCRIPT}
+${head}
 </head>
 <body>
 ${ALERT}
@@ -402,8 +399,12 @@ ${cookieHtml}
 `;
     pages.push({
       path: `news/${String(index).padStart(5, "0")}.html`,
-      original: shell(headerOriginal, footerOriginal),
-      expected: shell(headerExpected, footerOriginal),
+      original: shell(
+        headerOriginal,
+        footerOriginal,
+        `${CHARSET}\n<title>Story ${index}</title>\n${VIEWPORT}\n<meta name="description" content="Unique description ${index}">\n${STYLESHEET}\n${SCRIPT}`
+      ),
+      expected: shell(headerExpected, footerOriginal, `${SITE_HEAD}\n${own}`),
       header: headerKind,
       footer: footerKind,
       newsletter,
@@ -445,23 +446,17 @@ describe("generated corpus", () => {
     expect(includes.map((file) => file.path).sort()).toEqual([
       "_inc/alert.html",
       "_inc/footer.html",
-      "_inc/head-link.html",
-      "_inc/head-meta-2.html",
-      "_inc/head-meta.html",
-      "_inc/head-script.html",
       "_inc/header.html",
       "_inc/newsletter.html",
-      "_inc/sidebar.html"
+      "_inc/sidebar.html",
+      "_inc/site-head.html"
     ]);
     expect(text(includes.find((file) => file.path === "_inc/header.html"))).toBe(NEUTRAL_HEADER);
     expect(text(includes.find((file) => file.path === "_inc/footer.html"))).toBe(NEUTRAL_FOOTER);
     expect(text(includes.find((file) => file.path === "_inc/alert.html"))).toBe(ALERT);
     expect(text(includes.find((file) => file.path === "_inc/sidebar.html"))).toBe(SIDEBAR);
     expect(text(includes.find((file) => file.path === "_inc/newsletter.html"))).toBe(NEWSLETTER);
-    expect(text(includes.find((file) => file.path === "_inc/head-meta.html"))).toBe(CHARSET);
-    expect(text(includes.find((file) => file.path === "_inc/head-meta-2.html"))).toBe(VIEWPORT);
-    expect(text(includes.find((file) => file.path === "_inc/head-link.html"))).toBe(STYLESHEET);
-    expect(text(includes.find((file) => file.path === "_inc/head-script.html"))).toBe(SCRIPT);
+    expect(text(includes.find((file) => file.path === "_inc/site-head.html"))).toBe(SITE_HEAD);
     expect(result.assets[0]).toBe(asset);
     expect(result.redirects).toHaveLength(1);
     expect(result.forms).toHaveLength(1);
@@ -476,13 +471,8 @@ describe("generated corpus", () => {
       (_page, source) =>
         !source.includes(SIDEBAR) && source.includes('virtual="/_inc/sidebar.html"'),
       (_page, source) =>
-        !source.includes(CHARSET) && source.includes('virtual="/_inc/head-meta.html"'),
-      (_page, source) =>
-        !source.includes(VIEWPORT) && source.includes('virtual="/_inc/head-meta-2.html"'),
-      (_page, source) =>
-        !source.includes(STYLESHEET) && source.includes('virtual="/_inc/head-link.html"'),
-      (_page, source) =>
-        !source.includes(SCRIPT) && source.includes('virtual="/_inc/head-script.html"')
+        ![CHARSET, VIEWPORT, STYLESHEET, SCRIPT].some((tag) => source.includes(tag)) &&
+        source.includes('virtual="/_inc/site-head.html"')
     ];
     for (const page of corpus) {
       const source = byPath.get(page.path) ?? "";
