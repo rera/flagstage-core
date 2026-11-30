@@ -1,3 +1,4 @@
+import { cutRange } from "./spans";
 import type { CapturedFile, FidelityItem, FidelityReport, ImportResult } from "./types";
 
 /**
@@ -12,6 +13,12 @@ import type { CapturedFile, FidelityItem, FidelityReport, ImportResult } from ".
  * Near-duplicates and drifted copies stay inline and are added to
  * `report.uncertain`. A miss is a missed include. The page still builds.
  *
+ * Head tags are not blocks of their own. The tags that are the same on more
+ * than half of the pages are written once, in `_inc/site-head.html`, and each
+ * page has one directive in place of its first such tag. A page's own title,
+ * description, canonical link, robots tag, and matching Open Graph and Twitter
+ * tags are never moved, so the SEO step still sees and fills them per page.
+ *
  * `active` on the directive is the href that carried the current-page marker.
  * `@flagstage/sitebuild` puts `class="active" aria-current="page"` back on
  * the first `<a href="...">` in that form. Other marker spellings are removed
@@ -23,6 +30,22 @@ const MIN_TEXT = 20;
 const MIN_LINKS = 3;
 /** Token overlap from the shared-region experiment. At or above this, a copy is near-duplicate rather than a different block. */
 const SIMILAR = 0.6;
+
+const SITE_HEAD = "site-head";
+const SITE_HEAD_PATH = `_inc/${SITE_HEAD}.html`;
+const SITE_HEAD_VIRTUAL = `/${SITE_HEAD_PATH}`;
+
+/** Head tags that say something about one page, so each page keeps its own. */
+const PAGE_META = new Set([
+  "description",
+  "robots",
+  "googlebot",
+  "og:title",
+  "og:description",
+  "og:url",
+  "twitter:title",
+  "twitter:description"
+]);
 
 const STATE_CLASS = new Set(["active", "current", "selected", "is-active", "is-current", "open"]);
 const CURRENT_CLASS = new Set(["active", "current", "selected", "is-active", "is-current"]);
@@ -68,6 +91,10 @@ interface Node {
   start: number;
   end: number;
   classFirst: string;
+  id: string;
+  role: string;
+  /** A `meta`'s lowercase `property` or `name`, or a `link`'s lowercase `rel`. */
+  meta: string;
   parent: number;
   closed: boolean;
   links: number;
@@ -85,9 +112,16 @@ interface Region {
   active?: string;
   tag: string;
   classFirst: string;
-  root: "head" | "body";
+  id: string;
+  role: string;
   kept: boolean;
   covered: boolean;
+}
+
+interface Edit {
+  start: number;
+  end: number;
+  text: string;
 }
 
 interface HtmlPage {
@@ -111,6 +145,7 @@ export function extractSharedBlocks(result: ImportResult): ImportResult {
   if (pages.length < 2) return finish(result, result.pages, dedupe(prior));
 
   const regions: Region[] = [];
+  const headRegions: Region[] = [];
   for (const page of pages) {
     let nodes: Node[];
     try {
@@ -121,7 +156,7 @@ export function extractSharedBlocks(result: ImportResult): ImportResult {
     const body = nodes.findIndex((node) => node.tag === "body");
     const head = nodes.findIndex((node) => node.tag === "head");
     collect(page, nodes, body, "body", regions);
-    collect(page, nodes, head, "head", regions);
+    collect(page, nodes, head, "head", headRegions);
   }
 
   const total = pages.length;
@@ -160,25 +195,33 @@ export function extractSharedBlocks(result: ImportResult): ImportResult {
     }
   }
 
-  const names = nameBlocks(kept);
+  const head = sharedHead(headRegions, total);
+  const names = nameBlocks(kept, new Set([SITE_HEAD]));
   const rewritten = new Map<number, string>();
   for (const page of pages) {
-    const list = (byPage.get(page.index) ?? []).filter((region) => region.kept);
-    if (list.length === 0) continue;
-    const ordered = [...list].sort((a, b) => b.start - a.start);
+    const edits: Edit[] = (byPage.get(page.index) ?? [])
+      .filter((region) => region.kept)
+      .flatMap((region) => {
+        const named = names.get(region.exact);
+        if (!named) return [];
+        if (region.start < 0 || region.end > page.html.length || region.start >= region.end) {
+          return [];
+        }
+        return [
+          {
+            start: region.start,
+            end: region.end,
+            text: includeDirective(named.virtual, region.active)
+          }
+        ];
+      });
+    if (head) edits.push(...headEdits(page.html, headRegions, page.index, head.exacts));
+    if (edits.length === 0) continue;
     let html = page.html;
-    let changed = false;
-    for (const region of ordered) {
-      const named = names.get(region.exact);
-      if (!named) continue;
-      if (region.start < 0 || region.end > html.length || region.start >= region.end) continue;
-      html =
-        html.slice(0, region.start) +
-        includeDirective(named.virtual, region.active) +
-        html.slice(region.end);
-      changed = true;
+    for (const edit of edits.sort((a, b) => b.start - a.start)) {
+      html = html.slice(0, edit.start) + edit.text + html.slice(edit.end);
     }
-    if (changed) rewritten.set(page.index, html);
+    rewritten.set(page.index, html);
   }
 
   const includePaths = new Set<string>();
@@ -189,6 +232,14 @@ export function extractSharedBlocks(result: ImportResult): ImportResult {
     includes.push({
       path: named.path,
       body: encoder.encode(named.exact),
+      contentType: "text/html; charset=utf-8"
+    });
+  }
+  if (head) {
+    includePaths.add(SITE_HEAD_PATH);
+    includes.push({
+      path: SITE_HEAD_PATH,
+      body: encoder.encode(head.exacts.join("\n")),
       contentType: "text/html; charset=utf-8"
     });
   }
@@ -264,7 +315,7 @@ function chooseKept(list: Region[], extractable: Set<string>): Region[] {
   return disjoint;
 }
 
-function nameBlocks(kept: Region[]): Map<string, NamedBlock> {
+function nameBlocks(kept: Region[], reserved: ReadonlySet<string>): Map<string, NamedBlock> {
   const groups: Array<Region & { virtual: string; file: string }> = [];
   const seen = new Set<string>();
   for (const region of kept) {
@@ -273,10 +324,11 @@ function nameBlocks(kept: Region[]): Map<string, NamedBlock> {
     groups.push({ ...region, virtual: "", file: "" });
   }
   groups.sort((a, b) => a.slot.localeCompare(b.slot) || a.exact.localeCompare(b.exact));
-  const used = new Set<string>();
+  const used = new Set<string>(reserved);
   const names = new Map<string, NamedBlock>();
+  let unnamed = 0;
   for (const group of groups) {
-    const base = semanticBase(group);
+    const base = semanticBase(group) ?? nextSection(used, () => (unnamed += 1));
     let name = base;
     let n = 2;
     while (used.has(name)) {
@@ -291,24 +343,63 @@ function nameBlocks(kept: Region[]): Map<string, NamedBlock> {
   return names;
 }
 
-function semanticBase(region: Pick<Region, "tag" | "classFirst" | "root" | "slot">): string {
+/** `section-N` for a block with nothing to call it by. N skips names that are taken. */
+function nextSection(used: ReadonlySet<string>, count: () => number): string {
+  let name = `section-${count()}`;
+  while (used.has(name)) name = `section-${count()}`;
+  return name;
+}
+
+const LANDMARK_TAG = new Set(["header", "footer", "nav"]);
+
+const LANDMARK_ROLE = new Map([
+  ["banner", "header"],
+  ["contentinfo", "footer"],
+  ["navigation", "nav"]
+]);
+
+/**
+ * What a shared body block is called, best clue first: its landmark element or
+ * role, a class that says what it is, its `id`, then the first heading in it.
+ * Null when it has none, and the caller numbers it.
+ */
+function semanticBase(
+  region: Pick<Region, "tag" | "classFirst" | "id" | "role" | "exact">
+): string | null {
   const cls = region.classFirst.toLowerCase();
-  if (region.root === "head") {
-    if (region.tag === "link") return "head-link";
-    if (region.tag === "meta") return "head-meta";
-    if (region.tag === "script") return "head-script";
-    if (region.tag === "style") return "head-style";
-    return `head-${slug(region.tag)}`;
-  }
-  if (region.tag === "header" || cls.includes("header") || cls.includes("masthead"))
-    return "header";
-  if (region.tag === "footer" || cls.includes("footer")) return "footer";
-  if (region.tag === "nav" || cls.includes("nav")) return "nav";
+  if (LANDMARK_TAG.has(region.tag)) return region.tag;
+  const landmark = LANDMARK_ROLE.get(region.role);
+  if (landmark) return landmark;
+  if (cls.includes("header") || cls.includes("masthead")) return "header";
+  if (cls.includes("footer")) return "footer";
+  if (cls.includes("nav")) return "nav";
   if (cls.includes("newsletter")) return "newsletter";
   if (cls.includes("cookie")) return "cookie";
   if (cls.includes("alert") || cls.includes("banner")) return "alert";
-  if (cls.includes("sidebar")) return "sidebar";
-  return slug(region.slot.replaceAll("/", "-")) || "block";
+  if (cls.includes("sidebar") || region.tag === "aside" || region.role === "complementary") {
+    return "sidebar";
+  }
+  if (region.tag === "main" || region.role === "main") return "main";
+  if (region.role === "search") return "search";
+  const id = usableId(region.id);
+  if (id) return id;
+  return slug(firstHeading(region.exact)).split("-").slice(0, 5).join("-") || null;
+}
+
+/** An `id` a person would recognize. A generated one, with a long number or hash in it, says nothing. */
+function usableId(id: string): string {
+  const name = slug(id);
+  if (name.length < 2 || /\d{4,}|[a-f0-9]{8,}/.test(name)) return "";
+  return name;
+}
+
+function firstHeading(html: string): string {
+  const match = /<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1\s*>/i.exec(html);
+  return (match?.[2] ?? "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&[a-z0-9#]+;/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function slug(value: string): string {
@@ -470,7 +561,8 @@ function collect(
     const node = nodes[index];
     if (!node || !node.closed || node.end <= node.start) continue;
     const depth = depthUnder(nodes, index, root);
-    if (depth < 1 || depth > MAX_DEPTH) continue;
+    if (depth < 1 || depth > (kind === "head" ? 1 : MAX_DEPTH)) continue;
+    if (kind === "head" && pageOwn(node)) continue;
     if (kind === "body" && (node.tag === "script" || node.tag === "style")) continue;
     const chrome =
       CHROME_TAG.has(node.tag) || (node.classFirst !== "" && CHROME_CLASS.test(node.classFirst));
@@ -487,11 +579,75 @@ function collect(
       active: normalized.active,
       tag: node.tag,
       classFirst: node.classFirst,
-      root: kind,
+      id: node.id,
+      role: node.role,
       kept: false,
       covered: false
     });
   }
+}
+
+/** A head tag that is one page's own: its title, description, canonical, robots, and matching share tags. */
+function pageOwn(node: Node): boolean {
+  if (node.tag === "title") return true;
+  if (node.tag === "meta") return PAGE_META.has(node.meta);
+  if (node.tag === "link") return node.meta.split(/\s+/).includes("canonical");
+  return false;
+}
+
+/**
+ * The head tags that are the same on more than half of the pages, in the order
+ * the page with the most of them has them, then any other by first appearance.
+ * Null when there are none.
+ */
+function sharedHead(regions: Region[], total: number): { exacts: string[] } | null {
+  const pagesByExact = new Map<string, Set<number>>();
+  for (const region of regions) {
+    const set = pagesByExact.get(region.exact) ?? new Set<number>();
+    set.add(region.page);
+    pagesByExact.set(region.exact, set);
+  }
+  const shared = new Set<string>();
+  for (const [exact, set] of pagesByExact) if (isMajority(set.size, total)) shared.add(exact);
+  if (shared.size === 0) return null;
+
+  const byPage = new Map<number, string[]>();
+  for (const region of regions) {
+    if (!shared.has(region.exact)) continue;
+    const list = byPage.get(region.page) ?? [];
+    if (!list.includes(region.exact)) list.push(region.exact);
+    byPage.set(region.page, list);
+  }
+  let reference: string[] = [];
+  for (const list of byPage.values()) if (list.length > reference.length) reference = list;
+  const exacts = [...reference];
+  for (const list of byPage.values()) {
+    for (const exact of list) if (!exacts.includes(exact)) exacts.push(exact);
+  }
+  return { exacts };
+}
+
+/**
+ * The edits for one page's head: the first shared tag becomes the include
+ * directive and the other shared tags are cut. A page with no shared tag is
+ * left alone.
+ */
+function headEdits(html: string, regions: Region[], page: number, exacts: string[]): Edit[] {
+  const shared = new Set(exacts);
+  const own = regions
+    .filter((region) => region.page === page && shared.has(region.exact))
+    .sort((a, b) => a.start - b.start);
+  return own.map((region, index) => {
+    if (index === 0) {
+      return {
+        start: region.start,
+        end: region.end,
+        text: includeDirective(SITE_HEAD_VIRTUAL, undefined)
+      };
+    }
+    const [start, end] = cutRange(html, region.start, region.end);
+    return { start, end, text: "" };
+  });
 }
 
 function depthUnder(nodes: Node[], index: number, root: number): number {
@@ -584,6 +740,14 @@ function scan(html: string): Node[] {
       start: lt,
       end: tag.end,
       classFirst: classFirstOf(tag.attrs),
+      id: attrValue(tag.attrs, "id"),
+      role: attrValue(tag.attrs, "role").toLowerCase(),
+      meta:
+        tag.name === "meta"
+          ? (attrValue(tag.attrs, "property") || attrValue(tag.attrs, "name")).toLowerCase()
+          : tag.name === "link"
+            ? attrValue(tag.attrs, "rel").toLowerCase()
+            : "",
       parent,
       closed: false,
       links: 0,
@@ -618,6 +782,10 @@ function scan(html: string): Node[] {
     if (index !== undefined) closeNode(index, html.length, false);
   }
   return nodes;
+}
+
+function attrValue(attrs: Attr[], name: string): string {
+  return attrs.find((attr) => attr.name === name)?.value.trim() ?? "";
 }
 
 function classFirstOf(attrs: Attr[]): string {

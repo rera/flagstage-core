@@ -185,7 +185,7 @@ The result is `.flagstage/plugins.json` (per-site enable and settings), `.flagst
 
 ## Shared blocks
 
-After `run` returns, `runImport` looks for blocks that repeat across the HTML pages: header, nav, footer, alert bar, newsletter, cookie banner, sidebar, and head tags that are the same on every page. Finding those blocks does not call a model.
+After `run` returns, `runImport` looks for blocks that repeat across the HTML pages: header, nav, footer, alert bar, newsletter, cookie banner, sidebar, and the head tags the pages share. Finding those blocks does not call a model.
 
 A block is extracted only when the same bytes, after the current-page nav marker is removed, occur on more than half of the pages. The marker is `active`, `current`, `selected`, `is-active`, `is-current`, or `open` on a class, or an `aria-current` attribute. The block is written to `_inc/`, and the page span is replaced with:
 
@@ -194,6 +194,18 @@ A block is extracted only when the same bytes, after the current-page nav marker
 ```
 
 `active` is the href that had the marker. `@flagstage/sitebuild` puts `class="active" aria-current="page"` back on the first `<a href="/news">` when it builds the page. Other marker spellings are not written back. The publish check compares visible text, links, and images after splicing those markers out of the tags. It does not parse the page and write it back out.
+
+A body block is named from what it is, best clue first: its `header`, `footer`, or `nav` element or its `banner`, `contentinfo`, or `navigation` role, a class such as `newsletter` or `sidebar`, its `id`, then the first heading in it (`_inc/opening-hours.html`). Only a block with none of these is numbered, `_inc/section-1.html`. A name that is taken gets `-2`, `-3`.
+
+### The head
+
+Head tags are not separate blocks. Before shared blocks are extracted, the import routes the repeated head tags to the place that owns them, in this order. It does the same for every source, because it reads the pages and not the importer.
+
+1. **Third-party scripts become Tags.** A script with an `https` address on another host, and an inline snippet that loads a script from another host, become `customTags` in the [Tags plugin](plugins.md#tags). They are turned on, because the source site already runs them, and they are removed from the pages (head and body). They keep the consent category the plugin gives a custom tag, so with the default `opt-in` mode they wait for the visitor like any other tag. The same snippet on many pages is one entry. Each keeps its attributes (`data-*`, `crossorigin`, `integrity`, `type="module"`), and the entries keep the order the scripts had in the page. A script from a public library host (a jQuery or Bootstrap CDN, for one) or a consent manager is left in the page, because the site's own scripts need the library first and a consent manager has to run before consent.
+2. **Site-level share tags become SEO settings.** When one `og:site_name`, `twitter:site`, or `og:image` value is on more than half of the pages, it becomes `siteName`, `twitterSite`, or `defaultImage` and is removed from the pages that have it. A page with another value keeps its own. A value a person already set is not replaced, and nothing moves when SEO is off.
+3. **Everything else that repeats goes in one file.** Tags that are the same on more than half of the pages (icons, fonts, `preconnect`, stylesheets, charset, viewport, first-party scripts, structured data) are written once to `_inc/site-head.html`, which Overview calls Site head. Each page has one directive where its first such tag was and the rest are cut. A page's own title, description, canonical link, robots tag, and `og:title`, `og:description`, `og:url`, `twitter:title`, and `twitter:description` always stay in the page.
+
+Because the include is one file, a page that had only some of the shared tags gets all of them, and a tag that sat between two shared tags is now after the include. A `noscript` fallback for a third-party tag is not a script, so it stays in the page, or in the site head when most pages have it. The [SEO step](seo.md#imported-sites) reads the head include as if its tags were in the page.
 
 A copy that is only close, or a cluster of similar copies where no one version is on most pages, stays in the page. `report.uncertain` lists it. `detail` is the internal note. One call to the importer decision model (Admin, Settings, Importer) then writes `explanation`, a single plain sentence for the site owner, for every flagged block together. The model id is the stored setting. There is no environment variable. When the model is off, missing, or the reply is not one plain sentence, `explanation` is `This page's {section} is a little different from the shared one, so we kept it on the page.` `{section}` is a plain name such as footer, header, sidebar, or navigation, and `section` when the block has no plain name. A miss is a missed include. The page is still the original bytes outside any span that was replaced.
 

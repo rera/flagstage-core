@@ -279,6 +279,7 @@ export {
   setPageSeo,
   sitemapFiles,
   type EnhanceMode,
+  type IncludeReader,
   type PageSeo,
   type PageSeoView,
   type SchemaType,
