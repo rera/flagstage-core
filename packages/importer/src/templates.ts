@@ -607,7 +607,7 @@ function roleOf(path: string): string {
   if (base === "header" || base.startsWith("header-")) return "site header";
   if (base === "footer" || base.startsWith("footer-")) return "site footer";
   if (base === "nav" || base.startsWith("nav-")) return "navigation";
-  if (base.startsWith("head-")) return "document head";
+  if (base === "site-head" || base.startsWith("head-")) return "document head";
   return base.replace(/-/g, " ");
 }
 

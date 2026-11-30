@@ -40,6 +40,25 @@ const TITLE = /<title\b([^>]*)>([\s\S]*?)<\/title\s*>/i;
 const TITLE_TEXT = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i;
 const HEAD_END = /<\/head\s*>/i;
 const INCLUDE = /<!--#include\b/i;
+const INCLUDE_DIRECTIVE = /<!--#include\s+virtual="([^"]+)"[^>]*?-->/gi;
+
+/** Reads the text of a shared file, by the address an include directive names. Null when there is none. */
+export type IncludeReader = (virtual: string) => string | null;
+
+/**
+ * The page's head with each include directive replaced by the file it names, so
+ * what is already there can be read. Null when a directive names a file that
+ * cannot be read. Only the head is expanded. The body is never read through.
+ */
+function expandHead(html: string, headEnd: number, read: IncludeReader): string | null {
+  let missing = false;
+  const head = html.slice(0, headEnd).replace(INCLUDE_DIRECTIVE, (whole, virtual: string) => {
+    const text = read(virtual);
+    if (text === null) missing = true;
+    return text ?? whole;
+  });
+  return missing ? null : head + html.slice(headEnd);
+}
 
 function metaTag(kind: "name" | "property", key: string, value: string): string {
   return `<meta ${kind}="${key}" content="${escapeHtml(value)}">`;
@@ -72,28 +91,38 @@ function isAbsolute(value: string): boolean {
  * is the page's own override of the defaults. An empty `<title>` or `<meta>`
  * says nothing, so it is filled where it is. Running it again on its
  * output changes nothing.
+ *
+ * An import sees a shared head file as an include directive. With `includes`,
+ * the tags it stands for are read as if they were in the page, so the page is
+ * not given a second copy of what the file has. A directive that cannot be read
+ * leaves the page as it is, because anything might be in it.
  */
 export function enhanceHtml(
   html: string,
   path: string,
   settings: SeoSettings,
-  mode: EnhanceMode
+  mode: EnhanceMode,
+  includes?: IncludeReader
 ): string {
   const headEnd = HEAD_END.exec(html);
   if (!headEnd || !isHtmlPath(path) || isErrorPage(path) || isPrivatePath(path)) return html;
   const head = html.slice(0, headEnd.index);
-  // An import sees a shared head element as an include directive, and the tags
-  // it stands for could be any of the ones added here. A publish sees them.
-  if (mode === "import" && INCLUDE.test(head)) return html;
+  let seen = html;
+  if (mode === "import" && INCLUDE.test(head)) {
+    const expanded = includes ? expandHead(html, headEnd.index, includes) : null;
+    if (expanded === null) return html;
+    seen = expanded;
+  }
+  const seenHead = seen.slice(0, HEAD_END.exec(seen)?.index ?? 0);
   const url = publicUrl(path);
-  const seo = readFacts(path, html, settings);
-  const meta = metaMap(html);
+  const seo = readFacts(path, seen, settings);
+  const meta = metaMap(seen);
   const origin = settings.origin;
   const self = origin ? absolute(origin, url) : "";
   const publish = mode === "publish";
 
   const region = contentRegion(html);
-  const existingTitle = textOf(head, TITLE_TEXT);
+  const existingTitle = textOf(seenHead, TITLE_TEXT);
   const title = clip(
     existingTitle ||
       meta.get("og:title") ||

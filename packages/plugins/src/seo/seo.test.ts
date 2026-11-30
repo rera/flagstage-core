@@ -318,6 +318,35 @@ describe("the import step's share of the work", () => {
     expect(published.match(/name="description"/g)).toHaveLength(1);
   });
 
+  it("reads through a head include it can open, and adds only what neither the page nor the include has", () => {
+    const shared = bare(
+      "<h1>Harbor hours</h1><p>" + PARAGRAPH + "</p>",
+      '<!--#include virtual="/_inc/site-head.html" -->'
+    );
+    const files = new Map([
+      [
+        "/_inc/site-head.html",
+        '<meta name="description" content="Shared"><meta property="og:type" content="website">'
+      ]
+    ]);
+    const out = enhanceHtml(
+      shared,
+      "visit/index.html",
+      settings(),
+      "import",
+      (virtual) => files.get(virtual) ?? null
+    );
+    expect(out).toContain('<!--#include virtual="/_inc/site-head.html" -->');
+    expect(out).not.toContain('name="description"');
+    expect(out).not.toContain("og:type");
+    expect(out).toContain('<meta property="og:title" content="Harbor hours">');
+    expect(out).toContain("<title>Harbor hours</title>");
+    expect(
+      enhanceHtml(out, "visit/index.html", settings(), "import", (v) => files.get(v) ?? null)
+    ).toBe(out);
+    expect(enhanceHtml(shared, "visit/index.html", settings(), "import", () => null)).toBe(shared);
+  });
+
   it("does not repeat in the publish what it already put in the source", () => {
     const imported = enhanceHtml(source, "visit/index.html", settings(), "import");
     const published = enhanceHtml(imported, "visit/index.html", settings(), "publish");

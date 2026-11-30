@@ -278,6 +278,7 @@ function sectionName(virtual: string): string {
   if (key === "header" || key.startsWith("header-")) return "Header";
   if (key === "footer" || key.startsWith("footer-")) return "Footer";
   if (key === "nav" || key.startsWith("nav-")) return "Navigation";
+  if (key === "site-head") return "Site head";
   const words = key.split("-").filter(Boolean).join(" ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
