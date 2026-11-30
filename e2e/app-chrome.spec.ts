@@ -74,6 +74,22 @@ test("a member who cannot create sites gets no New site row", async ({ page }) =
   await expect(switcherPanel(page).getByRole("button", { name: /^New site/ })).toHaveCount(0);
 });
 
+test("a person with only site roles is offered their sites, not account pages", async ({
+  page
+}) => {
+  await signIn(page, "quinn.reyes@example.com");
+  await switcherButton(page).click();
+  const panel = switcherPanel(page);
+  await expect(panel.getByRole("heading", { level: 3 })).toHaveText([
+    "Harbor Example Co",
+    "North Studio"
+  ]);
+  await expect(panel.getByRole("link")).toHaveText([/^Pier/, /^Studio hall/]);
+  await expect(panel.getByRole("button", { name: /^New site/ })).toHaveCount(0);
+  await panel.getByRole("link", { name: /^Studio hall/ }).click();
+  await expect(page.getByRole("heading", { name: "Studio hall", level: 1 })).toBeVisible();
+});
+
 test("the user menu is a menu button with keyboard support", async ({ page }) => {
   await signIn(page, "ada@example.com");
   const user = userButton(page);

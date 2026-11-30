@@ -71,6 +71,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
         id: row.id,
         slug: row.slug,
         name: row.name,
+        canRead: can(principal, "account.read", { accountId: row.id }),
         canCreate: can(principal, "site.manage", { accountId: row.id }),
         sites: owned
           .filter(

@@ -11,6 +11,8 @@ export type SwitcherAccount = {
   id: string;
   slug: string;
   name: string;
+  /** Whether the account's own pages, such as All sites, open for this person. */
+  canRead: boolean;
   canCreate: boolean;
   sites: SwitcherSite[];
 };
@@ -169,7 +171,8 @@ export function ContextSwitcher({
                   </nav>
                 ) : null}
                 <ul>
-                  {account.id === accountId && accountLinks && accountLinks.length > 0 ? null : (
+                  {!account.canRead ||
+                  (account.id === accountId && accountLinks && accountLinks.length > 0) ? null : (
                     <li>
                       <a
                         href={`/a/${account.slug}/sites`}
