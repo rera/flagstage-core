@@ -3,7 +3,8 @@ name: ci
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, staging]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -52,12 +53,25 @@ jobs:
           node --check dist/cli.mjs
           node --check dist/lambda.js
           node dist/cli.mjs --help
+          # Publish signs key value store requests with SigV4a. The JavaScript signer
+          # registers itself when its module loads, so each bundle must contain it.
+          for bundle in dist/import.mjs dist/cli.mjs dist/lambda.js; do
+            grep -q 'signatureV4aContainer.SignatureV4a = ' "$bundle"
+          done
       - name: Publish dry run
         run: pnpm -r publish --dry-run --no-git-checks --access public
 
-  e2e:
+  # Pull requests into staging only run the fast jobs. Everything else, including
+  # pushes to staging and main and pull requests into main, runs the full suite.
+  e2e-shard:
+    name: e2e shard ${{ matrix.shard }}/4
+    if: ${{ github.event_name != 'pull_request' || github.base_ref != 'staging' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     permissions:
       contents: read
       actions: write
@@ -87,16 +101,25 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: npx playwright install --with-deps chromium
-      - run: pnpm e2e
+      - run: pnpm e2e --shard=${{ matrix.shard }}/4
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             playwright-report/
             test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  # Keeps the required check name stable while the work is split across shards.
+  e2e:
+    needs: e2e-shard
+    if: ${{ always() && (github.event_name != 'pull_request' || github.base_ref != 'staging') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: test "${{ needs.e2e-shard.result }}" = success
 
   overlay:
     runs-on: ubuntu-latest

@@ -4,6 +4,7 @@ import { can } from "@flagstage/core";
 
 import { updateSiteTimeZoneAction } from "../../../../../../../src/actions";
 import { requireSite } from "../../../../../../../src/guard";
+import { DeleteSiteForm } from "../../../../../../../src/delete-site-form";
 import { Page } from "../../../../../../../src/page";
 import { SiteSettingsNav } from "../../../../../../../src/site-settings-nav";
 
@@ -29,7 +30,7 @@ export default async function SiteSettingsPage({
   searchParams
 }: {
   params: Promise<{ accountSlug: string; siteId: string }>;
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; delete?: string }>;
 }) {
   const { accountSlug, siteId } = await params;
   const query = await searchParams;
@@ -70,6 +71,23 @@ export default async function SiteSettingsPage({
           <p className="text-sm text-muted-foreground">{zoneTitle(found.timeZone)}</p>
         )}
       </SettingsSection>
+      {canManage ? (
+        <SettingsSection
+          id="danger-zone"
+          title={<span className="text-destructive">Delete site</span>}
+          description="This removes the site, its pages, history, people, and published files. It cannot be undone."
+        >
+          {query.delete === "name" ? (
+            <p className="text-sm text-destructive">The name did not match.</p>
+          ) : null}
+          {query.delete === "importing" ? (
+            <p className="text-sm text-destructive">
+              An import is still running. Delete the site after it finishes.
+            </p>
+          ) : null}
+          <DeleteSiteForm siteId={found.id} siteName={found.name} />
+        </SettingsSection>
+      ) : null}
     </Page>
   );
 }

@@ -3,6 +3,7 @@ import { z } from "zod";
 import { findRanges } from "../discover";
 import { registerPlugin } from "../registry";
 import type { Claim, ClientModule, ConsentCategory } from "../types";
+import { collectCustomTags, customTagFrom, tagKey, type FoundTag } from "./tags-import";
 
 export const TAGS_PLUGIN_ID = "tags";
 
@@ -28,6 +29,13 @@ const customTag = z.object({
     .refine((value) => value.startsWith("https://"), "A script address must be https.")
     .optional(),
   inline: z.string().max(20_000).optional(),
+  attrs: z
+    .record(
+      z.string().regex(/^[a-zA-Z_:][-a-zA-Z0-9_:.]*$/, "Use a plain attribute name."),
+      z.string().max(2000)
+    )
+    .refine((value) => !("src" in value), "Set the script address in src, not in attrs.")
+    .optional(),
   consent: z.enum(["functional", "analytics", "marketing"]).default("marketing"),
   when: z.enum(["load", "idle"]).default("load"),
   order: z.number().int().default(0)
@@ -71,7 +79,7 @@ const settingsSchema = z
       .array(customTag)
       .default([])
       .describe(
-        "Other tags, such as chat widgets and popups. Each has an id, a script address or inline code, and a consent category."
+        "Other tags, such as chat widgets and popups. Each has an id, a script address or inline code, optional script attributes, and a consent category."
       )
   })
   .superRefine((value, ctx) => {
@@ -191,8 +199,11 @@ function moduleSource(code: string): string {
 }
 
 function customCode(tag: z.output<typeof customTag>): string {
-  if (tag.src) return loadScript(q(tag.src));
-  return `var s=document.createElement("script");s.text=${q(tag.inline ?? "")};document.head.appendChild(s);`;
+  const attrs = Object.entries(tag.attrs ?? {})
+    .map(([name, value]) => `s.setAttribute(${q(name)},${q(value)});`)
+    .join("");
+  if (tag.src) return loadScript(q(tag.src), attrs);
+  return `var s=document.createElement("script");${attrs}s.text=${q(tag.inline ?? "")};document.head.appendChild(s);`;
 }
 
 /** The tags a site has set, in the order they load: by consent category, then by their order. */
@@ -227,6 +238,21 @@ export function tagModules(settings: Settings): ClientModule[] {
 
 const SCRIPT = /<script\b[^>]*?(?:\/>|>[\s\S]*?<\/script\s*>)/gi;
 const NOSCRIPT = /<noscript\b[^>]*>[\s\S]*?<\/noscript\s*>/gi;
+
+/** Where a script is not live: inside a comment, a `noscript`, or a `template`. */
+function unlivePlaces(html: string): Array<[number, number]> {
+  const places: Array<[number, number]> = [];
+  for (const pattern of [
+    /<!--[\s\S]*?(?:-->|$)/g,
+    /<noscript\b[^>]*>[\s\S]*?(?:<\/noscript\s*>|$)/gi,
+    /<template\b[^>]*>[\s\S]*?(?:<\/template\s*>|$)/gi
+  ]) {
+    for (const match of html.matchAll(pattern)) {
+      places.push([match.index, match.index + match[0].length]);
+    }
+  }
+  return places;
+}
 
 type Found = { key: Platform["key"]; label: string; id: string };
 
@@ -274,12 +300,29 @@ export const tagsPlugin = registerPlugin({
       (settings as Settings).consentMode === "opt-out"
         ? { functional: true, analytics: true, marketing: true }
         : {},
-    discover(page) {
+    discover(page, ctx) {
       const claims = [];
+      const skip = unlivePlaces(page.html);
       for (const pattern of [SCRIPT, NOSCRIPT]) {
         for (const { region, match } of findRanges(page.html, pattern)) {
           const found = classify(match[0]);
-          if (!found) continue;
+          if (!found) {
+            const tag =
+              pattern === SCRIPT &&
+              !skip.some(([from, to]) => region.start >= from && region.start < to)
+                ? customTagFrom(match[0], ctx.sourceUrl)
+                : null;
+            if (!tag) continue;
+            claims.push({
+              confidence: 0.8,
+              region,
+              label: `Script from ${tag.name}`,
+              replacement: "",
+              config: { customTags: [tag] },
+              evidence: `Script from ${tag.name} on ${page.path}.`
+            });
+            continue;
+          }
           claims.push({
             confidence: 0.9,
             region,
@@ -292,8 +335,8 @@ export const tagsPlugin = registerPlugin({
       }
       return claims;
     },
-    importHints(claims: Claim[]) {
-      const settings: Record<string, string> = {};
+    importHints(claims: Claim[], ctx) {
+      const settings: Record<string, unknown> = {};
       for (const claim of claims) {
         for (const [key, value] of Object.entries(claim.config ?? {})) {
           if (typeof value !== "string") continue;
@@ -301,7 +344,20 @@ export const tagsPlugin = registerPlugin({
           settings[key] = value;
         }
       }
-      return { enabled: true, settings };
+      const found = collectCustomTags(claims);
+      if (found.length === 0) return { enabled: true, settings };
+      if (ctx.existingSource !== "manual")
+        return { enabled: true, settings: { ...settings, customTags: found } };
+      const current = (ctx.existing ?? {}) as { customTags?: Array<Partial<FoundTag>> };
+      const have = Array.isArray(current.customTags) ? current.customTags : [];
+      const known = new Set(have.map((tag) => tagKey(tag)));
+      const ids = new Set(have.map((tag) => tag.id));
+      const added = found.filter((tag) => !known.has(tagKey(tag)) && !ids.has(tag.id));
+      return {
+        enabled: true,
+        merge: true,
+        settings: { ...settings, ...ctx.existing, customTags: [...have, ...added] }
+      };
     },
     agentTools: () => [
       {

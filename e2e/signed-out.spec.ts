@@ -69,12 +69,12 @@ test("a signed-in visitor to the home page still goes to their landing page", as
   await expect(page).toHaveURL(/\/admin\/accounts/);
   await page.goto("/");
   await expect(page).toHaveURL(/\/admin\/accounts/);
+  const account = page.getByTestId("user-menu");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
-  const user = page.getByTestId("user-menu");
-  await user.click();
+  if (!(await account.isVisible()) && (await menu.isVisible())) await menu.click();
+  await account.click();
   await expect(page.getByRole("menuitem", { name: "Sign out" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
-  await expect(user).toBeFocused();
+  await expect(account).toBeFocused();
 });

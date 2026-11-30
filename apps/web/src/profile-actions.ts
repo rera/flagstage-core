@@ -14,18 +14,24 @@ import {
   setAvatar,
   updateProfileNames
 } from "@flagstage/auth";
-import { sendEmail } from "@flagstage/forms";
+import { logMailFailure, sendEmail } from "@flagstage/forms";
 import { createBlobStore } from "@flagstage/storage";
 
 import { currentSession } from "./auth";
 import { brandNow } from "./brand";
 import { database, requirePrincipal } from "./guard";
+import { safeReturnPath } from "./return-path";
 
-async function sendResetLink(email: string) {
+function withNext(path: string, next: string) {
+  if (!next) return path;
+  return `${path}${path.includes("?") ? "&" : "?"}next=${encodeURIComponent(next)}`;
+}
+
+async function sendResetLink(email: string, next = "") {
   const made = await createPasswordResetToken(database(), { email });
   if (!made) return;
   const config = loadConfig();
-  const link = `${config.APP_URL}/reset-password/${made.token}`;
+  const link = withNext(`${config.APP_URL}/reset-password/${made.token}`, next);
   const region = config.product?.region ?? config.S3_REGION;
   if (!config.MAIL_FROM || !region) {
     if (config.NODE_ENV !== "production") {
@@ -42,7 +48,7 @@ async function sendResetLink(email: string) {
     subject: `Reset your ${brand.name} password`,
     text,
     html: brandedEmailHtml({ brand, origin: config.APP_URL, text })
-  }).catch(() => undefined);
+  }).catch(logMailFailure);
 }
 
 /**
@@ -53,19 +59,23 @@ export async function requestPasswordReset(formData: FormData) {
   const email = String(formData.get("email") ?? "")
     .trim()
     .toLowerCase();
-  if (email) after(() => sendResetLink(email));
-  redirect("/sign-in?reset=sent");
+  const next = safeReturnPath(formData.get("next"), "");
+  if (email) after(() => sendResetLink(email, next));
+  redirect(withNext("/sign-in?reset=sent", next));
 }
 
 export async function resetPasswordAction(formData: FormData) {
   const token = String(formData.get("token") ?? "");
   const password = String(formData.get("password") ?? "");
-  const back = `/reset-password/${encodeURIComponent(token)}`;
-  if (password !== String(formData.get("confirm") ?? "")) redirect(`${back}?error=mismatch`);
+  const next = safeReturnPath(formData.get("next"), "");
+  const back = withNext(`/reset-password/${encodeURIComponent(token)}`, next);
+  const failed = (code: string) =>
+    withNext(`/reset-password/${encodeURIComponent(token)}?error=${code}`, next);
+  if (password !== String(formData.get("confirm") ?? "")) redirect(failed("mismatch"));
   const result = await resetPasswordWithToken(database(), { token, password });
   if (result === "invalid") redirect(back);
-  if (result !== "ok") redirect(`${back}?error=${result}`);
-  redirect("/sign-in?reset=done");
+  if (result !== "ok") redirect(failed(result));
+  redirect(withNext("/sign-in?reset=done", next));
 }
 
 export async function sendMyResetLink() {

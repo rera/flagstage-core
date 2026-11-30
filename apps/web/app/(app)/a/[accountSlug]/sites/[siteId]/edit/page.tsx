@@ -13,6 +13,8 @@ import {
   sendMessageAction,
   undoEditAction
 } from "../../../../../../../src/actions";
+import { assessRetry } from "../../../../../../../src/import-retry";
+import { RetryImportForm } from "../../../../../../../src/retry-import-form";
 import { currentBrand } from "../../../../../../../src/brand";
 import { BrowserFrame } from "../../../../../../../src/browser-frame";
 import { SchedulePanel } from "../../../../../../../src/schedule-form";
@@ -228,6 +230,11 @@ export default async function SitePage({
             {query.error ? <Alert variant="destructive">{t("sites.failed")}</Alert> : null}
             {found.status === "failed" ? (
               <Alert variant="destructive">{latest?.error ?? t("sites.failed")}</Alert>
+            ) : null}
+            {found.status === "failed" &&
+            can(principal, "site.manage", { accountId: found.accountId, siteId: found.id }) &&
+            assessRetry({ sourceUrl: found.sourceUrl, runs }).ok ? (
+              <RetryImportForm siteId={found.id} />
             ) : null}
             {found.status === "live" &&
             (!found.draftSnapshotId || found.draftSnapshotId === found.currentSnapshotId) ? (

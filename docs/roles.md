@@ -35,4 +35,4 @@ The sidebar follows the same split. A selected site shows Make changes, Overview
 
 Addresses look like `/a/harbor/sites/{site}`. A person who opens another account's address gets no access. `can()` in `@flagstage/core` is the check the app uses.
 
-Account skills are stored on the account. The site editor follows them on every site in the account, in addition to the skills in each site's `.flagstage/skills` directory. Site skill saves are a new snapshot, the same path as any other file change.
+Account skills are stored on the account. An org admin or account admin creates one with New skill on the Skills page, edits it there, and can delete it from its page. Deleting keeps the skill's history. The site editor follows them on every site in the account, in addition to the skills in each site's `.flagstage/skills` directory. Site skill saves are a new snapshot, the same path as any other file change.

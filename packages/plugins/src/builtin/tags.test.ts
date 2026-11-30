@@ -311,3 +311,163 @@ describe("the editor tool", () => {
     );
   });
 });
+
+describe("discovery of other third-party scripts", () => {
+  const sourceUrl = "https://www.example.com/";
+  const find = (html: string, extra: Array<{ path: string; html: string }> = []) =>
+    discoverPlugins({
+      importer: "public",
+      only: ["tags"],
+      sourceUrl,
+      pages: [{ path: "index.html", html }, ...extra]
+    });
+  const tags = (result: ReturnType<typeof find>) =>
+    getPlugin("tags")!.settings.parse(result.config.plugins.tags?.settings ?? {}) as {
+      customTags: Array<Record<string, unknown>>;
+    };
+
+  const CHAT =
+    '<script async defer src="//chat.vendor.example/widget.js?k=1&amp;v=2" data-site="abc" crossorigin="anonymous"></script>';
+  const LOADER =
+    "<script>(function(){var s=document.createElement('script');s.src='https://track.vendor.example/t.js';document.head.appendChild(s)})()</script>";
+
+  it("turns a vendor script and a loader snippet into enabled custom tags, in page order, and removes them", () => {
+    const html = `<html><head><script src="/app.js"></script>${CHAT}${LOADER}</head><body><p>Hi</p><script defer src="https://widget.vendor.example/body.js"></script></body></html>`;
+    const result = find(html);
+    expect(result.config.plugins.tags).toMatchObject({ enabled: true, source: "import" });
+    const custom = tags(result).customTags;
+    expect(custom.map((tag) => tag.src ?? "inline")).toEqual([
+      "https://chat.vendor.example/widget.js?k=1&v=2",
+      "inline",
+      "https://widget.vendor.example/body.js"
+    ]);
+    expect(custom.map((tag) => tag.order)).toEqual([0, 1, 2]);
+    expect(custom[0]).toMatchObject({
+      attrs: { "data-site": "abc", crossorigin: "anonymous" },
+      consent: "marketing",
+      when: "load"
+    });
+    expect(String(custom[1]?.inline)).toContain("track.vendor.example");
+    expect(new Set(custom.map((tag) => tag.id)).size).toBe(3);
+    expect(result.replaced.get("index.html")).toBe(
+      '<html><head><script src="/app.js"></script></head><body><p>Hi</p></body></html>'
+    );
+  });
+
+  it("keeps one entry for the same snippet on many pages", () => {
+    const page = (name: string) => ({ path: name, html: `<head>${CHAT}</head>` });
+    const result = find(`<head>${CHAT}</head>`, [page("a.html"), page("b.html")]);
+    expect(tags(result).customTags).toHaveLength(1);
+    for (const path of ["index.html", "a.html", "b.html"]) {
+      expect(result.replaced.get(path)).toBe("<head></head>");
+    }
+  });
+
+  it("leaves first-party, library, consent-manager, data, commented, and plain http scripts in the page", () => {
+    const html = `<head>
+<script src="https://static.example.com/app.js"></script>
+<script src="https://www.example.com/app.js"></script>
+<script src="/local.js"></script>
+<script src="http://old.vendor.example/a.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/lib@1/lib.min.js"></script>
+<script src="https://consent.cookiebot.com/uc.js"></script>
+<script type="application/ld+json">{"@type":"Organization"}</script>
+<script type="importmap">{"imports":{}}</script>
+<!-- <script src="https://old.vendor.example/x.js"></script> -->
+<noscript><script src="https://nojs.vendor.example/x.js"></script></noscript>
+<script>window.dataLayer=window.dataLayer||[];var link="https://other.vendor.example/page";</script>
+</head>`;
+    const result = find(html);
+    expect(result.claims).toEqual([]);
+    expect(result.replaced.size).toBe(0);
+  });
+
+  it("leaves a script that loads in place, a document.write snippet, and a consent manager's CDN in the page", () => {
+    const html = `<head>
+<script src="https://js.payments.example/v3/"></script>
+<script>Payments("pk_test");</script>
+<script>var s=document.createElement('script');document.write('<script src="https://ads.vendor.example/a.js"><\\/script>');</script>
+<script async src="https://cdn.cookielaw.org/scripttemplates/otSDKStub.js" data-domain-script="abc"></script>
+<script async src="https://sdk.privacy-center.org/loader.js"></script>
+</head>`;
+    const result = find(html);
+    expect(result.claims).toEqual([]);
+    expect(result.replaced.size).toBe(0);
+  });
+
+  it("counts the other subdomains of a site imported from a subdomain as its own", () => {
+    const own = '<script async src="https://static.example.co.uk/app.js"></script>';
+    const result = discoverPlugins({
+      importer: "public",
+      only: ["tags"],
+      sourceUrl: "https://blog.example.co.uk/",
+      pages: [{ path: "index.html", html: `<head>${own}${CHAT}</head>` }]
+    });
+    expect(tags(result).customTags.map((tag) => tag.src)).toEqual([
+      "https://chat.vendor.example/widget.js?k=1&v=2"
+    ]);
+    expect(result.replaced.get("index.html")).toBe(`<head>${own}</head>`);
+  });
+
+  it("does nothing without the address of the source site, which says what is third-party", () => {
+    const result = discoverPlugins({
+      importer: "public",
+      only: ["tags"],
+      pages: [{ path: "index.html", html: `<head>${CHAT}</head>` }]
+    });
+    expect(result.claims).toEqual([]);
+  });
+
+  it("adds to the tags a person set, and does not change their ids or tags", () => {
+    const result = discoverPlugins({
+      importer: "public",
+      only: ["tags"],
+      sourceUrl,
+      existing: {
+        version: 1,
+        plugins: {
+          tags: {
+            enabled: true,
+            source: "manual",
+            settings: {
+              gtmContainerId: "GTM-KEEP123",
+              customTags: [{ id: "mine", inline: "x()", consent: "functional" }]
+            }
+          }
+        }
+      },
+      pages: [{ path: "index.html", html: `<head>${CHAT}${CHAT}</head>` }]
+    });
+    const entry = result.config.plugins.tags;
+    expect(entry?.source).toBe("manual");
+    const settings = entry?.settings as {
+      gtmContainerId: string;
+      customTags: Array<{ id: string }>;
+    };
+    expect(settings.gtmContainerId).toBe("GTM-KEEP123");
+    expect(settings.customTags.map((tag) => tag.id)).toHaveLength(2);
+    expect(settings.customTags[0]?.id).toBe("mine");
+    expect(result.replaced.get("index.html")).toBe("<head></head>");
+  });
+
+  it("builds a tag with its attributes, behind its consent category", () => {
+    const result = find(`<head>${CHAT}</head>`);
+    const modules = tagModules(settings(result.config.plugins.tags?.settings ?? {}));
+    expect(modules).toHaveLength(1);
+    expect(modules[0]?.consent).toBe("marketing");
+    const source = modules[0]?.source ?? "";
+    expect(source).toContain('s.src="https://chat.vendor.example/widget.js?k=1&v=2"');
+    expect(source).toContain('s.setAttribute("data-site","abc")');
+    expect(source).toContain('s.setAttribute("crossorigin","anonymous")');
+  });
+
+  it("rejects an attribute that would replace the script address, or has no plain name", () => {
+    const check = (attrs: unknown) =>
+      getPlugin("tags")!.settings.safeParse({
+        customTags: [{ id: "a", src: "https://a.example/x.js", attrs }]
+      }).success;
+    expect(check({ "data-site": "abc" })).toBe(true);
+    expect(check({ src: "https://evil.example/x.js" })).toBe(false);
+    expect(check({ 'x" onerror="': "1" })).toBe(false);
+  });
+});

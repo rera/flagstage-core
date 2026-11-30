@@ -536,13 +536,14 @@ Write `<!--#embed url="https://www.youtube.com/watch?v=VIDEO_ID" title="Venue to
 
 ### Tags
 
-Tags is for the people who add tracking and marketing tags from SaaS and social platforms. Each platform is one field: a Google Tag Manager container id, a Google Analytics 4 id, a Meta pixel id, a TikTok pixel id, a LinkedIn partner id, an Amplitude API key. Other tags, such as chat widgets and popups, go in `customTags` with a script address or inline code and a consent category.
+Tags is for the people who add tracking and marketing tags from SaaS and social platforms. Each platform is one field: a Google Tag Manager container id, a Google Analytics 4 id, a Meta pixel id, a TikTok pixel id, a LinkedIn partner id, an Amplitude API key. Other tags, such as chat widgets and popups, go in `customTags` with a script address or inline code, optional script attributes (`attrs`, such as `data-site` or `crossorigin`), and a consent category.
 
 - Every tag is a browser module behind the one consent loader. Analytics tags (GA4, Amplitude) wait for analytics consent. Marketing tags wait for marketing consent. A custom tag names its category.
 - Tags load in order: functional, then analytics, then marketing, then by each tag's `order`.
 - `consentMode` is `opt-in`, where analytics and marketing tags wait for the visitor, or `opt-out`, where they run until the visitor declines. A consent banner calls `flagstage.consent.set({ analytics: true, marketing: false })`.
 - An id is checked against the platform's shape before it can reach a page.
 - Discovery finds each platform's snippet, including the Tag Manager and Meta `noscript` images, removes it from the page, and records its id. The vendor script then loads through the plugin, after consent.
+- Discovery also finds other third-party scripts: one with an `https` address outside the source site's domain that loads `async`, `defer`, or as a module, and an inline snippet that creates a script from another host. Each becomes an enabled custom tag in the category `marketing`, in page order, with its attributes, and is removed from every page where it was. Scripts in comments, JSON-LD and other data blocks, library CDNs, consent managers, scripts that load in place (later scripts may call them), and snippets that use `document.write` are left alone. The tag loads from the head after consent whether the script was in the head or the body, and `async` and `defer` are dropped because the loader sets timing. A tag a person set up is kept, and the found tags are added after it.
 - The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
 
 Flagstage's own analytics beacon is not routed through Tags yet.
