@@ -13,12 +13,11 @@ import { NewSiteDialog } from "./new-site-dialog";
 import { SidebarBrand } from "./sidebar-brand";
 import { UserMenu, type UserMenuLink } from "./user-menu";
 
-/**
- * Pages for the signed-in person, listed in the user menu above Sign out. Add a link here when its
- * route exists (for example a profile page at /profile and a security page for the password);
- * nothing else in the shell needs to change.
- */
-const userMenuLinks: UserMenuLink[] = [];
+/** Pages for the signed-in person, listed in the user menu above Sign out. */
+const userMenuLinks: UserMenuLink[] = [
+  { href: "/profile", label: "Profile" },
+  { href: "/profile#security", label: "Security" }
+];
 
 function active(pathname: string, href: string, exact = false) {
   if (exact) return pathname === href;
@@ -104,6 +103,7 @@ export function AppShell({
   mark: markInitial,
   showName = true,
   person,
+  avatarSrc,
   email,
   admin,
   accounts,
@@ -121,6 +121,7 @@ export function AppShell({
   mark?: BrandMarkKind;
   showName?: boolean;
   person: string;
+  avatarSrc?: string | null;
   email?: string;
   admin: boolean;
   accounts: ShellAccount[];
@@ -388,6 +389,7 @@ export function AppShell({
         <div className="mt-auto border-t border-border p-3">
           <UserMenu
             person={person || name}
+            avatarSrc={avatarSrc}
             email={email}
             links={userMenuLinks}
             signOut={signOut}
