@@ -20,7 +20,7 @@ export function Hostname({
   const text = <HostnameText value={value} className={className} truncate={truncate} />;
   if (!href) return text;
   return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="hover:underline">
+    <a href={href} target="_blank" rel="noopener noreferrer" className="underline">
       {text}
     </a>
   );
