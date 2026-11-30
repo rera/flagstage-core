@@ -34,6 +34,14 @@ export type ImportOptions = {
   capturePrefix?: string;
   fetchPage?: PageFetch;
   /**
+   * Reads the pages the crawl imports, in place of `fetchPage`. A browser that
+   * runs each page's scripts goes here. `fetchPage` still reads `robots.txt`,
+   * sitemaps, assets, and anything an importer asks a site's API.
+   */
+  renderPage?: PageFetch;
+  /** Workers for one crawl. Clamped to 1–20. Defaults to 6. */
+  concurrency?: number;
+  /**
    * Settings for this importer, from `import_run.options.config`. Each importer
    * validates its own shape. Never put a secret here.
    */

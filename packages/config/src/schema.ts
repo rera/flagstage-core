@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { ENV_FIELDS, PLACEHOLDER_SECRETS } from "./fields";
 import { ConfigError } from "./errors";
+import { MAX_IMPORT_MAX_ASSETS, MAX_IMPORT_MAX_PAGES } from "./importer-settings";
 import { findConfigFile, loadFileConfig, type FileConfig } from "./file";
 
 function blankToUndefined(value: unknown): unknown {
@@ -56,6 +57,14 @@ const pluginSecretsKey = z.preprocess(
     .optional()
 );
 
+const renderMode = z.preprocess(
+  (value) => (typeof value === "string" ? value.trim().toLowerCase() || undefined : value),
+  z.enum(["browser", "http"]).default("browser")
+);
+
+const optionalInt = (max: number) =>
+  z.preprocess(blankToUndefined, z.coerce.number().int().positive().max(max).optional());
+
 const intWithDefault = (fallback: number) =>
   z.preprocess(
     (value) => (value === undefined || value === "" ? String(fallback) : value),
@@ -98,6 +107,12 @@ export const envSchema = z
         .transform((value) => value === "1" || value === "true" || value === "yes")
     ),
     IMPORT_MAX_DEPTH: intWithDefault(6),
+    IMPORT_MAX_PAGES: optionalInt(MAX_IMPORT_MAX_PAGES),
+    IMPORT_MAX_ASSETS: optionalInt(MAX_IMPORT_MAX_ASSETS),
+    IMPORT_RENDER: renderMode,
+    IMPORT_RENDER_CONCURRENCY: intWithDefault(4),
+    IMPORT_RENDER_TIMEOUT_MS: intWithDefault(10_000),
+    IMPORT_RENDER_NO_SANDBOX: boolish,
     ANALYTICS_ENABLED: z.preprocess(
       (value) => (value === undefined || value === "" ? "1" : value),
       z

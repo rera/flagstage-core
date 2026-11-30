@@ -33,7 +33,15 @@ written by the site-edit tools do not count toward it.
 
 How many pages and assets one import may copy are platform settings too,
 edited in Admin under Settings, Importer. The defaults are 5,000 pages and
-20,000 assets. Link depth stays \`IMPORT_MAX_DEPTH\`.
+20,000 assets. A scripted or CI-driven import can raise or lower them for
+the run with \`IMPORT_MAX_PAGES\` and \`IMPORT_MAX_ASSETS\`, or with
+\`--max-pages\` and \`--max-assets\` on \`flagstage import\`. The flag wins over the
+variable, and the variable wins over the Admin setting. Link depth stays
+\`IMPORT_MAX_DEPTH\`.
+
+The public crawler renders pages in headless Chromium by default
+(\`IMPORT_RENDER=browser\`), so content that a script adds is imported. Set
+\`IMPORT_RENDER=http\` to read only the HTML the server sends.
 
 | Variable | Required | Default | Notes |
 | --- | --- | --- | --- |

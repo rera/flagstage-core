@@ -23,6 +23,12 @@ export const DEFAULT_IMPORT_MAX_PAGES = 5_000;
 /** Default asset cap for an import. A platform setting, not an environment variable. */
 export const DEFAULT_IMPORT_MAX_ASSETS = 20_000;
 
+/** Largest page cap an import may use, from Admin settings, the environment, or the CLI. */
+export const MAX_IMPORT_MAX_PAGES = 1_000_000;
+
+/** Largest asset cap an import may use, from Admin settings, the environment, or the CLI. */
+export const MAX_IMPORT_MAX_ASSETS = 10_000_000;
+
 export const decisionModelSchema = z
   .object({
     provider: z.literal("bedrock"),
@@ -35,8 +41,8 @@ export const importerSettingsSchema = z
     decisionModel: decisionModelSchema,
     decisionEnabled: z.boolean(),
     decisionConfidenceThreshold: z.number().min(0).max(1),
-    maxPages: z.number().int().positive().max(1_000_000),
-    maxAssets: z.number().int().positive().max(10_000_000),
+    maxPages: z.number().int().positive().max(MAX_IMPORT_MAX_PAGES),
+    maxAssets: z.number().int().positive().max(MAX_IMPORT_MAX_ASSETS),
     disabledImporters: z.array(z.string().trim().min(1).max(64)).max(64)
   })
   .strict();

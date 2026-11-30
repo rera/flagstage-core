@@ -608,10 +608,42 @@ const embeds = createServer((req, res) => {
 });
 await new Promise((resolve) => embeds.listen(Number(embedsPort), "127.0.0.1", resolve));
 
+const renderPort = process.env.E2E_RENDER_PORT ?? "4020";
+const renderShell = `<!doctype html><html lang="en"><head><title>Harbor tides</title></head><body><main id="app">Loading tides</main><script src="/tides.js"></script></body></html>`;
+const renderScript = `fetch("/api/tides")
+  .then((response) => response.json())
+  .then((rows) => {
+    document.getElementById("app").innerHTML = "<h1>Tide table</h1>" + rows.map((row) => "<p>" + row + "</p>").join("");
+  });`;
+
+const rendered = createServer((req, res) => {
+  const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+  if (path === "/") {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+    res.end(renderShell);
+    return;
+  }
+  if (path === "/tides.js") {
+    res.writeHead(200, { "content-type": "text/javascript" });
+    res.end(renderScript);
+    return;
+  }
+  if (path === "/api/tides") {
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify(["High tide 06:14", "Low tide 12:40"]));
+    return;
+  }
+  res.writeHead(404, { "content-type": "text/plain" });
+  res.end("not found");
+});
+await new Promise((resolve) => rendered.listen(Number(renderPort), "127.0.0.1", resolve));
+
 const env = {
   ...process.env,
   FLAGSTAGE_CONTENTFUL_API_BASE: `http://127.0.0.1:${contentfulPort}`,
   FLAGSTAGE_ALLOW_PRIVATE_FETCH: "1",
+  // CI runners cannot always create the user namespaces Chromium's sandbox needs.
+  IMPORT_RENDER_NO_SANDBOX: "1",
   FLAGSTAGE_OEMBED_API_BASE: `http://127.0.0.1:${embedsPort}`,
   PATH: `${join(process.cwd(), "e2e/bin")}${delimiter}${process.env.PATH ?? ""}`,
   DATABASE_URL: databaseUrl,
@@ -653,6 +685,7 @@ function shutdown(code) {
   images.close();
   seoSource.close();
   embeds.close();
+  rendered.close();
   wordpress.close();
   for (const child of children) child.kill("SIGTERM");
   setTimeout(() => process.exit(code), 500);

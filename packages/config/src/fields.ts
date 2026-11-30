@@ -181,11 +181,63 @@ export const ENV_FIELDS = [
   },
   {
     name: "IMPORT_MAX_DEPTH",
-    description: "Default link depth for an import. Page and asset caps are Admin settings.",
+    description: "Default link depth for an import.",
     requirement: "optional",
     secret: false,
     example: "6",
     defaultValue: "6"
+  },
+  {
+    name: "IMPORT_MAX_PAGES",
+    description:
+      "Page cap for imports run by this process. Overrides the Admin setting, and the CLI flag --max-pages overrides this. A whole number from 1 to 1,000,000. Unset uses the Admin setting.",
+    requirement: "optional",
+    secret: false,
+    example: "25000"
+  },
+  {
+    name: "IMPORT_MAX_ASSETS",
+    description:
+      "Asset cap for imports run by this process. Overrides the Admin setting, and the CLI flag --max-assets overrides this. A whole number from 1 to 10,000,000. Unset uses the Admin setting.",
+    requirement: "optional",
+    secret: false,
+    example: "100000"
+  },
+  {
+    name: "IMPORT_RENDER",
+    description:
+      "How the public crawler reads pages. browser renders each page in headless Chromium, so content a script adds is imported. http reads the HTML the server sends and runs no scripts. The CLI flag --render overrides this.",
+    requirement: "optional",
+    secret: false,
+    example: "browser",
+    defaultValue: "browser"
+  },
+  {
+    name: "IMPORT_RENDER_CONCURRENCY",
+    description:
+      "Pages one import renders at the same time in browser mode. Clamped to 1-16. Each page costs memory, so raise it only with more memory on the import task.",
+    requirement: "optional",
+    secret: false,
+    example: "4",
+    defaultValue: "4"
+  },
+  {
+    name: "IMPORT_RENDER_TIMEOUT_MS",
+    description:
+      "How long browser mode waits for a page to stop making requests before it takes the page as it is, in milliseconds.",
+    requirement: "optional",
+    secret: false,
+    example: "10000",
+    defaultValue: "10000"
+  },
+  {
+    name: "IMPORT_RENDER_NO_SANDBOX",
+    description:
+      "Set to 1 to start Chromium without its own sandbox. Needed where the container cannot create user namespaces, such as AWS Fargate. The container is then the only isolation around the browser.",
+    requirement: "optional",
+    secret: false,
+    example: "0",
+    defaultValue: "0"
   },
   {
     name: "ANALYTICS_ENABLED",
