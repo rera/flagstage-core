@@ -1559,6 +1559,12 @@ Resources:
         - !Ref PublicSubnetB
       SecurityGroups:
         - !Ref AlbSecurityGroup
+      LoadBalancerAttributes:
+        # Defense in depth. Publishing runs in the background, so no request
+        # should be held open this long. A slow response still gets room instead
+        # of a 504 at the 60 second default.
+        - Key: idle_timeout.timeout_seconds
+          Value: "120"
 
   TargetGroup:
     Type: AWS::ElasticLoadBalancingV2::TargetGroup
