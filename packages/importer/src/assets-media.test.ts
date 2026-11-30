@@ -6,6 +6,7 @@ import { contentTypeForKey } from "@flagstage/storage";
 import { hostedPath, rehostAssets } from "./assets";
 import { defaultMediaFetch } from "./fetch-page";
 import { MediaDownloads } from "./media";
+import { publicFetch } from "./public-fetch";
 import type { CapturedFile, Fetched, ImportResult } from "./types";
 
 const enc = new TextEncoder();
@@ -398,6 +399,35 @@ describe("limits", () => {
     expect(out.result.report.missingAssets.sort()).toEqual(
       ["http://127.0.0.1:9/a.png", "http://[::1]:9/b.png"].sort()
     );
+    await expect(defaultMediaFetch("http://127.0.0.1:9/a.png")).rejects.toThrow(
+      /not a public address/
+    );
+  });
+
+  it("refuses a public address that redirects to a private one, or a name that resolves to one", async () => {
+    const requested: string[] = [];
+    const fetchPage = publicFetch({
+      env: {},
+      resolve: async (host) => [
+        { address: host === "inside.example.org" ? "10.0.0.5" : "93.184.216.34", family: 4 }
+      ],
+      fetch: async (url) => {
+        requested.push(url);
+        return new Response(null, {
+          status: 302,
+          headers: { location: "http://169.254.169.254/latest/meta-data/" }
+        });
+      }
+    });
+    const page = `<img src="${M("hop.png")}"><img src="https://inside.example.org/a.png">`;
+    const out = await rehostAssets(result([text("index.html", page)]), {
+      hosts: [],
+      fetchPage,
+      maxAssets: 100
+    });
+    expect(requested).toEqual([M("hop.png")]);
+    expect(out.result.assets).toEqual([]);
+    expect(body(out.result, "index.html")).toBe(page);
   });
 });
 
