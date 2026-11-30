@@ -100,6 +100,11 @@ export default async function SitePage({
       : loaded;
   const publishRun = await latestPublishRun(db, siteId);
   const publishing = isActivePublish(publishRun);
+  // The buttons stay, disabled, until the run ends. The switch to the new version comes
+  // before the files are copied, so a button that left at the switch would end early.
+  const goLiveRunning = publishing && publishRun?.kind === "go-live";
+  const draftRunning =
+    publishing && (publishRun?.kind === "draft" || publishRun?.kind === "change");
   const base = "/a/" + accountSlug + "/sites/" + found.id;
   const runs = await db.select().from(importRun).where(eq(importRun.siteId, siteId));
   const latest = runs[runs.length - 1];
@@ -162,7 +167,7 @@ export default async function SitePage({
         <div className="flex flex-wrap items-center gap-2">
           {pendingSnapshot &&
           canPublish &&
-          !found.currentSnapshotId &&
+          (!found.currentSnapshotId || goLiveRunning) &&
           (found.status === "preview" || found.status === "publishing") ? (
             <form action={approveSiteAction}>
               <input type="hidden" name="siteId" value={found.id} />
@@ -202,7 +207,7 @@ export default async function SitePage({
           {canPublish &&
           found.currentSnapshotId &&
           found.draftSnapshotId &&
-          found.draftSnapshotId !== found.currentSnapshotId ? (
+          (found.draftSnapshotId !== found.currentSnapshotId || draftRunning) ? (
             <div className="inline-flex items-stretch">
               <form action={readyChange ? approveChangeAction : publishDraftAction}>
                 <input type="hidden" name="siteId" value={found.id} />

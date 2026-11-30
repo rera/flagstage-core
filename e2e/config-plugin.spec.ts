@@ -131,6 +131,7 @@ test("a plugin loaded from flagstage.config.json changes pages on preview and li
   await expect(page.getByRole("button", { name: "Publish now", exact: true })).toHaveCount(0, {
     timeout: 60_000
   });
+  await expect(page.getByRole("status")).toHaveText("This snapshot is live.", { timeout: 60_000 });
 
   await expect(async () => {
     const live = await fetchLive(liveHost(slug), "/");

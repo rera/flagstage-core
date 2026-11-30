@@ -1,10 +1,9 @@
-import { desc, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import pg from "pg";
 
 import { can } from "@flagstage/core";
 import { loadConfig } from "@flagstage/config";
-import { importRun, message, pgConnectionConfig, publishRun, site, thread } from "@flagstage/db";
-import { failStalePublishRuns } from "@flagstage/publish";
+import { importRun, message, pgConnectionConfig, site, thread } from "@flagstage/db";
 
 import { database, requirePrincipal } from "../../../../../src/guard";
 import { failDeadImports } from "../../../../../src/import-task";
@@ -28,7 +27,6 @@ export async function GET(_request: Request, context: { params: Promise<{ siteId
       const send = async () => {
         if (closed) return;
         await failDeadImports(db, siteId);
-        await failStalePublishRuns(db, siteId);
         const current = await db.select().from(site).where(eq(site.id, siteId)).limit(1);
         const threads = await db.select().from(thread).where(eq(thread.siteId, siteId)).limit(1);
         const threadId = threads[0]?.id;
@@ -42,18 +40,13 @@ export async function GET(_request: Request, context: { params: Promise<{ siteId
           .select({ status: importRun.status })
           .from(importRun)
           .where(eq(importRun.siteId, siteId));
-        const publishes = await db
-          .select({ status: publishRun.status, step: publishRun.step })
-          .from(publishRun)
-          .where(eq(publishRun.siteId, siteId))
-          .orderBy(desc(publishRun.createdAt))
-          .limit(1);
         const payload = JSON.stringify({
           messages: rows,
-          siteStatus: current[0]?.status ?? null,
+          // The editor follows a publish with its own refresh, so a publish in progress counts
+          // as live here. The stream then does not reload the page when a publish starts or ends.
+          siteStatus: current[0]?.status === "publishing" ? "live" : (current[0]?.status ?? null),
           threadStatus: threads[0]?.status ?? null,
-          importStatus: runs.at(-1)?.status ?? null,
-          publish: publishes.map((item) => [item.status, item.step])
+          importStatus: runs.at(-1)?.status ?? null
         });
         if (payload === last) return;
         last = payload;
