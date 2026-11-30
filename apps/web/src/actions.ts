@@ -3,19 +3,31 @@
 import { randomUUID } from "node:crypto";
 
 import { and, eq } from "drizzle-orm";
+import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import { emitFailure, failureLogger, isFargateTaskSize, loadConfig } from "@flagstage/config";
+import {
+  BRAND_IMAGE_MAX_BYTES,
+  brandedEmailHtml,
+  emitFailure,
+  failureLogger,
+  isFargateTaskSize,
+  loadConfig,
+  mailFrom
+} from "@flagstage/config";
 import { setUserPassword } from "@flagstage/auth";
 import {
   acceptInvitation,
+  BrandSettingsError,
   can,
   createAccount,
   getImporterSettings,
   hasAnyAccess,
   loadGrants,
+  resetBrandSettings,
   slugify,
+  updateBrandSettings,
   updateEditSettings,
   updateImporterSettings,
   type Action,
@@ -61,6 +73,7 @@ import {
 
 import { ACCOUNT_COOKIE, SITE_COOKIE } from "./account-cookie";
 import { getAuth } from "./auth";
+import { brandNow } from "./brand";
 import { applyAuthResponse } from "./cookies";
 import { database, landingPath, requirePrincipal } from "./guard";
 import { prepareContentfulImport, readContentfulForm } from "./contentful-import";
@@ -77,13 +90,24 @@ async function allowedSite(principal: Principal, siteId: string, action: Action)
   return found;
 }
 
-async function deliver(to: string, subject: string, text: string) {
+async function deliver(
+  to: string,
+  subject: (brandName: string) => string,
+  text: (brandName: string) => string
+) {
   const config = loadConfig();
   const region = config.product?.region ?? config.S3_REGION;
   if (!config.MAIL_FROM || !region) return;
-  await sendEmail({ region, from: config.MAIL_FROM, to: [to], subject, text }).catch(
-    () => undefined
-  );
+  const brand = await brandNow();
+  const body = text(brand.name);
+  await sendEmail({
+    region,
+    from: mailFrom(config.MAIL_FROM, brand),
+    to: [to],
+    subject: subject(brand.name),
+    text: body,
+    html: brandedEmailHtml({ brand, origin: config.APP_URL, text: body })
+  }).catch(() => undefined);
 }
 
 function appUrl() {
@@ -215,7 +239,11 @@ export async function requestPasswordReset(formData: FormData) {
     .toLowerCase();
   try {
     const reset = await setUserPassword(database(), { email });
-    await deliver(reset.email, "Your new password", `Your new password is ${reset.password}`);
+    await deliver(
+      reset.email,
+      (name) => `Your new ${name} password`,
+      (name) => `Your new ${name} password is ${reset.password}`
+    );
   } catch {
     // The response is the same when the address is unknown.
   }
@@ -716,6 +744,45 @@ export async function toggleImporterAction(formData: FormData) {
     redirect("/admin/settings/importer?error=1");
   }
   redirect("/admin/settings/importer");
+}
+
+async function brandImage(formData: FormData, field: "logo" | "favicon") {
+  const file = formData.get(field);
+  if (!(file instanceof File) || file.size === 0) return undefined;
+  if (file.size > BRAND_IMAGE_MAX_BYTES[field]) redirect(`/admin/settings/brand?error=${field}`);
+  return new Uint8Array(await file.arrayBuffer());
+}
+
+export async function saveBrandAction(formData: FormData) {
+  const principal = await requirePrincipal();
+  if (!can(principal, "org.manage")) redirect("/no-access");
+  const logo = await brandImage(formData, "logo");
+  const favicon = await brandImage(formData, "favicon");
+  let failed: string | null = null;
+  try {
+    await updateBrandSettings(database(), createBlobStore(loadConfig()), principal, {
+      productName: String(formData.get("productName") ?? ""),
+      hideWordmark: formData.get("hideWordmark") === "on",
+      primaryColor: String(formData.get("primaryColor") ?? ""),
+      accentColor: String(formData.get("accentColor") ?? ""),
+      logo,
+      removeLogo: formData.get("removeLogo") === "on",
+      favicon,
+      removeFavicon: formData.get("removeFavicon") === "on"
+    });
+  } catch (error) {
+    failed = error instanceof BrandSettingsError ? error.field : "unknown";
+  }
+  revalidatePath("/", "layout");
+  redirect(failed ? `/admin/settings/brand?error=${failed}` : "/admin/settings/brand?saved=1");
+}
+
+export async function resetBrandAction() {
+  const principal = await requirePrincipal();
+  if (!can(principal, "org.manage")) redirect("/no-access");
+  await resetBrandSettings(database(), createBlobStore(loadConfig()), principal);
+  revalidatePath("/", "layout");
+  redirect("/admin/settings/brand?saved=1");
 }
 
 export async function saveEditSettingsAction(formData: FormData) {

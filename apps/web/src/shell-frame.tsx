@@ -1,7 +1,6 @@
 import { cookies, headers } from "next/headers";
 import type { ReactNode } from "react";
 
-import { loadConfig } from "@flagstage/config";
 import { can, loadGrants } from "@flagstage/core";
 import { site, siteDomain } from "@flagstage/db";
 import { eq, inArray } from "drizzle-orm";
@@ -9,6 +8,7 @@ import { eq, inArray } from "drizzle-orm";
 import { ACCOUNT_COOKIE, SIDEBAR_COOKIE } from "./account-cookie";
 import { AppShell, type ShellAccount, type ShellSite } from "./app-shell";
 import { signOut } from "./actions";
+import { currentBrand } from "./brand";
 import { currentSession } from "./auth";
 import { accountHome, database, visibleAccounts } from "./guard";
 import { ownerChoices } from "./roster";
@@ -22,17 +22,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
       </main>
     );
   }
-  let name = "Flagstage";
-  let logoSrc: string | null = null;
-  try {
-    const product = loadConfig().product;
-    if (product) {
-      name = product.brand.name || name;
-      if (product.brand.logo) logoSrc = "/brand/logo";
-    }
-  } catch {
-    // The shell still renders when configuration is incomplete.
-  }
+  const brand = await currentBrand();
   let admin = false;
   let accounts: ShellAccount[] = [];
   let sites: ShellSite[] = [];
@@ -115,8 +105,10 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
   const person = session.user.name || session.user.email || "";
   return (
     <AppShell
-      name={name}
-      logoSrc={logoSrc}
+      name={brand.name}
+      logoSrc={brand.logoUrl}
+      mark={brand.mark}
+      showName={brand.showName}
       person={person}
       admin={admin}
       accounts={accounts}
