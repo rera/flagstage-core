@@ -32,39 +32,30 @@ import {
   type Principal
 } from "@flagstage/core";
 import { importRun, message, site, thread, user } from "@flagstage/db";
-import { approveImport, getImporter } from "@flagstage/importer";
+import { getImporter } from "@flagstage/importer";
 import { startImport, startTurn } from "./dispatch";
-import { createBlobStore, livePrefix } from "@flagstage/storage";
-import {
-  approveChange,
-  buildAgentEnv,
-  skillsDirectory,
-  subprocessRunner,
-  undoEdit
-} from "@flagstage/agent";
+import { createBlobStore } from "@flagstage/storage";
+import { undoEdit } from "@flagstage/agent";
 import {
   disarmSchedule,
   insertSchedule,
-  invalidateLive as invalidateSync,
+  latestPublishRun,
   localInputToUtc,
-  publishRedirects,
+  PUBLISH_KINDS,
   redirectEdge,
-  rollbackTo,
-  syncEdgeRules,
-  syncSiteLive,
-  type LiveSync
+  type EnqueueOutcome,
+  type PublishInput,
+  type PublishKind
 } from "@flagstage/publish";
 import { siteSchedule } from "@flagstage/db";
-import { account, siteDomain, siteMembership, snapshot } from "@flagstage/db";
+import { account, siteDomain, siteMembership } from "@flagstage/db";
 import {
   checkDnsRecords,
-  cloudfrontKeyValueStore,
   domainStatus,
   isValidHostname,
   normalizeHostname,
   publicDnsLookup,
   selectDomainsDriver,
-  writeHostPrefix,
   type DnsRecord
 } from "@flagstage/domains";
 
@@ -83,10 +74,11 @@ import { prepareContentfulImport, readContentfulForm } from "./contentful-import
 import { failDeadImports } from "./import-task";
 import { retryImport } from "./import-retry";
 import { installedImporters } from "./installed-importers";
-import { edgeRulesCheck, publishDraftFor } from "./publish-draft";
+import { publishDraftFor } from "./publish-draft";
+import { invalidateLive } from "./publish-edge";
+import { requestPublish } from "./publish-job";
 import { ownerChoices } from "./roster";
 import { deleteSite } from "./site-delete";
-import { liveHost } from "./site-host";
 
 async function allowedSite(principal: Principal, siteId: string, action: Action) {
   const rows = await database().select().from(site).where(eq(site.id, siteId)).limit(1);
@@ -121,38 +113,6 @@ async function siteHref(siteId: string, rest = "") {
   const slug = await accountSlugFor(accountId);
   if (!slug) return "/";
   return `/a/${slug}/sites/${siteId}${rest}`;
-}
-
-async function publishHostMap(
-  host: string | undefined,
-  prefix: string | undefined,
-  siteId: string
-) {
-  if (!host || !prefix) return;
-  const config = loadConfig();
-  if (config.HOSTMAP_DRIVER !== "cloudfront-kvs" || !config.CLOUDFRONT_KVS_ARN) return;
-  await writeHostPrefix(cloudfrontKeyValueStore(config.CLOUDFRONT_KVS_ARN), host, prefix);
-  const edge = redirectEdge(config);
-  if (edge.store) {
-    await syncEdgeRules({
-      db: database(),
-      blob: createBlobStore(config),
-      siteId,
-      host,
-      prefix,
-      store: edge.store
-    });
-  }
-}
-
-async function publishEdgeRedirects(siteId: string, host: string) {
-  const edge = redirectEdge(loadConfig());
-  if (!edge.store) return;
-  await publishRedirects({ db: database(), siteId, host, store: edge.store });
-}
-
-async function invalidateLive(sync: LiveSync) {
-  await invalidateSync({ distributionId: loadConfig().CLOUDFRONT_DISTRIBUTION_ID, sync });
 }
 
 function nextPath(formData: FormData, fallback: string) {
@@ -400,45 +360,57 @@ export async function approveSiteAction(formData: FormData) {
   const principal = await requirePrincipal();
   const siteId = String(formData.get("siteId") ?? "");
   const snapshotId = String(formData.get("snapshotId") ?? "");
-  const db = database();
   const found = await allowedSite(principal, siteId, "site.publish");
   if (!found) redirect("/no-access");
-  const config = loadConfig();
-  await publishEdgeRedirects(siteId, liveHost(found.slug));
-  const published = await approveImport({
-    db,
-    store: createBlobStore(config),
+  await redirectAfterPublish(
+    formData,
     siteId,
-    snapshotId,
-    host: liveHost(found.slug),
-    hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
-    invalidate: invalidateLive,
-    beforeLive: edgeRulesCheck(siteId, liveHost(found.slug))
-  });
-  if (!published.ok) redirect(await siteHref(siteId, "/edit"));
-  try {
-    await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
-  } catch (error) {
-    emitFailure(failureLogger("web"), "publish", { err: error, siteId }, "host mapping failed");
-    redirect(`${await siteHref(siteId)}?error=hostmap`);
-  }
+    await requestPublish({
+      siteId,
+      kind: "go-live",
+      input: { snapshotId },
+      actorUserId: principal.id
+    })
+  );
+}
+
+/**
+ * Publishes run in the background, so the request that asked for one returns as
+ * soon as it is recorded. The page it lands on shows the progress. A different
+ * publish that is already running for the site is refused with a notice.
+ */
+async function redirectAfterPublish(
+  formData: FormData,
+  siteId: string,
+  outcome: EnqueueOutcome
+): Promise<never> {
+  if (!outcome.ok && outcome.reason === "missing") redirect("/no-access");
+  if (!outcome.ok) redirect(`${await siteHref(siteId)}?publish=busy`);
   redirect(nextPath(formData, await siteHref(siteId)));
 }
 
-function editor() {
-  const config = loadConfig();
-  const region = process.env.AWS_REGION ?? config.product?.region ?? config.S3_REGION;
-  return subprocessRunner({
-    env: buildAgentEnv({
-      ...process.env,
-      AWS_REGION: region,
-      AWS_DEFAULT_REGION: process.env.AWS_DEFAULT_REGION ?? region,
-      AGENT_MODEL: config.AGENT_MODEL,
-      AI_MODEL_SMALL: config.AI_MODEL_SMALL
-    }),
-    timeoutMs: config.AGENT_TIMEOUT_SEC * 1000,
-    skillsDir: skillsDirectory
-  });
+export async function retryPublishAction(formData: FormData) {
+  const principal = await requirePrincipal();
+  const siteId = String(formData.get("siteId") ?? "");
+  if (!(await allowedSite(principal, siteId, "site.publish"))) redirect("/no-access");
+  const latest = await latestPublishRun(database(), siteId);
+  if (
+    !latest ||
+    latest.status !== "failed" ||
+    !PUBLISH_KINDS.includes(latest.kind as PublishKind)
+  ) {
+    redirect(await siteHref(siteId));
+  }
+  await redirectAfterPublish(
+    formData,
+    siteId,
+    await requestPublish({
+      siteId,
+      kind: latest.kind as PublishKind,
+      input: (latest.input ?? {}) as PublishInput,
+      actorUserId: principal.id
+    })
+  );
 }
 
 export async function sendMessageAction(formData: FormData) {
@@ -497,24 +469,16 @@ export async function approveChangeAction(formData: FormData) {
   const siteId = String(formData.get("siteId") ?? "");
   const found = await allowedSite(principal, siteId, "site.publish");
   if (!found) redirect("/no-access");
-  const config = loadConfig();
-  await publishEdgeRedirects(siteId, liveHost(found.slug));
-  const published = await approveChange({
-    db: database(),
-    store: createBlobStore(config),
-    changeRequestId: String(formData.get("changeRequestId") ?? ""),
-    actorUserId: principal.id,
-    host: found ? liveHost(found.slug) : undefined,
-    hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
-    runner: editor(),
-    appOrigin: config.APP_URL,
-    invalidate: invalidateLive,
-    beforeLive: edgeRulesCheck(siteId, liveHost(found.slug))
-  });
-  if (published.ok) {
-    await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
-  }
-  redirect(nextPath(formData, await siteHref(siteId)));
+  await redirectAfterPublish(
+    formData,
+    siteId,
+    await requestPublish({
+      siteId,
+      kind: "change",
+      input: { changeRequestId: String(formData.get("changeRequestId") ?? "") },
+      actorUserId: principal.id
+    })
+  );
 }
 
 export async function publishDraftAction(formData: FormData) {
@@ -526,6 +490,7 @@ export async function publishDraftAction(formData: FormData) {
     snapshotId: String(formData.get("snapshotId") ?? "")
   });
   if (result === "denied") redirect("/no-access");
+  if (result === "busy") redirect(`${await siteHref(siteId)}?publish=busy`);
   if (result === "failed") redirect(`${await siteHref(siteId)}?error=1`);
   redirect(nextPath(formData, await siteHref(siteId)));
 }
@@ -659,32 +624,17 @@ export async function deleteSiteAction(formData: FormData) {
 export async function rollbackAction(formData: FormData) {
   const principal = await requirePrincipal();
   const siteId = String(formData.get("siteId") ?? "");
-  const foundAccess = await allowedSite(principal, siteId, "site.publish");
-  if (!foundAccess) redirect("/no-access");
-  const snapshotId = String(formData.get("snapshotId") ?? "");
-  const config = loadConfig();
-  const db = database();
-  const rows = await db.select().from(site).where(eq(site.id, siteId)).limit(1);
-  const found = rows[0];
-  const snaps = await db.select().from(snapshot).where(eq(snapshot.id, snapshotId)).limit(1);
-  const store = createBlobStore(config);
-  const rolled = await rollbackTo({
-    db,
+  if (!(await allowedSite(principal, siteId, "site.publish"))) redirect("/no-access");
+  await redirectAfterPublish(
+    formData,
     siteId,
-    toSnapshotId: snapshotId,
-    actorUserId: principal.id,
-    host: found ? liveHost(found.slug) : undefined,
-    hostMapPath: `${config.FS_STORAGE_DIR}/hostmap.json`,
-    prefix: livePrefix(siteId)
-  });
-  // Restoring the version that is already live repairs a sync that failed after the pointer moved.
-  const repair = found?.currentSnapshotId === snapshotId;
-  const storagePrefix = snaps[0]?.storagePrefix;
-  if ((rolled.ok || repair) && storagePrefix) {
-    const live = await syncSiteLive(db, store, siteId, invalidateLive);
-    await publishHostMap(found ? liveHost(found.slug) : undefined, live.publicPrefix, siteId);
-  }
-  redirect(await siteHref(siteId));
+    await requestPublish({
+      siteId,
+      kind: "restore",
+      input: { snapshotId: String(formData.get("snapshotId") ?? "") },
+      actorUserId: principal.id
+    })
+  );
 }
 
 export async function setBudgetAction(formData: FormData) {

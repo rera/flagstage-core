@@ -62,6 +62,7 @@ test("an owner adds an editor, who edits a skill and publishes, while a viewer i
   await page.goto(`${sitePath}/edit`);
   await page.getByRole("button", { name: "Publish now" }).click();
   await expect(page.getByRole("button", { name: "Publish now" })).toHaveCount(0);
+  await expect(page.getByRole("status")).toHaveText("This snapshot is live.", { timeout: 60_000 });
   await page.goto(sitePath);
   await expect(page.getByText("A draft is waiting to go live.")).toHaveCount(0);
   await signOut(page);

@@ -103,6 +103,7 @@ async function goLive(page: Page, siteId: string) {
   await expect(publish).toBeVisible();
   await publish.click();
   await expect(publish).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByRole("status")).toHaveText("This snapshot is live.", { timeout: 60_000 });
 }
 
 type Batch = { index: string; key: string | undefined; actions: string[] };

@@ -8,6 +8,7 @@ import { LocalTime } from "./local-time";
 function statusLabel(status: string) {
   if (status === "live") return "Live";
   if (status === "importing") return "Importing";
+  if (status === "publishing") return "Publishing";
   if (status === "preview") return "Ready to publish";
   if (status === "failed") return "Didn't finish";
   return status;

@@ -35,6 +35,35 @@ export {
   reviewStoredPublish
 } from "./materialize";
 export {
+  PUBLISH_HEARTBEAT_MS,
+  PUBLISH_INTERRUPTED,
+  PUBLISH_KINDS,
+  PUBLISH_PLAN,
+  PUBLISH_STALE_MS,
+  PublishFailure,
+  createStepRunner,
+  enqueuePublish,
+  executePublishRun,
+  failStalePublishRuns,
+  finishPublishRun,
+  isActivePublish,
+  latestPublishRun,
+  untimedSteps
+} from "./run";
+export type {
+  EnqueueOutcome,
+  PublishExecution,
+  PublishInput,
+  PublishKind,
+  PublishLog,
+  PublishOutcome,
+  PublishRunRow,
+  PublishRunStatus,
+  PublishStepName,
+  StepRunner,
+  StepTiming
+} from "./run";
+export {
   checkLines,
   notePublishChecks,
   recordPublish,

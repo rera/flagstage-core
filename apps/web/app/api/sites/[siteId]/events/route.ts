@@ -42,7 +42,9 @@ export async function GET(_request: Request, context: { params: Promise<{ siteId
           .where(eq(importRun.siteId, siteId));
         const payload = JSON.stringify({
           messages: rows,
-          siteStatus: current[0]?.status ?? null,
+          // The editor follows a publish with its own refresh, so a publish in progress counts
+          // as live here. The stream then does not reload the page when a publish starts or ends.
+          siteStatus: current[0]?.status === "publishing" ? "live" : (current[0]?.status ?? null),
           threadStatus: threads[0]?.status ?? null,
           importStatus: runs.at(-1)?.status ?? null
         });

@@ -23,6 +23,7 @@ import {
   type OriginRoute
 } from "@flagstage/plugins";
 import { ensurePlugins } from "@flagstage/publish";
+import { t } from "@flagstage/ui";
 
 import { database, requirePrincipal } from "./guard";
 import { readDraftPluginsFile, updatePluginConfig } from "./plugin-config";
@@ -220,7 +221,7 @@ export async function applyDomainChangesAction(formData: FormData) {
   const current = await database().select().from(site).where(eq(site.id, found.id)).limit(1);
   const snapshotId = current[0]?.draftSnapshotId;
   if (!snapshotId) redirect(back("error", "Nothing is waiting to go live."));
-  let result: "ok" | "denied" | "failed";
+  let result: Awaited<ReturnType<typeof publishDraftFor>>;
   try {
     result = await publishDraftFor({ principal, siteId: found.id, snapshotId });
   } catch (error) {
@@ -229,6 +230,7 @@ export async function applyDomainChangesAction(formData: FormData) {
     );
   }
   if (result === "denied") redirect(back("error", "You cannot publish this site."));
+  if (result === "busy") redirect(back("error", t("publish.busy")));
   if (result === "failed") {
     redirect(back("error", "The site changed while you were applying. Reload and try again."));
   }

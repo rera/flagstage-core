@@ -14,7 +14,13 @@ import {
   snapshot,
   user
 } from "@flagstage/db";
-import { activeSiteAlerts, describeSchedule } from "@flagstage/publish";
+import {
+  activeSiteAlerts,
+  describeSchedule,
+  failStalePublishRuns,
+  isActivePublish,
+  latestPublishRun
+} from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
 import {
   Alert,
@@ -41,6 +47,7 @@ import { ImportWatch } from "../../../../../../src/import-watch";
 import { Hostname } from "../../../../../../src/hostname";
 import { LocalTime } from "../../../../../../src/local-time";
 import { Page } from "../../../../../../src/page";
+import { PublishPanel } from "../../../../../../src/publish-panel";
 import { SiteIdentity } from "../../../../../../src/site-nav";
 import { historyActor, versionLabel } from "../../../../../../src/time";
 import { liveHost } from "../../../../../../src/site-host";
@@ -62,17 +69,24 @@ export default async function SiteOverviewPage({
   searchParams
 }: {
   params: Promise<{ accountSlug: string; siteId: string }>;
-  searchParams: Promise<{ error?: string; retry?: string }>;
+  searchParams: Promise<{ error?: string; retry?: string; publish?: string }>;
 }) {
   const { accountSlug, siteId } = await params;
   const query = await searchParams;
   const refusal = retryRefusal(query.retry);
   const { principal, site: loaded } = await requireSite(accountSlug, siteId);
   const db = database();
+  const staleStatus =
+    (await failStalePublishRuns(db, siteId)) > 0 && loaded.status === "publishing";
   const found =
     loaded.status === "importing" && (await failDeadImports(db, siteId)) > 0
       ? { ...loaded, status: "failed" }
-      : loaded;
+      : staleStatus
+        ? { ...loaded, status: loaded.currentSnapshotId ? "live" : "preview" }
+        : loaded;
+  const publishRun = await latestPublishRun(db, siteId);
+  const publishing = isActivePublish(publishRun);
+  const goLiveFailed = publishRun?.status === "failed" && publishRun.kind === "go-live";
   const base = `/a/${accountSlug}/sites/${found.id}`;
   const host = liveHost(found.slug);
   const zone = found.timeZone || "UTC";
@@ -175,6 +189,7 @@ export default async function SiteOverviewPage({
     zone,
     byId,
     canPublish,
+    publishing,
     base,
     host,
     upcoming,
@@ -195,7 +210,7 @@ export default async function SiteOverviewPage({
             Make changes
           </a>
         ) : null}
-        {summary ? (
+        {summary && !goLiveFailed ? (
           <form action={approveSiteAction}>
             <input type="hidden" name="siteId" value={found.id} />
             <input type="hidden" name="accountId" value={found.accountId} />
@@ -242,14 +257,19 @@ export default async function SiteOverviewPage({
       ) : null}
       {refusal ? <Alert variant="destructive">{refusal}</Alert> : null}
       {importing ? <ImportProgressPanel progress={progress} /> : null}
-      {query.error === "hostmap" ? (
-        <Alert variant="destructive">{t("sites.hostmapFailed")}</Alert>
-      ) : null}
+      {query.publish === "busy" ? <Alert variant="warning">{t("publish.busy")}</Alert> : null}
+      <PublishPanel
+        run={publishRun}
+        siteId={found.id}
+        checksHref={`${base}/edit`}
+        canRetry={canPublish}
+      />
       {found.status === "failed" ? (
         <Alert variant="destructive">{latest?.error || t("sites.failed")}</Alert>
       ) : null}
       {canRetry ? <RetryImportForm siteId={found.id} /> : null}
       {!importing &&
+      !publishing &&
       !summary &&
       found.draftSnapshotId &&
       found.draftSnapshotId !== found.currentSnapshotId ? (
@@ -294,6 +314,7 @@ type Cards = {
   zone: string;
   byId: Map<string, { name: string | null; email: string }>;
   canPublish: boolean;
+  publishing: boolean;
   base: string;
   host: string;
   upcoming: Array<Parameters<typeof describeSchedule>[0]>;
@@ -306,7 +327,7 @@ type Cards = {
 
 const muted = "px-4 py-3 text-sm text-muted-foreground";
 
-function HistoryCard({ history, found, byId, canPublish }: Cards) {
+function HistoryCard({ history, found, byId, canPublish, publishing }: Cards) {
   return (
     <Panel title="History" flush>
       {history.length === 0 ? (
@@ -335,7 +356,7 @@ function HistoryCard({ history, found, byId, canPublish }: Cards) {
                     <input type="hidden" name="siteId" value={found.id} />
                     <input type="hidden" name="accountId" value={found.accountId} />
                     <input type="hidden" name="snapshotId" value={item.id} />
-                    <Button type="submit" variant="outline" size="sm">
+                    <Button type="submit" variant="outline" size="sm" disabled={publishing}>
                       Restore
                     </Button>
                   </form>

@@ -50,6 +50,7 @@ async function publish(page: Page, siteId: string, first: boolean) {
   const now = page.getByRole("button", { name: "Publish now", exact: true });
   await now.click();
   await expect(now).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByRole("status")).toHaveText("This snapshot is live.", { timeout: 60_000 });
 }
 
 function liveFile(siteId: string, path: string): number {
