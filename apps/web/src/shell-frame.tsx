@@ -13,6 +13,7 @@ import { currentBrand } from "./brand";
 import { currentSession } from "./auth";
 import { accountHome, database, visibleAccounts } from "./guard";
 import { ownerChoices } from "./roster";
+import { liveHost } from "./site-host";
 
 export async function ShellFrame({ children }: { children: ReactNode }) {
   const session = await currentSession().catch(() => null);
@@ -97,8 +98,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
             id: row.id,
             name: row.name,
             status: row.status,
-            host:
-              domains.find((item) => item.siteId === row.id)?.hostname ?? `${row.slug}.localhost`
+            host: domains.find((item) => item.siteId === row.id)?.hostname ?? liveHost(row.slug)
           }))
           .sort((left, right) => left.name.localeCompare(right.name));
       }

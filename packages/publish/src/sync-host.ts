@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 
-import { loadConfig } from "@flagstage/config";
+import { loadConfig, siteDefaultHost } from "@flagstage/config";
 import type { Database } from "@flagstage/db";
 import { site, siteSchedule, snapshot } from "@flagstage/db";
 import { cloudfrontKeyValueStore, writeHostPrefix } from "@flagstage/domains";
@@ -33,10 +33,7 @@ export async function syncScheduleHost(db: Database, scheduleId: string) {
     invalidateLive({ distributionId: config.CLOUDFRONT_DISTRIBUTION_ID, sync })
   );
   const prefix = live.publicPrefix;
-  const host =
-    config.NODE_ENV === "production" && config.product?.domain
-      ? `${current.slug}.${config.product.domain}`
-      : `${current.slug}.localhost`;
+  const host = siteDefaultHost(config, current.slug);
   writeHostMap(`${config.FS_STORAGE_DIR}/hostmap.json`, host, prefix);
   const edge = redirectEdge(config);
   if (edge.store && config.CLOUDFRONT_KVS_ARN) {

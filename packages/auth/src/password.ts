@@ -5,6 +5,8 @@ import { and, eq } from "drizzle-orm";
 
 import { authAccount, user, type Database } from "@flagstage/db";
 
+import { passwordProblem } from "./password-policy";
+
 export async function setUserPassword(
   db: Database,
   input: { email: string; password?: string }
@@ -13,6 +15,10 @@ export async function setUserPassword(
   const people = await db.select().from(user).where(eq(user.email, email)).limit(1);
   const person = people[0];
   if (!person) throw new Error(`No user with email ${email}.`);
+  if (input.password !== undefined) {
+    const problem = passwordProblem(input.password, { email, name: person.name });
+    if (problem) throw new Error(`That password does not meet the password policy (${problem}).`);
+  }
   const password = input.password ?? randomBytes(18).toString("base64url");
   const hashed = await hashPassword(password);
   const now = new Date();

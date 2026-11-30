@@ -19,6 +19,7 @@ import { can } from "@flagstage/core";
 import { database, requireSite } from "../../../../../../../src/guard";
 import { Page } from "../../../../../../../src/page";
 import { SiteIdentity } from "../../../../../../../src/site-nav";
+import { liveHost } from "../../../../../../../src/site-host";
 
 const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
@@ -72,7 +73,7 @@ export default async function AnalyticsPage({
   return (
     <Page>
       <div className="space-y-4">
-        <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
+        <SiteIdentity name={found.name} status={found.status} host={liveHost(found.slug)} />
       </div>
       <PageHeader
         level={2}
