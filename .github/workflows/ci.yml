@@ -45,6 +45,13 @@ jobs:
         run: node script/verify-packages.mjs
       - name: Install the tarballs into the example sites and run them
         run: node script/check-consumer.mjs
+      - name: Build the Docker bundles and check that they parse
+        run: |
+          node docker/bundle.mjs
+          node --check dist/import.mjs
+          node --check dist/cli.mjs
+          node --check dist/lambda.js
+          node dist/cli.mjs --help
       - name: Publish dry run
         run: pnpm -r publish --dry-run --no-git-checks --access public
 
