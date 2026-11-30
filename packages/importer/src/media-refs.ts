@@ -119,6 +119,14 @@ function mapSrcset(raw: string, text: Text, visit: MediaVisit): string {
   return out;
 }
 
+/**
+ * Every address in an `srcset` value as written, entities and all, with the
+ * separators and descriptors kept byte for byte.
+ */
+export function mapSrcsetUrls(raw: string, visit: MediaVisit): string {
+  return mapSrcset(raw, { decode: false }, visit);
+}
+
 /** Every `url()` in CSS, except an `@import`, which names a stylesheet. */
 function mapCss(css: string, text: Text, visit: MediaVisit): string {
   return css.replace(

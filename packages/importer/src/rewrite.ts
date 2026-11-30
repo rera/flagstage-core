@@ -1,3 +1,4 @@
+import { mapSrcsetUrls } from "./media-refs";
 import { normalizeSitePath } from "./site-url";
 import type { FidelityItem, MappedForm } from "./types";
 
@@ -51,18 +52,10 @@ export function rewriteCapturedHtml(
       `${attr}=${quote}${rewrite(value)}${quote}`
   );
   next = next.replace(/\bsrcset=(["'])([^"']*)\1/gi, (_match, quote: string, value: string) => {
-    const rewritten = value
-      .split(",")
-      .map((part) => {
-        const trimmed = part.trim();
-        if (!trimmed) return part;
-        const bits = trimmed.split(/\s+/);
-        const url = bits[0];
-        if (!url) return part;
-        bits[0] = rewrite(url);
-        return bits.join(" ");
-      })
-      .join(", ");
+    const rewritten = mapSrcsetUrls(value, (url) => {
+      const target = rewrite(url);
+      return target === url ? null : target;
+    });
     return `srcset=${quote}${rewritten}${quote}`;
   });
   next = next.replace(

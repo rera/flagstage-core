@@ -495,4 +495,18 @@ describe("media in a crawl", () => {
     expect(home).toContain('data-original="/original.png"');
     expect(home).toContain("https://signed.example.org/img/token=w1280");
   });
+
+  it("keeps a srcset address that has a comma in it whole", async () => {
+    const remote = "https://res.example.org/upload/c_fill,w_200/a.jpg";
+    const page = `<!doctype html><title>home</title><img srcset="${remote} 1x,/wide.png 2x">`;
+    const fetchPage: PageFetch = async (url) => {
+      const path = new URL(url).pathname;
+      if (path === "/") return html(page);
+      if (path === "/wide.png") return bytes(photo, "image/png");
+      return { status: 404, body: new Uint8Array(), contentType: "text/html" };
+    };
+    const result = await crawl({ sourceUrl: origin, concurrency: 1, fetchPage });
+    const home = TEXT.decode(result.pages.find((file) => file.path === "index.html")?.body);
+    expect(home).toContain(`srcset="${remote} 1x,/wide.png 2x"`);
+  });
 });
