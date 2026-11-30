@@ -51,16 +51,13 @@ const NAMED: Readonly<Record<string, string>> = {
 
 /** Decodes in one pass, so `&amp;#38;` stays `&#38;` and is not decoded twice. */
 export function decodeEntities(value: string): string {
-  return value.replace(
-    ENTITY,
-    (whole: string, decimal?: string, hex?: string, name?: string) => {
-      if (name) return NAMED[name.toLowerCase()] ?? whole;
-      const code = decimal ? Number(decimal) : Number.parseInt(hex ?? "", 16);
-      return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
-        ? String.fromCodePoint(code)
-        : whole;
-    }
-  );
+  return value.replace(ENTITY, (whole: string, decimal?: string, hex?: string, name?: string) => {
+    if (name) return NAMED[name.toLowerCase()] ?? whole;
+    const code = decimal ? Number(decimal) : Number.parseInt(hex ?? "", 16);
+    return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
+      ? String.fromCodePoint(code)
+      : whole;
+  });
 }
 
 function escapeEntities(value: string): string {

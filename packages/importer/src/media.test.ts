@@ -349,7 +349,11 @@ describe("limits", () => {
     const out = [];
     for (const name of ["a", "b", "c", "d"]) out.push(await media.request(url(name)));
     expect(out.map((item) => item.ok)).toEqual([true, false, false, false]);
-    expect(out[3]).toMatchObject({ ok: false, report: true, reason: expect.stringMatching(/limit/) });
+    expect(out[3]).toMatchObject({
+      ok: false,
+      report: true,
+      reason: expect.stringMatching(/limit/)
+    });
     expect(net.requests).toEqual([url("a"), url("b")]);
   });
 });
