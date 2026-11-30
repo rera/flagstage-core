@@ -70,5 +70,5 @@ test("a signed-in visitor to the home page still goes to their landing page", as
   await expect(page).toHaveURL(/\/admin\/accounts/);
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   if (await menu.isVisible()) await menu.click();
-  await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
+  await expect(page.getByTestId("user-menu")).toBeVisible();
 });
