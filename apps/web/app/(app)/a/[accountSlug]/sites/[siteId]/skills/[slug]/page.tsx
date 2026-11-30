@@ -22,7 +22,6 @@ export default async function SiteSkillPage({
     <SkillEditor
       skill={skill}
       source={skill.source}
-      site={{ name: found.name, status: found.status, host: `${found.slug}.localhost` }}
       backHref={`/a/${accountSlug}/sites/${found.id}/skills`}
       backLabel="Skills"
       scope={`The agent follows this skill on ${found.name}.`}

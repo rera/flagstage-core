@@ -2,7 +2,15 @@ import { eq } from "drizzle-orm";
 
 import { AVATAR_MAX_BYTES, avatarVersion, profileNames } from "@flagstage/auth";
 import { user } from "@flagstage/db";
-import { Alert, Button, Card, Field, PageHeader, t, type MessageKey } from "@flagstage/ui";
+import {
+  Alert,
+  Button,
+  Field,
+  PageHeader,
+  SettingsSection,
+  t,
+  type MessageKey
+} from "@flagstage/ui";
 
 import { Avatar } from "../../../src/avatar";
 import { AvatarUpload } from "../../../src/avatar-upload";
@@ -32,18 +40,16 @@ export default async function ProfilePage({
   const saved = query.saved ? t(`profile.saved.${query.saved}` as MessageKey) : undefined;
   const failed = query.error ? t(`profile.error.${query.error}` as MessageKey) : undefined;
   return (
-    <Page className="max-w-2xl">
+    <Page>
       <PageHeader title={t("profile.title")} description={t("profile.description")} />
       {saved ? <Alert>{saved}</Alert> : null}
       {failed ? <Alert variant="destructive">{failed}</Alert> : null}
 
-      <Card className="space-y-4 p-6">
-        <h2 className="text-lg font-semibold">{t("profile.avatar")}</h2>
+      <SettingsSection title={t("profile.avatar")} description={t("profile.avatarHint")}>
         <div className="flex items-center gap-4">
           <Avatar person={person.name} src={avatarSrc} className="size-16 text-lg" />
-          <p className="text-sm text-muted-foreground">{t("profile.avatarHint")}</p>
+          <AvatarUpload maxBytes={AVATAR_MAX_BYTES} />
         </div>
-        <AvatarUpload maxBytes={AVATAR_MAX_BYTES} />
         {avatarSrc ? (
           <form action={removeMyAvatar}>
             <Button type="submit" variant="ghost" size="sm">
@@ -51,11 +57,10 @@ export default async function ProfilePage({
             </Button>
           </form>
         ) : null}
-      </Card>
+      </SettingsSection>
 
-      <Card className="p-6">
+      <SettingsSection title={t("profile.name")}>
         <form action={saveProfile} className="space-y-4">
-          <h2 className="text-lg font-semibold">{t("profile.name")}</h2>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field
               label={t("profile.firstName")}
@@ -84,11 +89,10 @@ export default async function ProfilePage({
           />
           <Button type="submit">{t("profile.save")}</Button>
         </form>
-      </Card>
+      </SettingsSection>
 
-      <Card id="security" className="scroll-mt-6 space-y-4 p-6">
+      <SettingsSection id="security" title={t("profile.security")}>
         <form action={changeMyPassword} className="space-y-4">
-          <h2 className="text-lg font-semibold">{t("profile.security")}</h2>
           <input
             type="text"
             name="username"
@@ -135,7 +139,7 @@ export default async function ProfilePage({
             {t("profile.resetLink")}
           </Button>
         </form>
-      </Card>
+      </SettingsSection>
     </Page>
   );
 }

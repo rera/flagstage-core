@@ -6,6 +6,8 @@ import {
   Button,
   Field,
   PageHeader,
+  Panel,
+  StatRow,
   Table,
   TableBody,
   TableCell,
@@ -63,14 +65,49 @@ export default async function AccountUsagePage({
         title="Usage"
         description="Estimated model cost for this account, against the monthly budget."
       />
-      <section className="space-y-4 rounded-[10px] border border-border bg-card shadow-sm px-4 py-4">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold">This month</h2>
-            <p className="mt-1 text-sm" title={spent.title}>
-              {budget == null ? `${spent.text} estimated` : `${spent.text} of $${budget} budget`}
+      <StatRow
+        items={[
+          {
+            label: "Estimated this month",
+            value: <span title={spent.title}>{spent.text}</span>,
+            hint: `${monthEdits.length} ${monthEdits.length === 1 ? "edit" : "edits"}`
+          },
+          {
+            label: "Monthly budget",
+            value: budget == null ? "Not set" : `$${budget}`,
+            hint:
+              budget != null && budget > 0
+                ? `${Math.min(100, Math.round((spentAmount / budget) * 100))}% used`
+                : undefined
+          }
+        ]}
+      />
+      <Panel title="Budget" description="Compare this month's estimate against a limit.">
+        <div className="space-y-4">
+          {budget != null && budget > 0 ? (
+            <div
+              className="h-2 overflow-hidden rounded-full bg-muted"
+              role="meter"
+              aria-label="Monthly budget"
+              aria-valuemin={0}
+              aria-valuemax={budget}
+              aria-valuenow={Math.min(budget, spentAmount)}
+            >
+              <div
+                className="h-full bg-primary"
+                style={{
+                  width:
+                    spentAmount > 0
+                      ? `max(0.75rem, ${Math.min(100, (spentAmount / budget) * 100)}%)`
+                      : "0%"
+                }}
+              />
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              No budget yet. An admin can set one to compare this month&apos;s estimate.
             </p>
-          </div>
+          )}
           {canBudget ? (
             <form action={setBudgetAction} className="flex items-end gap-2">
               <input type="hidden" name="accountId" value={found.id} />
@@ -90,34 +127,12 @@ export default async function AccountUsagePage({
             </form>
           ) : null}
         </div>
-        {budget != null && budget > 0 ? (
-          <div
-            className="h-2 overflow-hidden rounded-full bg-muted"
-            role="meter"
-            aria-label="Monthly budget"
-            aria-valuemin={0}
-            aria-valuemax={budget}
-            aria-valuenow={Math.min(budget, spentAmount)}
-          >
-            <div
-              className="h-full bg-primary"
-              style={{
-                width:
-                  spentAmount > 0
-                    ? `max(0.75rem, ${Math.min(100, (spentAmount / budget) * 100)}%)`
-                    : "0%"
-              }}
-            />
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">
-            No budget yet. An admin can set one to compare this month&apos;s estimate.
-          </p>
-        )}
+      </Panel>
+      <Panel title="Edits this month" flush>
         {monthEdits.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No edits yet this month.</p>
+          <p className="px-4 pb-4 text-sm text-muted-foreground">No edits yet this month.</p>
         ) : (
-          <Table>
+          <Table bare>
             <TableHeader>
               <TableRow>
                 <TableHead>When</TableHead>
@@ -143,7 +158,7 @@ export default async function AccountUsagePage({
             </TableBody>
           </Table>
         )}
-      </section>
+      </Panel>
     </Page>
   );
 }

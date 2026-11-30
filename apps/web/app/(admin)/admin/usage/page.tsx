@@ -1,6 +1,7 @@
 import {
   Alert,
   EmptyState,
+  Panel,
   Table,
   TableBody,
   TableCell,
@@ -62,25 +63,31 @@ export default async function UsagePage() {
           }, 0);
           const over = item.monthlyBudgetUsd != null && accountSpent >= item.monthlyBudgetUsd;
           return (
-            <section key={item.id} className="space-y-3">
-              <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-base font-semibold">
-                  <a href={`/a/${item.slug}/usage`} className="hover:underline">
-                    {item.name}
-                  </a>
-                </h2>
-                <a href={`/a/${item.slug}/usage`} className="text-sm font-medium text-primary">
+            <Panel
+              key={item.id}
+              title={
+                <a href={`/a/${item.slug}/usage`} className="hover:underline">
+                  {item.name}
+                </a>
+              }
+              action={
+                <a href={`/a/${item.slug}/usage`} className="font-medium text-primary">
                   Usage
                 </a>
-              </div>
-              {over ? <Alert variant="destructive">{t("usage.over")}</Alert> : null}
+              }
+              flush
+            >
+              {over ? (
+                <div className="px-4 pb-3">
+                  <Alert variant="destructive">{t("usage.over")}</Alert>
+                </div>
+              ) : null}
               {rows.length === 0 ? (
-                <EmptyState
-                  title="No edits yet"
-                  description="Chat edits and scheduled publishes show up in this log."
-                />
+                <p className="px-4 pb-4 text-sm text-muted-foreground">
+                  No edits yet. Chat edits and scheduled publishes show up in this log.
+                </p>
               ) : (
-                <Table>
+                <Table bare>
                   <TableHeader>
                     <TableRow>
                       <TableHead>When</TableHead>
@@ -120,7 +127,7 @@ export default async function UsagePage() {
                   </TableBody>
                 </Table>
               )}
-            </section>
+            </Panel>
           );
         })
       )}

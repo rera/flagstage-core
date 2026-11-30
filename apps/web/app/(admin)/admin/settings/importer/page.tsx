@@ -12,6 +12,8 @@ import {
   Badge,
   Button,
   Field,
+  Panel,
+  SettingsSection,
   Table,
   TableBody,
   TableCell,
@@ -71,118 +73,123 @@ export default async function ImporterSettingsPage({
             : "Enter whole numbers for the caps, the render concurrency, and the idle wait."}
         </p>
       ) : null}
-      <form action={saveImporterSettingsAction} className="max-w-md space-y-4">
-        <Field
-          label="Decision model"
-          id="decisionModel"
-          hint="Used when the importer has to decide how to split a page. Runs on Bedrock. Default is Claude Haiku 4.5."
+      <form action={saveImporterSettingsAction} className="space-y-6">
+        <SettingsSection
+          title="Limits"
+          description="What an import may take, and the model that decides how pages are split."
         >
-          <select
+          <Field
+            label="Decision model"
             id="decisionModel"
-            name="decisionModel"
-            defaultValue={settings.decisionModel.modelId}
-            className={fieldClass}
+            hint="Used when the importer has to decide how to split a page. Runs on Bedrock. Default is Claude Haiku 4.5."
           >
-            {decisionModels(settings.decisionModel.modelId).map((model) => (
-              <option key={model.modelId} value={model.modelId}>
-                {model.label}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field
-          id="maxPages"
-          name="maxPages"
-          label="Max pages"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          required
-          defaultValue={settings.maxPages}
-        />
-        <Field
-          id="maxAssets"
-          name="maxAssets"
-          label="Max assets"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          required
-          defaultValue={settings.maxAssets}
-          hint="Images, files, and other media copied with the site."
-        />
-        <h2 className="pt-2 text-base font-semibold">Import task</h2>
-        <p className="text-sm text-muted-foreground">
-          For large crawls on AWS. Each import runs as its own Fargate task. Leave a field on its
-          default to keep the value the stack deploys, which is 2 vCPU, 4 GB, 4 pages at a time, and
-          a 10 second idle wait. Local and CLI imports ignore these.
-        </p>
-        <Field
-          label="CPU"
-          id="importTaskCpu"
-          hint="Set CPU and memory together. Fargate only accepts certain pairs, listed in the importing docs."
+            <select
+              id="decisionModel"
+              name="decisionModel"
+              defaultValue={settings.decisionModel.modelId}
+              className={fieldClass}
+            >
+              {decisionModels(settings.decisionModel.modelId).map((model) => (
+                <option key={model.modelId} value={model.modelId}>
+                  {model.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field
+            id="maxPages"
+            name="maxPages"
+            label="Max pages"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            required
+            defaultValue={settings.maxPages}
+          />
+          <Field
+            id="maxAssets"
+            name="maxAssets"
+            label="Max assets"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            required
+            defaultValue={settings.maxAssets}
+            hint="Images, files, and other media copied with the site."
+          />
+        </SettingsSection>
+        <SettingsSection
+          title="Import task"
+          description="For large crawls on AWS. Each import runs as its own Fargate task. Leave a field on its default to keep the value the stack deploys, which is 2 vCPU, 4 GB, 4 pages at a time, and a 10 second idle wait. Local and CLI imports ignore these."
         >
-          <select
+          <Field
+            label="CPU"
             id="importTaskCpu"
-            name="importTaskCpu"
-            defaultValue={settings.importTaskCpu ?? ""}
-            className={fieldClass}
+            hint="Set CPU and memory together. Fargate only accepts certain pairs, listed in the importing docs."
           >
-            <option value="">Default</option>
-            {FARGATE_TASK_SIZES.map((size) => (
-              <option key={size.cpu} value={size.cpu}>
-                {cpuLabel(size.cpu)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Memory" id="importTaskMemory">
-          <select
-            id="importTaskMemory"
-            name="importTaskMemory"
-            defaultValue={settings.importTaskMemory ?? ""}
-            className={fieldClass}
-          >
-            <option value="">Default</option>
-            {MEMORY_SIZES.map((memory) => (
-              <option key={memory} value={memory}>
-                {memoryLabel(memory)}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field
-          id="importRenderConcurrency"
-          name="importRenderConcurrency"
-          label="Render concurrency"
-          type="number"
-          inputMode="numeric"
-          min={1}
-          max={MAX_IMPORT_RENDER_CONCURRENCY}
-          placeholder="Default"
-          defaultValue={settings.importRenderConcurrency ?? ""}
-          hint="Pages rendered at the same time. Each one needs memory."
-        />
-        <Field
-          id="importRenderIdleSeconds"
-          name="importRenderIdleSeconds"
-          label="Idle wait (seconds)"
-          type="number"
-          inputMode="decimal"
-          step="any"
-          min={MIN_IMPORT_RENDER_IDLE_MS / 1000}
-          max={MAX_IMPORT_RENDER_IDLE_MS / 1000}
-          placeholder="Default"
-          defaultValue={
-            settings.importRenderIdleMs === null ? "" : settings.importRenderIdleMs / 1000
-          }
-          hint="How long a page may keep making requests before the importer takes it as it is."
-        />
-        <Button type="submit">Save</Button>
+            <select
+              id="importTaskCpu"
+              name="importTaskCpu"
+              defaultValue={settings.importTaskCpu ?? ""}
+              className={fieldClass}
+            >
+              <option value="">Default</option>
+              {FARGATE_TASK_SIZES.map((size) => (
+                <option key={size.cpu} value={size.cpu}>
+                  {cpuLabel(size.cpu)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Memory" id="importTaskMemory">
+            <select
+              id="importTaskMemory"
+              name="importTaskMemory"
+              defaultValue={settings.importTaskMemory ?? ""}
+              className={fieldClass}
+            >
+              <option value="">Default</option>
+              {MEMORY_SIZES.map((memory) => (
+                <option key={memory} value={memory}>
+                  {memoryLabel(memory)}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field
+            id="importRenderConcurrency"
+            name="importRenderConcurrency"
+            label="Render concurrency"
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={MAX_IMPORT_RENDER_CONCURRENCY}
+            placeholder="Default"
+            defaultValue={settings.importRenderConcurrency ?? ""}
+            hint="Pages rendered at the same time. Each one needs memory."
+          />
+          <Field
+            id="importRenderIdleSeconds"
+            name="importRenderIdleSeconds"
+            label="Idle wait (seconds)"
+            type="number"
+            inputMode="decimal"
+            step="any"
+            min={MIN_IMPORT_RENDER_IDLE_MS / 1000}
+            max={MAX_IMPORT_RENDER_IDLE_MS / 1000}
+            placeholder="Default"
+            defaultValue={
+              settings.importRenderIdleMs === null ? "" : settings.importRenderIdleMs / 1000
+            }
+            hint="How long a page may keep making requests before the importer takes it as it is."
+          />
+        </SettingsSection>
+        <div className="flex justify-end">
+          <Button type="submit">Save</Button>
+        </div>
       </form>
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">Status</h2>
-        <Table>
+      <Panel title="Status" flush>
+        <Table bare>
           <TableHeader>
             <TableRow>
               <TableHead>Importer</TableHead>
@@ -213,7 +220,7 @@ export default async function ImporterSettingsPage({
             ))}
           </TableBody>
         </Table>
-      </section>
+      </Panel>
     </SettingsPage>
   );
 }

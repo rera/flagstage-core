@@ -1,5 +1,5 @@
 import { getEditSettings } from "@flagstage/core";
-import { Button, Field } from "@flagstage/ui";
+import { Button, Field, SettingsSection } from "@flagstage/ui";
 
 import { saveEditSettingsAction } from "../../../../../src/actions";
 import { database } from "../../../../../src/guard";
@@ -19,19 +19,24 @@ export default async function EditorSettingsPage({
           Enter a whole number for the hand-edit page limit.
         </p>
       ) : null}
-      <form action={saveEditSettingsAction} className="max-w-md space-y-4">
-        <Field
-          id="handEditPageLimit"
-          name="handEditPageLimit"
-          label="Hand-edit page limit"
-          type="number"
-          inputMode="numeric"
-          min={0}
-          required
-          defaultValue={settings.handEditPageLimit}
-          hint="A change that hand-edits more pages than this is sent back to be done with the editing tools instead. Default is 8."
-        />
-        <Button type="submit">Save</Button>
+      <form action={saveEditSettingsAction}>
+        <SettingsSection
+          title="Hand edits"
+          description="A hand edit changes a page's source directly, instead of going through the editing tools."
+        >
+          <Field
+            id="handEditPageLimit"
+            name="handEditPageLimit"
+            label="Hand-edit page limit"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            required
+            defaultValue={settings.handEditPageLimit}
+            hint="A change that hand-edits more pages than this is sent back to be done with the editing tools instead. Default is 8."
+          />
+          <Button type="submit">Save</Button>
+        </SettingsSection>
       </form>
     </SettingsPage>
   );

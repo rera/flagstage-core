@@ -2,9 +2,21 @@ import type { HTMLAttributes, TdHTMLAttributes, ThHTMLAttributes } from "react";
 
 import { cn } from "./cn";
 
-export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
+export function Table({
+  className,
+  bare = false,
+  ...props
+}: HTMLAttributes<HTMLTableElement> & {
+  /** No border or shadow, for a table inside a panel that already has them. */
+  bare?: boolean;
+}) {
   return (
-    <div className="overflow-x-auto rounded-[10px] border border-border bg-card shadow-sm">
+    <div
+      className={cn(
+        "overflow-x-auto",
+        !bare && "rounded-[10px] border border-border bg-card shadow-sm"
+      )}
+    >
       <table className={cn("w-full text-sm", className)} {...props} />
     </div>
   );

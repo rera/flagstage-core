@@ -8,6 +8,7 @@ export default function ErrorPage({ reset }: { error: Error; reset: () => void }
   return (
     <Page className="pt-16">
       <EmptyState
+        as="h1"
         title="Something went wrong"
         description="The page could not be shown. Try again, and tell an administrator if it keeps happening."
         action={

@@ -7,12 +7,15 @@ export function EmptyState({
   title,
   description,
   action,
-  className
+  className,
+  as: Heading = "h2"
 }: {
   title: string;
   description?: string;
   action?: ReactNode;
   className?: string;
+  /** The heading element, h1 when the empty state is the whole page. */
+  as?: "h1" | "h2";
 }) {
   return (
     <div
@@ -21,7 +24,7 @@ export function EmptyState({
         className
       )}
     >
-      <h2 className="text-base font-semibold tracking-tight">{title}</h2>
+      <Heading className="text-base font-semibold tracking-tight">{title}</Heading>
       {description ? (
         <p className="mx-auto mt-1.5 max-w-prose text-sm leading-relaxed text-pretty text-muted-foreground">
           {description}

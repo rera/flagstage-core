@@ -107,16 +107,22 @@ export function SettingsSection({
   title,
   description,
   children,
-  className
+  className,
+  id
 }: {
   title: ReactNode;
   description?: ReactNode;
   children: ReactNode;
   className?: string;
+  id?: string;
 }) {
   return (
     <section
-      className={cn("grid gap-3 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] lg:gap-8", className)}
+      id={id}
+      className={cn(
+        "grid scroll-mt-6 gap-3 lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)] lg:gap-8",
+        className
+      )}
     >
       <div>
         <h2 className="text-sm font-semibold">{title}</h2>

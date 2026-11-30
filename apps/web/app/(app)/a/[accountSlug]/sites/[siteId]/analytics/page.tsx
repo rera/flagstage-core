@@ -144,7 +144,7 @@ export default async function AnalyticsPage({
             </svg>
           </Panel>
           <Panel title={t("analytics.topPages")} flush>
-            <Table className="border-0 shadow-none">
+            <Table bare>
               <TableBody>
                 {pages.map((page) => (
                   <TableRow key={page.path}>

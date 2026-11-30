@@ -1,4 +1,4 @@
-import { Badge, EmptyState, PageHeader } from "@flagstage/ui";
+import { Badge, EmptyState, PageHeader, Panel } from "@flagstage/ui";
 import { account, site } from "@flagstage/db";
 
 import { database } from "../../../../src/guard";
@@ -24,27 +24,30 @@ export default async function AdminSitesPage() {
       {ordered.length === 0 ? (
         <EmptyState title="No sites yet" description="Imported sites show up here." />
       ) : (
-        <div className="grid gap-3">
-          {ordered.map((row) => {
-            const owner = byId.get(row.accountId);
-            if (!owner) return null;
-            return (
-              <a
-                key={row.id}
-                href={`/a/${owner.slug}/sites/${row.id}`}
-                className="flex items-center justify-between gap-3 rounded-[10px] border border-border bg-card shadow-sm px-5 py-4 hover:bg-muted"
-              >
-                <span>
-                  <span className="block font-semibold">{row.name}</span>
-                  <span className="text-sm text-muted-foreground">{owner.name}</span>
-                </span>
-                <Badge variant={row.status === "live" ? "success" : "default"}>
-                  {statusLabel(row.status)}
-                </Badge>
-              </a>
-            );
-          })}
-        </div>
+        <Panel flush>
+          <ul className="divide-y divide-border">
+            {ordered.map((row) => {
+              const owner = byId.get(row.accountId);
+              if (!owner) return null;
+              return (
+                <li key={row.id}>
+                  <a
+                    href={`/a/${owner.slug}/sites/${row.id}`}
+                    className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-muted/60"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold">{row.name}</span>
+                      <span className="text-sm text-muted-foreground">{owner.name}</span>
+                    </span>
+                    <Badge variant={row.status === "live" ? "success" : "default"}>
+                      {statusLabel(row.status)}
+                    </Badge>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
       )}
     </Page>
   );
