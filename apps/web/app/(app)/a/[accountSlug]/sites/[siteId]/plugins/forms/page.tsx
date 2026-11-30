@@ -25,7 +25,7 @@ export default async function FormsPluginPage({
 }) {
   const { accountSlug, siteId } = await params;
   const query = await searchParams;
-  const { found, forms, submissions, base } = await loadFormsPlugin(accountSlug, siteId);
+  const { forms, submissions, base } = await loadFormsPlugin(accountSlug, siteId);
   const selected = forms.find((form) => form.formKey === query.form);
   const rows = selected ? submissions.filter((row) => row.leadFormId === selected.id) : submissions;
   const names = new Map(forms.map((form) => [form.id, form.name]));
@@ -33,10 +33,9 @@ export default async function FormsPluginPage({
     ? `${base}/plugins/forms/export?form=${encodeURIComponent(selected.formKey)}`
     : `${base}/plugins/forms/export`;
   return (
-    <FormsPluginFrame site={found} base={base} current="submissions">
+    <FormsPluginFrame base={base} current="submissions">
       {forms.length === 0 ? (
         <EmptyState
-          className="max-w-xl"
           title="No forms yet"
           description="Forms show up here when an import finds one on the site. Submissions show up after someone fills one in."
         />
@@ -54,7 +53,6 @@ export default async function FormsPluginPage({
           </div>
           {rows.length === 0 ? (
             <EmptyState
-              className="max-w-xl"
               title="No submissions yet"
               description={
                 selected

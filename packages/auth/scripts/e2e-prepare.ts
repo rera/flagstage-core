@@ -335,6 +335,17 @@ await ensureSiteRole(openId, samPatelId, "editor");
 await ensureSiteRole(openId, rileyId, "viewer");
 await ensureSiteRole(openId, morganId, "analyst");
 
+// Site roles in two accounts and no account membership, so the switcher shows without account pages.
+const quinnId = await ensureUser({
+  email: "quinn.reyes@example.com",
+  name: "Quinn Reyes",
+  orgRole: "none"
+});
+for (const slug of ["pier", "studio-hall"]) {
+  const [row] = await db.select({ id: site.id }).from(site).where(eq(site.slug, slug)).limit(1);
+  if (row) await ensureSiteRole(row.id, quinnId, "viewer");
+}
+
 async function ensureAccountSkill(input: {
   slug: string;
   name: string;

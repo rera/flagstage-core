@@ -1,132 +1,168 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 
 import { cn } from "@flagstage/ui";
 
 import { Avatar } from "./avatar";
+import { NavIcon } from "./nav-icon";
+
+export type UserMenuLink = { href: string; label: string };
 
 const itemClass =
-  "flex w-full items-center rounded-md px-3 py-2 text-left text-sm hover:bg-accent focus-visible:bg-accent focus-visible:outline-none";
+  "flex w-full items-center gap-2 rounded-md px-3 py-2 text-left text-sm font-medium text-foreground hover:bg-muted focus-visible:bg-muted focus-visible:outline-none";
 
-/** The signed-in person at the foot of the sidebar. Opens Profile, Security, and Sign out. */
+/**
+ * The signed-in user as one button that opens a menu (the ARIA menu button pattern).
+ * `links` holds the account pages for the person, such as a profile or security page; the menu
+ * always ends with Sign out. Arrow keys move, Home and End jump, Escape closes and returns focus
+ * to the button, and Tab leaves the menu.
+ */
 export function UserMenu({
   person,
   avatarSrc,
-  rail,
-  signOut
+  email,
+  links = [],
+  signOut,
+  rail = false
 }: {
   person: string;
   avatarSrc?: string | null;
-  rail: boolean;
+  email?: string;
+  links?: UserMenuLink[];
   signOut: (formData: FormData) => Promise<void>;
+  rail?: boolean;
 }) {
-  const [open, setOpen] = useState<false | "first" | "last">(false);
+  const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
-  const items = () =>
-    Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+  const focusOnOpen = useRef<"first" | "last">("first");
+  const id = useId();
+  const menuId = `${id}-menu`;
+
+  function items() {
+    return Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+  }
+
+  function show(which: "first" | "last") {
+    focusOnOpen.current = which;
+    setOpen(true);
+  }
+
+  function close(returnFocus: boolean) {
+    setOpen(false);
+    if (returnFocus) button.current?.focus();
+  }
+
   useEffect(() => {
     if (!open) return;
     const list = items();
-    (open === "last" ? list[list.length - 1] : list[0])?.focus();
-    function onPointer(event: MouseEvent) {
+    (focusOnOpen.current === "last" ? list[list.length - 1] : list[0])?.focus();
+    function outside(event: PointerEvent) {
       if (!root.current?.contains(event.target as Node)) setOpen(false);
     }
-    function onKey(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      trigger.current?.focus();
-    }
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
-  function onTriggerKey(event: ReactKeyboardEvent) {
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    event.preventDefault();
-    setOpen(event.key === "ArrowUp" ? "last" : "first");
-  }
-  function onMenuKey(event: ReactKeyboardEvent) {
-    if (event.key === "Tab") {
-      // The items are out of the tab order, so Tab carries on from the trigger.
-      trigger.current?.focus();
-      setOpen(false);
-      return;
+
+  function onButtonKey(event: KeyboardEvent) {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      show("first");
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      show("last");
     }
-    const list = items();
-    const at = list.indexOf(document.activeElement as HTMLElement);
-    const next =
-      event.key === "ArrowDown"
-        ? (at + 1) % list.length
-        : event.key === "ArrowUp"
-          ? (at - 1 + list.length) % list.length
-          : event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? list.length - 1
-              : null;
-    if (next === null) return;
-    event.preventDefault();
-    list[next]?.focus();
   }
+
+  function onMenuKey(event: KeyboardEvent) {
+    const list = items();
+    const index = list.indexOf(document.activeElement as HTMLElement);
+    const move = (next: number) => {
+      event.preventDefault();
+      list[(next + list.length) % list.length]?.focus();
+    };
+    if (event.key === "ArrowDown") move(index + 1);
+    else if (event.key === "ArrowUp") move(index - 1);
+    else if (event.key === "Home") move(0);
+    else if (event.key === "End") move(list.length - 1);
+    else if (event.key === "Escape") {
+      event.preventDefault();
+      close(true);
+    } else if (event.key === "Tab") {
+      // The items are out of the tab order, so Tab carries on from the button.
+      button.current?.focus();
+      setOpen(false);
+    }
+  }
+
   return (
-    <div ref={root} className={cn("relative min-w-0 flex-1", rail && "md:flex-none")}>
+    <div ref={root} className="relative">
       <button
-        ref={trigger}
+        ref={button}
         type="button"
+        id={`${id}-button`}
         data-testid="user-menu"
         aria-haspopup="menu"
-        aria-expanded={Boolean(open)}
-        title={person}
-        onClick={() => setOpen((value) => (value ? false : "first"))}
-        onKeyDown={onTriggerKey}
-        className="flex w-full min-w-0 items-center gap-2 rounded-[10px] p-1 text-left hover:bg-background"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        title={rail ? person : undefined}
+        onClick={() => (open ? close(false) : show("first"))}
+        onKeyDown={onButtonKey}
+        className={cn(
+          "flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left hover:bg-muted",
+          rail && "md:justify-center md:px-0"
+        )}
       >
-        <Avatar person={person} src={avatarSrc} className="size-9" />
-        <span className={cn("min-w-0 flex-1 truncate text-sm font-medium", rail && "md:sr-only")}>
+        <Avatar person={person} src={avatarSrc} className="size-8" />
+        <span className={cn("min-w-0 flex-1 truncate text-sm font-semibold", rail && "md:sr-only")}>
           {person}
+        </span>
+        <span className={cn("shrink-0 text-muted-foreground", rail && "md:hidden")}>
+          <NavIcon name="chevrons" />
         </span>
       </button>
       {open ? (
         <div
-          ref={menu}
-          role="menu"
-          tabIndex={-1}
-          aria-label="Account menu"
-          onKeyDown={onMenuKey}
           className={cn(
-            "absolute bottom-full left-0 z-20 mb-2 w-56 rounded-lg border border-border bg-card p-1 shadow-md",
-            rail && "md:bottom-0 md:left-full md:mb-0 md:ml-2"
+            "absolute bottom-full z-30 mb-2 rounded-xl border border-border bg-background p-1 shadow-[0_8px_24px_rgba(17,22,32,0.14)]",
+            rail ? "left-0 w-60" : "right-0 left-0"
           )}
         >
-          <a
-            role="menuitem"
+          {email ? (
+            <p className="truncate px-3 pt-2 pb-1.5 text-xs text-muted-foreground" title={email}>
+              {email}
+            </p>
+          ) : null}
+          <div
+            ref={menu}
+            id={menuId}
+            role="menu"
             tabIndex={-1}
-            href="/profile"
-            className={itemClass}
-            onClick={() => setOpen(false)}
+            aria-label="Account menu"
+            onKeyDown={onMenuKey}
           >
-            Profile
-          </a>
-          <a
-            role="menuitem"
-            tabIndex={-1}
-            href="/profile#security"
-            className={itemClass}
-            onClick={() => setOpen(false)}
-          >
-            Security
-          </a>
-          <form action={signOut}>
-            <button type="submit" role="menuitem" tabIndex={-1} className={itemClass}>
-              Sign out
-            </button>
-          </form>
+            {links.map((link) => (
+              <a
+                key={link.href}
+                href={link.href}
+                role="menuitem"
+                tabIndex={-1}
+                className={itemClass}
+                onClick={() => setOpen(false)}
+              >
+                {link.label}
+              </a>
+            ))}
+            {links.length > 0 ? <div role="separator" className="my-1 h-px bg-border" /> : null}
+            <form action={signOut} role="none">
+              <button type="submit" role="menuitem" tabIndex={-1} className={itemClass}>
+                <NavIcon name="signout" />
+                Sign out
+              </button>
+            </form>
+          </div>
         </div>
       ) : null}
     </div>

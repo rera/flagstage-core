@@ -184,7 +184,7 @@ test("native search: a box on the live site finds pages from an index built at p
   await expect(row.getByText("On", { exact: true })).toBeVisible();
 
   await page.goto(`${base}/search`);
-  await expect(page.getByRole("heading", { name: "Search", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Search", level: 1 })).toBeVisible();
   await expect(page.getByLabel("Provider")).toHaveValue("native");
   await expect(page.getByRole("heading", { name: "Last publish" })).toBeVisible();
   await expect(page.getByText(/Nothing has been sent yet/)).toBeVisible();

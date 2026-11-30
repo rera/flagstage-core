@@ -1,8 +1,7 @@
 import { redirect } from "next/navigation";
 
-import { cn } from "@flagstage/ui";
-
 import { settingsTabPath } from "./site-settings-path";
+import { tabLinkClass, tabNavClass } from "./tab-nav";
 
 const links = [
   { id: "people", path: "/settings/people", label: "People" },
@@ -24,7 +23,7 @@ export function redirectToSettingsTab(
 
 export function SiteSettingsNav({ base, current }: { base: string; current: SiteSettingsTab }) {
   return (
-    <nav className="flex flex-wrap gap-1" aria-label="Settings">
+    <nav className={tabNavClass} aria-label="Settings">
       {links.map((link) => {
         const on = link.id === current;
         return (
@@ -32,10 +31,7 @@ export function SiteSettingsNav({ base, current }: { base: string; current: Site
             key={link.id}
             href={`${base}${link.path}`}
             aria-current={on ? "page" : undefined}
-            className={cn(
-              "rounded-[10px] px-3 py-2 text-sm font-medium text-muted-foreground hover:text-foreground",
-              on && "bg-[var(--wash)] font-semibold text-foreground"
-            )}
+            className={tabLinkClass(on)}
           >
             {link.label}
           </a>

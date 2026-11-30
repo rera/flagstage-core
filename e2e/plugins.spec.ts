@@ -88,7 +88,7 @@ test("the Plugins page lists every registered plugin, and a site can turn one on
   await signIn(page);
 
   await page.goto(base);
-  await expect(page.getByRole("heading", { name: "Plugins", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Plugins", level: 1 })).toBeVisible();
   const forms = page.getByRole("listitem").filter({ hasText: "Forms" });
   await expect(forms.getByText("On", { exact: true })).toBeVisible();
   const connector = page.getByRole("listitem").filter({ hasText: "Example connector" });
@@ -111,7 +111,7 @@ test("the Plugins page lists every registered plugin, and a site can turn one on
 
   await page.getByRole("link", { name: /Example connector/ }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/example-connector$`));
-  await expect(page.getByRole("heading", { name: "Example connector", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Example connector", level: 1 })).toBeVisible();
   await expect(page.getByLabel("App id")).toBeVisible();
   await expect(page.getByText("The partner application id.")).toBeVisible();
   await page.getByLabel("App id").fill("APP123");

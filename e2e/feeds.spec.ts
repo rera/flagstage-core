@@ -38,11 +38,6 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/admin\/accounts/);
 }
 
-async function revealNav(page: Page) {
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
-}
-
 async function publish(page: Page, siteId: string, first: boolean) {
   await page.goto(`/a/parks/sites/${siteId}/edit`);
   if (first) {
@@ -79,7 +74,6 @@ test("an outside front end can read the content feeds from the live host", async
   expect(siteId).toBeTruthy();
   const siteBase = `/a/parks/sites/${siteId}`;
 
-  await revealNav(page);
   await page.getByRole("link", { name: "Make changes", exact: true }).click();
   await expect(async () => {
     await page.reload();
@@ -96,7 +90,7 @@ test("an outside front end can read the content feeds from the live host", async
   await page.waitForLoadState("networkidle");
   await expect(async () => {
     await page.goto(`${siteBase}/plugins`);
-    await expect(page.getByRole("heading", { name: "Plugins", level: 2 })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Plugins", level: 1 })).toBeVisible({
       timeout: 5000
     });
   }).toPass({ timeout: 30_000 });

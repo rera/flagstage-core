@@ -11,6 +11,7 @@ Flagstage Core is the self-hosted edition. An organization runs accounts. An acc
 | [Configuration](configuration.md)                | Every environment variable                  |
 | [Architecture](architecture.md)                  | Processes, storage, and the static plane    |
 | [What happens when](design/what-happens-when.md) | Builder cases: time limit, locks, undo      |
+| [App chrome](design/app-chrome.md)               | Sidebar, page layout, and brand color       |
 | [Deploy on AWS](self-hosting/aws.md)             | CloudFormation, step by step                |
 | [Single VM](self-hosting/single-vm.md)           | Compose, evaluation only                    |
 | [Account admins](account-admins.md)              | Invite the people who run an account        |

@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 const fixture = `http://127.0.0.1:${process.env.E2E_FIXTURE_PORT ?? "3999"}/`;
 
@@ -51,7 +51,6 @@ test("preview and the live host show an included header", async ({ page }) => {
   await page.getByRole("button", { name: "Import a site" }).click();
   await expect(page).toHaveURL(/\/sites\/[^/]+$/);
   await expect(page.getByRole("heading", { name: siteName })).toBeVisible();
-  await revealNav(page);
   await page.getByRole("link", { name: "Make changes", exact: true }).click();
   await expect(async () => {
     await page.reload();
@@ -73,8 +72,3 @@ test("preview and the live host show an included header", async ({ page }) => {
     expectStitched(live.body);
   }).toPass();
 });
-
-async function revealNav(page: Page) {
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
-}

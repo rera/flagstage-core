@@ -88,7 +88,7 @@ test("a site keeps a path on another origin, and the live host passes the origin
   await signIn(page);
 
   await page.goto(`${siteBase}/plugins`);
-  await expect(page.getByRole("heading", { name: "Plugins", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Plugins", level: 1 })).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "Origin routes" })).toHaveCount(0);
   await page.goto(`${siteBase}/plugins/origin-routes`);
   await expect(page).toHaveURL(/\/settings\/domain\?tab=routing$/);

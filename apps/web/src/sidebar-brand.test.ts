@@ -17,10 +17,10 @@ function sidebar(props: {
 }
 
 describe("the sidebar logo slot", () => {
-  it("holds a logo to a maximum height and the sidebar width, at its own aspect ratio", () => {
+  it("holds a logo to a box of at most 48px by 184px, at its own aspect ratio", () => {
     const html = sidebar({ logoSrc: "/brand/logo?v=abc", mark: "logo" });
     expect(html).toContain('<img src="/brand/logo?v=abc"');
-    for (const cls of ["h-auto", "w-auto", "max-h-10", "max-w-full", "object-contain"]) {
+    for (const cls of ["h-auto", "w-auto", "max-h-12", "max-w-[184px]", "object-contain"]) {
       expect(html).toContain(cls);
     }
     expect(html).not.toMatch(/\bsize-\d/);

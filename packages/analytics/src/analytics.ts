@@ -56,7 +56,10 @@ export function withAnalytics(
   const next = new Map(files);
   for (const [path, body] of files) {
     if (!isBeaconPage(path)) continue;
-    next.set(path, encoder.encode(injectAnalytics(decoder.decode(body), appOrigin, siteId, enabled)));
+    next.set(
+      path,
+      encoder.encode(injectAnalytics(decoder.decode(body), appOrigin, siteId, enabled))
+    );
   }
   return next;
 }
