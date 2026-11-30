@@ -60,7 +60,7 @@ jobs:
   # pushes to staging and main and pull requests into main, runs the full suite.
   e2e-shard:
     name: e2e shard ${{ matrix.shard }}/4
-    if: ${{ github.event_name != 'pull_request' }}
+    if: ${{ true }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
@@ -110,7 +110,7 @@ jobs:
   # Keeps the required check name stable while the work is split across shards.
   e2e:
     needs: e2e-shard
-    if: ${{ always() && (github.event_name != 'pull_request') }}
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
