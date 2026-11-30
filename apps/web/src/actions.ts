@@ -72,9 +72,12 @@ import { getAuth } from "./auth";
 import { applyAuthResponse } from "./cookies";
 import { database, landingPath, requirePrincipal } from "./guard";
 import { prepareContentfulImport, readContentfulForm } from "./contentful-import";
+import { failDeadImports } from "./import-task";
+import { retryImport } from "./import-retry";
 import { installedImporters } from "./installed-importers";
 import { edgeRulesCheck, publishDraftFor } from "./publish-draft";
 import { ownerChoices } from "./roster";
+import { deleteSite } from "./site-delete";
 
 async function allowedSite(principal: Principal, siteId: string, action: Action) {
   const rows = await database().select().from(site).where(eq(site.id, siteId)).limit(1);
@@ -556,6 +559,41 @@ export async function updateSiteTimeZoneAction(formData: FormData) {
   }
   await database().update(site).set({ timeZone: requested }).where(eq(site.id, siteId));
   redirect(await siteHref(siteId, "/settings"));
+}
+
+export async function retryImportAction(formData: FormData) {
+  const principal = await requirePrincipal();
+  const siteId = String(formData.get("siteId") ?? "");
+  if (!(await allowedSite(principal, siteId, "site.manage"))) redirect("/no-access");
+  const db = database();
+  await failDeadImports(db, siteId);
+  const outcome = await retryImport({ db, siteId, start: startImport });
+  const home = await siteHref(siteId);
+  redirect(outcome.ok ? home : `${home}?retry=${outcome.reason}`);
+}
+
+export async function deleteSiteAction(formData: FormData) {
+  const principal = await requirePrincipal();
+  const siteId = String(formData.get("siteId") ?? "");
+  const found = await allowedSite(principal, siteId, "site.manage");
+  if (!found) redirect("/no-access");
+  const settings = await siteHref(siteId, "/settings");
+  if (String(formData.get("confirmName") ?? "").trim() !== found.name) {
+    redirect(`${settings}?delete=name`);
+  }
+  const db = database();
+  await failDeadImports(db, siteId);
+  const slug = await accountSlugFor(found.accountId);
+  const config = loadConfig();
+  const outcome = await deleteSite({
+    db,
+    store: createBlobStore(config),
+    siteId,
+    invalidate: invalidateLive,
+    edge: redirectEdge(config)
+  });
+  if (!outcome.ok && outcome.reason === "importing") redirect(`${settings}?delete=importing`);
+  redirect(slug ? `/a/${slug}/sites` : "/");
 }
 
 export async function rollbackAction(formData: FormData) {
