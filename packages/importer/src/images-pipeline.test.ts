@@ -74,12 +74,14 @@ async function database(siteId: string, options: unknown) {
   const root = join(dirname(fileURLToPath(import.meta.url)), "../../db/drizzle");
   for (const file of [
     "0000_init.sql",
+    "0014_import_run_task.sql",
     "0001_auth_plugins.sql",
     "0003_builder.sql",
     "0004_schedule.sql",
     "0005_importer_settings.sql",
     "0007_snapshot_bytes.sql",
-    "0008_import_caps.sql"
+    "0008_import_caps.sql",
+    "0013_import_task_sizing.sql"
   ]) {
     for (const statement of readFileSync(join(root, file), "utf8").split(
       "--> statement-breakpoint"

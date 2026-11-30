@@ -63,6 +63,7 @@ async function applyMigrations(client: PGlite) {
   const root = join(dirname(fileURLToPath(import.meta.url)), "../../db/drizzle");
   for (const file of [
     "0000_init.sql",
+    "0014_import_run_task.sql",
     "0001_auth_plugins.sql",
     "0003_builder.sql",
     "0004_schedule.sql",

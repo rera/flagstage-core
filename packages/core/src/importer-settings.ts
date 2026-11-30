@@ -27,7 +27,8 @@ export class ImporterSettingsError extends Error {
 /**
  * The importer's knobs. A missing row returns the defaults: decision calls on,
  * Claude Haiku 4.5 on Bedrock, confidence threshold 0.6, 5,000 pages, and
- * 20,000 assets.
+ * 20,000 assets. The import task size and render settings are unset, which
+ * leaves the deployment's own values.
  */
 export async function getImporterSettings(db: Database): Promise<ImporterSettings> {
   const rows = await db
@@ -43,7 +44,11 @@ export async function getImporterSettings(db: Database): Promise<ImporterSetting
     decisionConfidenceThreshold: row.decisionConfidenceThreshold,
     maxPages: row.maxPages,
     maxAssets: row.maxAssets,
-    disabledImporters: row.disabledImporters ?? []
+    disabledImporters: row.disabledImporters ?? [],
+    importTaskCpu: row.importTaskCpu,
+    importTaskMemory: row.importTaskMemory,
+    importRenderConcurrency: row.importRenderConcurrency,
+    importRenderIdleMs: row.importRenderIdleMs
   });
   if (!parsed.success) {
     throw new ImporterSettingsError(
@@ -78,15 +83,36 @@ export async function updateImporterSettings(
     );
   }
   const current = await getImporterSettings(db);
-  const next = importerSettingsSchema.parse({
-    decisionModel: parsed.data.decisionModel ?? current.decisionModel,
-    decisionEnabled: parsed.data.decisionEnabled ?? current.decisionEnabled,
+  const patched = parsed.data;
+  const merged = importerSettingsSchema.safeParse({
+    decisionModel: patched.decisionModel ?? current.decisionModel,
+    decisionEnabled: patched.decisionEnabled ?? current.decisionEnabled,
     decisionConfidenceThreshold:
-      parsed.data.decisionConfidenceThreshold ?? current.decisionConfidenceThreshold,
-    maxPages: parsed.data.maxPages ?? current.maxPages,
-    maxAssets: parsed.data.maxAssets ?? current.maxAssets,
-    disabledImporters: parsed.data.disabledImporters ?? current.disabledImporters
+      patched.decisionConfidenceThreshold ?? current.decisionConfidenceThreshold,
+    maxPages: patched.maxPages ?? current.maxPages,
+    maxAssets: patched.maxAssets ?? current.maxAssets,
+    disabledImporters: patched.disabledImporters ?? current.disabledImporters,
+    // null clears a setting back to the deployment's value, so it is not `??`.
+    importTaskCpu:
+      patched.importTaskCpu === undefined ? current.importTaskCpu : patched.importTaskCpu,
+    importTaskMemory:
+      patched.importTaskMemory === undefined ? current.importTaskMemory : patched.importTaskMemory,
+    importRenderConcurrency:
+      patched.importRenderConcurrency === undefined
+        ? current.importRenderConcurrency
+        : patched.importRenderConcurrency,
+    importRenderIdleMs:
+      patched.importRenderIdleMs === undefined
+        ? current.importRenderIdleMs
+        : patched.importRenderIdleMs
   });
+  if (!merged.success) {
+    throw new ImporterSettingsError(
+      "invalid",
+      `Invalid importer settings:\n${formatImporterSettingsIssues(merged.error)}`
+    );
+  }
+  const next = merged.data;
   const now = new Date();
   await db
     .insert(importerSettings)
@@ -98,6 +124,10 @@ export async function updateImporterSettings(
       maxPages: next.maxPages,
       maxAssets: next.maxAssets,
       disabledImporters: next.disabledImporters,
+      importTaskCpu: next.importTaskCpu,
+      importTaskMemory: next.importTaskMemory,
+      importRenderConcurrency: next.importRenderConcurrency,
+      importRenderIdleMs: next.importRenderIdleMs,
       updatedAt: now,
       updatedBy: actor.id
     })
@@ -110,6 +140,10 @@ export async function updateImporterSettings(
         maxPages: next.maxPages,
         maxAssets: next.maxAssets,
         disabledImporters: next.disabledImporters,
+        importTaskCpu: next.importTaskCpu,
+        importTaskMemory: next.importTaskMemory,
+        importRenderConcurrency: next.importRenderConcurrency,
+        importRenderIdleMs: next.importRenderIdleMs,
         updatedAt: now,
         updatedBy: actor.id
       }

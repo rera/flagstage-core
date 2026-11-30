@@ -59,7 +59,7 @@ Migration `0012_site_alerts` adds the `site_alert` table. It applies at startup 
 
 ## Branding
 
-Migration `0013_brand_settings` adds the `brand_settings` table. It applies at startup like any migration. Nothing changes until a platform admin saves branding. The page title now comes from the brand, and the invite email subject reads `You are invited to <product name>`. See [Branding](branding.md).
+Migration `0015_brand_settings` adds the `brand_settings` table. It applies at startup like any migration. Nothing changes until a platform admin saves branding. The page title now comes from the brand, and the invite email subject reads `You are invited to <product name>`. See [Branding](branding.md).
 
 ## Rolling back
 

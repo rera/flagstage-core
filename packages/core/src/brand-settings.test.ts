@@ -41,7 +41,7 @@ const svg = new TextEncoder().encode("<svg xmlns='http://www.w3.org/2000/svg'><s
 async function database() {
   const client = new PGlite();
   const sqlText = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), "../../db/drizzle/0013_brand_settings.sql"),
+    join(dirname(fileURLToPath(import.meta.url)), "../../db/drizzle/0015_brand_settings.sql"),
     "utf8"
   );
   await client.exec(sqlText.split("--> statement-breakpoint")[0] ?? sqlText);

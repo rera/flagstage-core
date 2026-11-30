@@ -5,11 +5,16 @@ export {
   DEFAULT_DECISION_MODEL_ID,
   DEFAULT_IMPORT_MAX_ASSETS,
   DEFAULT_IMPORT_MAX_PAGES,
+  FARGATE_TASK_SIZES,
   MAX_IMPORT_MAX_ASSETS,
   MAX_IMPORT_MAX_PAGES,
+  MAX_IMPORT_RENDER_CONCURRENCY,
+  MAX_IMPORT_RENDER_IDLE_MS,
+  MIN_IMPORT_RENDER_IDLE_MS,
   decisionModelSchema,
   defaultImporterSettings,
   formatImporterSettingsIssues,
+  isFargateTaskSize,
   importerSettingsPatchSchema,
   importerSettingsSchema
 } from "./importer-settings";

@@ -6,7 +6,7 @@ A platform admin can replace the Flagstage name and logo across the app. A deplo
 
 The product name and logo replace the Flagstage defaults in:
 
-- the sign-in card and the home page
+- the sign-in card
 - the sidebar and the mobile header
 - the page title and its template, on every page including sign-in and the error pages
 - the browser tab icon, the home-screen icon, the Open Graph and Twitter card, and the web app manifest

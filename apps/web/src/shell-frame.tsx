@@ -15,6 +15,13 @@ import { ownerChoices } from "./roster";
 
 export async function ShellFrame({ children }: { children: ReactNode }) {
   const session = await currentSession().catch(() => null);
+  if (!session?.user) {
+    return (
+      <main id="content" className="flex min-h-dvh flex-col bg-background">
+        {children}
+      </main>
+    );
+  }
   const brand = await currentBrand();
   let admin = false;
   let accounts: ShellAccount[] = [];
@@ -27,7 +34,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
   let lastSlug: string | null = null;
   let collapsed = false;
   let backHref = "/sites";
-  if (session?.user && process.env.NEXT_PHASE !== "phase-production-build") {
+  if (process.env.NEXT_PHASE !== "phase-production-build") {
     try {
       const grants = await loadGrants(database(), session.user.id);
       const principal = {
@@ -95,7 +102,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
       admin = false;
     }
   }
-  const person = session?.user?.name || session?.user?.email || "";
+  const person = session.user.name || session.user.email || "";
   return (
     <AppShell
       name={brand.name}
