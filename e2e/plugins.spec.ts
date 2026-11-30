@@ -170,12 +170,12 @@ test("a server-side key is stored for the site, never shown, and a plugin route 
   await still(page, testInfo, "plugin-secret-set");
 
   const ok = await request.get(route, {
-    headers: { origin: `http://${live.slug}.sites.example.com` }
+    headers: { origin: `http://${live.slug}.localhost` }
   });
   expect(ok.status()).toBe(200);
   expect(await ok.json()).toEqual({ event: "open", results: ["Item A"] });
   expect(ok.headers()["cache-control"]).toBe("public, max-age=60");
-  expect(ok.headers()["access-control-allow-origin"]).toBe(`http://${live.slug}.sites.example.com`);
+  expect(ok.headers()["access-control-allow-origin"]).toBe(`http://${live.slug}.localhost`);
   expect(JSON.stringify(ok.headers())).not.toContain(SECRET);
 
   const stranger = await request.get(route, { headers: { origin: "https://evil.example" } });
