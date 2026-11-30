@@ -42,7 +42,7 @@ const TEXT = new TextDecoder();
 export const DEFAULT_CRAWL_CONCURRENCY = 6;
 /** Minimum spacing between fetches to one host. */
 export const DEFAULT_HOST_INTERVAL_MS = 200;
-const MAX_CRAWL_CONCURRENCY = 8;
+const MAX_CRAWL_CONCURRENCY = 20;
 
 export type { AnnotatedForm, PageAnnotation };
 
@@ -53,8 +53,6 @@ export type CrawlOptions = ImportOptions & {
   redirects?: readonly RedirectRule[];
   /** Extra fidelity notes and form mappings for one HTML page. */
   annotatePage?: (html: string, page: string) => PageAnnotation | null | undefined;
-  /** Workers for one host. Clamped to 1–8. Defaults to {@link DEFAULT_CRAWL_CONCURRENCY}. */
-  concurrency?: number;
   /** Milliseconds between fetches to one host. Defaults to {@link DEFAULT_HOST_INTERVAL_MS}. */
   hostIntervalMs?: number;
 };
@@ -160,6 +158,7 @@ function mergePages(
 export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   if (!input.fetchPage) throw new Error("The importer needs a page fetch.");
   const fetchPage = input.fetchPage;
+  const renderPage = input.renderPage ?? fetchPage;
   const origin = originOf(input.sourceUrl);
   const external = Boolean(input.store);
   const store = input.store ?? memoryStore();
@@ -234,7 +233,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
 
   if (robots.allowed("/") && !donePages.has("/")) {
     await pace();
-    const home = await fetchPage(origin.origin);
+    const home = await renderPage(origin.origin);
     if (!home || home.status >= 400) throw new Error("The site did not answer.");
     prefetched.set("/", home);
   }
@@ -316,7 +315,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       response = cached;
     } else {
       await pace();
-      response = await fetchPage(new URL(path, origin).toString());
+      response = await renderPage(new URL(path, origin).toString());
     }
     if (!response || response.status >= 400) {
       progress.skipped.push({

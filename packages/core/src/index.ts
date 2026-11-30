@@ -86,7 +86,9 @@ export {
 export {
   MAX_PUBLIC_FETCH_BYTES,
   isPrivateAddress,
+  publicAddresses,
   publicFetch,
+  type PublicAddress,
   type PublicFetchOptions,
   type PublicResponse
 } from "./public-fetch";

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the core image, builds examples/consumer-image on top of it, boots that
 # overlay against Postgres, and checks that the overlay's config, brand logo, and
-# config-loaded plugin are the ones in use. Needs Docker. Pushes nothing.
+# config-loaded plugin are the ones in use, and that it can start Chromium for
+# imports. Needs Docker. Pushes nothing.
 #
 #   script/check-consumer-image.sh
 #   CORE_IMAGE=flagstage-core:local script/check-consumer-image.sh   # skip the core build
@@ -31,6 +32,12 @@ if [[ -z "${CORE_IMAGE:-}" ]]; then
   docker build -f "$root/docker/Dockerfile" -t "$core" "$root"
 fi
 docker build --build-arg CORE_IMAGE="$core" -t "$consumer" "$example"
+
+# Imports render pages in Chromium, so the image the import task runs must start it.
+rendered="$(docker run --rm --entrypoint node "$consumer" -e \
+  'require("/app/node_modules/playwright-core").chromium.launch({ chromiumSandbox: false }).then(async (browser) => { const page = await browser.newPage(); await page.setContent("<p>rendered</p>"); console.log(await page.textContent("p")); await browser.close(); })' \
+  2>&1)" || fail "Chromium did not start in the overlay: $rendered"
+[[ "$rendered" == "rendered" ]] || fail "Chromium did not render a page in the overlay: $rendered"
 
 if docker build -t flagstage-consumer:no-base "$example" >/dev/null 2>&1; then
   fail "a build without CORE_IMAGE should have been refused"

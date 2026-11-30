@@ -11,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import type { Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 import { account, membership, site, snapshot, user } from "@flagstage/db";
+import { loadConfig } from "@flagstage/config";
 import type { BlobStore, StoredObject } from "@flagstage/storage";
 
 import {
@@ -20,6 +21,7 @@ import {
   createNamedAccount,
   exportSiteArchive,
   importAccountSite,
+  importRunSettings,
   parseCommand,
   passwordResetAllowed,
   resetPassword
@@ -107,6 +109,69 @@ describe("flagstage commands", () => {
     expect(() => parseCommand(["contentful", "dry-run", "--config", "acme.json"])).toThrow(
       /flagstage contentful dry-run/
     );
+  });
+
+  it("parses the import cap and render flags", () => {
+    const base = ["import", "https://example.com", "--account", "parks"];
+    expect(
+      parseCommand([...base, "--max-pages", "25000", "--max-assets", "90000", "--render", "http"])
+    ).toMatchObject({ kind: "import", maxPages: 25_000, maxAssets: 90_000, render: "http" });
+    expect(parseCommand([...base, "--render", "Browser"])).toMatchObject({ render: "browser" });
+    const none = parseCommand(base);
+    expect(none).toMatchObject({ kind: "import" });
+    expect(none).not.toHaveProperty("maxPages", expect.anything());
+    expect(parseCommand([...base, "--max-pages", "1000000"])).toMatchObject({
+      maxPages: 1_000_000
+    });
+    expect(parseCommand([...base, "--max-assets", "10000000"])).toMatchObject({
+      maxAssets: 10_000_000
+    });
+  });
+
+  it("refuses cap flags outside the bounds and an unknown render mode", () => {
+    const base = ["import", "https://example.com", "--account", "parks"];
+    for (const value of ["0", "-1", "1.5", "ten", "1e3", "1000001", ""]) {
+      expect(() => parseCommand([...base, "--max-pages", value])).toThrow(
+        /--max-pages must be a whole number from 1 to 1,000,000/
+      );
+    }
+    expect(() => parseCommand([...base, "--max-assets", "10000001"])).toThrow(
+      /--max-assets must be a whole number from 1 to 10,000,000/
+    );
+    expect(() => parseCommand([...base, "--max-pages"])).toThrow(/--max-pages needs a number/);
+    expect(() => parseCommand([...base, "--render", "chrome"])).toThrow(/--render must be one of/);
+    expect(() => parseCommand([...base, "--render"])).toThrow(/--render needs/);
+  });
+
+  it("puts a flag ahead of its environment variable, and both ahead of the stored caps", () => {
+    const env = {
+      DATABASE_URL: "postgres://flagstage:flagstage@localhost:5432/flagstage",
+      BETTER_AUTH_SECRET: "local-dev-secret-that-is-long-enough",
+      APP_URL: "http://127.0.0.1:3000"
+    };
+    const bare = loadConfig(env);
+    expect(importRunSettings({}, bare).capOverrides).toEqual({});
+    expect(importRunSettings({}, bare).render).toMatchObject({
+      mode: "browser",
+      concurrency: 4,
+      idleTimeoutMs: 10_000,
+      noSandbox: false
+    });
+
+    const configured = loadConfig({
+      ...env,
+      IMPORT_MAX_PAGES: "30000",
+      IMPORT_MAX_ASSETS: "90000",
+      IMPORT_RENDER: "http"
+    });
+    expect(importRunSettings({}, configured)).toMatchObject({
+      capOverrides: { maxPages: 30_000, maxAssets: 90_000 },
+      render: { mode: "http" }
+    });
+    expect(importRunSettings({ maxPages: 40_000, render: "browser" }, configured)).toMatchObject({
+      capOverrides: { maxPages: 40_000, maxAssets: 90_000 },
+      render: { mode: "browser" }
+    });
   });
 
   it("parses admin, account, and import", () => {

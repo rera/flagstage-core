@@ -7,7 +7,17 @@ import { createAccount, MEMBERSHIP_ROLES, slugify, type MembershipRole } from "@
 import { setUserPassword } from "@flagstage/auth";
 import type { Database } from "@flagstage/db";
 import { account, authAccount, importRun, membership, site, snapshot, user } from "@flagstage/db";
-import { runImport } from "@flagstage/importer";
+import {
+  capOverridesFromConfig,
+  mergeCapOverrides,
+  parseRenderMode,
+  renderOptionsFromConfig,
+  runImport,
+  type CapOverrides,
+  type RenderOptions,
+  type RenderMode
+} from "@flagstage/importer";
+import { MAX_IMPORT_MAX_ASSETS, MAX_IMPORT_MAX_PAGES, type createLogger } from "@flagstage/config";
 import {
   publicPrefixFor,
   readOutputFile,
@@ -30,6 +40,9 @@ export type Parsed =
       source?: string;
       configFile?: string;
       site?: string;
+      maxPages?: number;
+      maxAssets?: number;
+      render?: RenderMode;
     }
   | { kind: "contentful-dry-run"; url: string; configFile: string }
   | { kind: "member-add"; email: string; account: string; role: MembershipRole; name?: string }
@@ -41,6 +54,45 @@ function flag(args: string[], name: string): string | undefined {
   const index = args.indexOf(name);
   if (index < 0) return undefined;
   return args[index + 1];
+}
+
+/** A cap flag's value: a whole number from 1 to `max`. */
+function capFlag(args: string[], name: string, max: number): number | undefined {
+  const raw = flag(args, name);
+  if (raw === undefined) {
+    if (args.includes(name)) throw new Error(`${name} needs a number.`);
+    return undefined;
+  }
+  const value = /^\d+$/.test(raw.trim()) ? Number(raw) : Number.NaN;
+  if (!Number.isSafeInteger(value) || value < 1 || value > max) {
+    throw new Error(`${name} must be a whole number from 1 to ${max.toLocaleString("en-US")}.`);
+  }
+  return value;
+}
+
+/**
+ * Page and asset caps and the render mode for one `flagstage import`. A flag
+ * wins over its environment variable, and an environment variable wins over
+ * the Admin settings, which the importer reads when neither is set.
+ */
+export function importRunSettings(
+  parsed: Pick<Extract<Parsed, { kind: "import" }>, "maxPages" | "maxAssets" | "render">,
+  config: Parameters<typeof renderOptionsFromConfig>[0]
+): { capOverrides: CapOverrides; render: RenderOptions } {
+  return {
+    capOverrides: mergeCapOverrides(
+      { maxPages: parsed.maxPages, maxAssets: parsed.maxAssets },
+      capOverridesFromConfig(config)
+    ),
+    render: renderOptionsFromConfig(config, parsed.render)
+  };
+}
+
+function renderFlag(args: string[]): RenderMode | undefined {
+  const raw = flag(args, "--render");
+  if (raw === undefined && args.includes("--render"))
+    throw new Error("--render needs browser or http.");
+  return raw === undefined ? undefined : parseRenderMode(raw, "--render");
 }
 
 export function parseCommand(argv: string[]): Parsed {
@@ -65,7 +117,7 @@ export function parseCommand(argv: string[]): Parsed {
     const accountSlug = flag([sub ?? "", ...rest], "--account");
     if (!url || !accountSlug)
       throw new Error(
-        "flagstage import <url> --account <slug> [--name <name>] [--source <id> --config <file> [--site <site id>]]"
+        "flagstage import <url> --account <slug> [--name <name>] [--source <id> --config <file> [--site <site id>]] [--max-pages <n>] [--max-assets <n>] [--render browser|http]"
       );
     return {
       kind: "import",
@@ -74,7 +126,10 @@ export function parseCommand(argv: string[]): Parsed {
       name: flag(rest, "--name"),
       source: flag(rest, "--source"),
       configFile: flag(rest, "--config"),
-      site: flag(rest, "--site")
+      site: flag(rest, "--site"),
+      maxPages: capFlag(rest, "--max-pages", MAX_IMPORT_MAX_PAGES),
+      maxAssets: capFlag(rest, "--max-assets", MAX_IMPORT_MAX_ASSETS),
+      render: renderFlag(rest)
     };
   }
   if (command === "member" && sub === "add") {
@@ -175,6 +230,11 @@ export async function importAccountSite(input: {
   name?: string;
   appOrigin: string;
   caps: { maxDepth: number };
+  /** Page and asset caps for this run, ahead of the Admin settings. */
+  capOverrides?: CapOverrides;
+  /** How pages are read. Without it, pages are read without running their scripts. */
+  render?: RenderOptions;
+  log?: ReturnType<typeof createLogger>;
   region?: string;
   /** Importer id, such as `contentful`. Absent detects one from the address. */
   source?: string;
@@ -237,6 +297,9 @@ export async function importAccountSite(input: {
     appOrigin: input.appOrigin,
     region: input.region,
     caps: input.caps,
+    capOverrides: input.capOverrides,
+    render: input.render,
+    log: input.log,
     source: input.source,
     config: input.config,
     secrets: input.secrets

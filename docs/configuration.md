@@ -24,7 +24,15 @@ written by the site-edit tools do not count toward it.
 
 How many pages and assets one import may copy are platform settings too,
 edited in Admin under Settings, Importer. The defaults are 5,000 pages and
-20,000 assets. Link depth stays `IMPORT_MAX_DEPTH`.
+20,000 assets. A scripted or CI-driven import can raise or lower them for
+the run with `IMPORT_MAX_PAGES` and `IMPORT_MAX_ASSETS`, or with
+`--max-pages` and `--max-assets` on `flagstage import`. The flag wins over the
+variable, and the variable wins over the Admin setting. Link depth stays
+`IMPORT_MAX_DEPTH`.
+
+The public crawler renders pages in headless Chromium by default
+(`IMPORT_RENDER=browser`), so content that a script adds is imported. Set
+`IMPORT_RENDER=http` to read only the HTML the server sends.
 
 | Variable | Required | Default | Notes |
 | --- | --- | --- | --- |
@@ -49,7 +57,13 @@ edited in Admin under Settings, Importer. The defaults are 5,000 pages and
 | `MAIL_FROM` | no | `` | From address for SES. Defaults to sesFrom in flagstage.config.json. |
 | `FORM_NOTIFY_EMAIL` | no | `` | Optional addresses that receive a form submission. Separate several with commas. A form's own notify list is included too. |
 | `EMAIL_PASSWORD_ENABLED` | no | `1` | Set to 0 to turn off email and password sign-in. |
-| `IMPORT_MAX_DEPTH` | no | `6` | Default link depth for an import. Page and asset caps are Admin settings. |
+| `IMPORT_MAX_DEPTH` | no | `6` | Default link depth for an import. |
+| `IMPORT_MAX_PAGES` | no | `` | Page cap for imports run by this process. Overrides the Admin setting, and the CLI flag --max-pages overrides this. A whole number from 1 to 1,000,000. Unset uses the Admin setting. |
+| `IMPORT_MAX_ASSETS` | no | `` | Asset cap for imports run by this process. Overrides the Admin setting, and the CLI flag --max-assets overrides this. A whole number from 1 to 10,000,000. Unset uses the Admin setting. |
+| `IMPORT_RENDER` | no | `browser` | How the public crawler reads pages. browser renders each page in headless Chromium, so content a script adds is imported. http reads the HTML the server sends and runs no scripts. The CLI flag --render overrides this. |
+| `IMPORT_RENDER_CONCURRENCY` | no | `4` | Pages one import renders at the same time in browser mode. Clamped to 1-16. Each page costs memory, so raise it only with more memory on the import task. |
+| `IMPORT_RENDER_TIMEOUT_MS` | no | `10000` | How long browser mode waits for a page to stop making requests before it takes the page as it is, in milliseconds. |
+| `IMPORT_RENDER_NO_SANDBOX` | no | `0` | Set to 1 to start Chromium without its own sandbox. Needed where the container cannot create user namespaces, such as AWS Fargate. The container is then the only isolation around the browser. |
 | `ANALYTICS_ENABLED` | no | `1` | Default for new sites. A site can turn analytics off. When off, the beacon is not injected. |
 | `LOG_LEVEL` | no | `info` | pino level: fatal, error, warn, info, debug, trace, or silent. |
 | `METRICS_TOKEN` | no | `` | Bearer token required by /api/metrics. When unset, the endpoint responds 404. |

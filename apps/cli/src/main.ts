@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import pg from "pg";
 
 import { probeBedrock } from "@flagstage/ai";
-import { ConfigError, loadConfig } from "@flagstage/config";
+import { ConfigError, createLogger, loadConfig } from "@flagstage/config";
 import { sendEmail } from "@flagstage/forms";
 import { createDb } from "@flagstage/db";
 import { defaultFetch, dryRun, formatDryRun } from "@flagstage/importer";
@@ -16,6 +16,7 @@ import {
   createNamedAccount,
   exportSiteArchive,
   importAccountSite,
+  importRunSettings,
   parseCommand,
   passwordResetAllowed,
   resetPassword
@@ -28,6 +29,7 @@ const usage = `flagstage commands:
   member add --email <email> --account <slug> [--role account_admin|member] [--name <name>]
   user reset-password --email <email>
   import <url> --account <slug> [--name <name>] [--source <id> --config <file.json> [--site <site id>]]
+         [--max-pages <n>] [--max-assets <n>] [--render browser|http]
   contentful dry-run --url <public site url> --config <file.json>
   site export <site> --out <file.tgz>
   backup`;
@@ -163,7 +165,9 @@ try {
         config.product?.region ??
         config.S3_REGION ??
         "",
-      caps: { maxDepth: config.IMPORT_MAX_DEPTH }
+      caps: { maxDepth: config.IMPORT_MAX_DEPTH },
+      ...importRunSettings(parsed, config),
+      log: createLogger(config, "import", process.stderr)
     });
     console.log(`${imported.slug} ${imported.siteId} ${imported.snapshotId}`);
   } else if (parsed.kind === "member-add") {
