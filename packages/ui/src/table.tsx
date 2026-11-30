@@ -4,7 +4,7 @@ import { cn } from "./cn";
 
 export function Table({ className, ...props }: HTMLAttributes<HTMLTableElement>) {
   return (
-    <div className="overflow-x-auto rounded-xl border border-border bg-card">
+    <div className="overflow-x-auto rounded-[10px] border border-border bg-card shadow-sm">
       <table className={cn("w-full text-sm", className)} {...props} />
     </div>
   );
