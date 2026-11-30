@@ -26,7 +26,8 @@ import { explainUncertainBlocks } from "./explain";
 import { extractSharedBlocks } from "./extract";
 import { mapSiteMetas } from "./site-metas";
 import { IMPORT_HTML_STEPS, runHtmlSteps } from "./html-steps";
-import { defaultFetch } from "./fetch-page";
+import { defaultFetch, defaultMediaFetch } from "./fetch-page";
+import { MediaDownloads, normalizeHosts } from "./media";
 import { openRenderer, type RenderOptions, type Renderer } from "./render";
 import { scaffoldSite } from "./templates";
 import { storeImport } from "./persist";
@@ -41,10 +42,24 @@ type RowOptions = {
   sealed: Record<string, string>;
   /** `options.assets.hosts`: other hosts whose files this import copies into the site. */
   assetHosts: string[];
+  /** `options.assets.skipHosts`: hosts this import copies nothing from. */
+  assetSkipHosts: string[];
 };
 
+function strings(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((entry): entry is string => typeof entry === "string")
+    : [];
+}
+
 async function readRowOptions(db: Database, importRunId: string): Promise<RowOptions> {
-  const empty: RowOptions = { source: "", config: undefined, sealed: {}, assetHosts: [] };
+  const empty: RowOptions = {
+    source: "",
+    config: undefined,
+    sealed: {},
+    assetHosts: [],
+    assetSkipHosts: []
+  };
   const rows = await db
     .select({ options: importRun.options })
     .from(importRun)
@@ -63,7 +78,7 @@ async function readRowOptions(db: Database, importRunId: string): Promise<RowOpt
     source?: unknown;
     config?: unknown;
     secrets?: unknown;
-    assets?: { hosts?: unknown };
+    assets?: { hosts?: unknown; skipHosts?: unknown };
   };
   const sealed: Record<string, string> = {};
   if (record.secrets && typeof record.secrets === "object" && !Array.isArray(record.secrets)) {
@@ -71,14 +86,12 @@ async function readRowOptions(db: Database, importRunId: string): Promise<RowOpt
       if (isSealed(value)) sealed[name] = value;
     }
   }
-  const hosts = record.assets?.hosts;
   return {
     source: typeof record.source === "string" ? record.source.trim() : "",
     config: record.config,
     sealed,
-    assetHosts: Array.isArray(hosts)
-      ? hosts.filter((host): host is string => typeof host === "string")
-      : []
+    assetHosts: strings(record.assets?.hosts),
+    assetSkipHosts: strings(record.assets?.skipHosts)
   };
 }
 
@@ -120,12 +133,27 @@ async function previousSourceFor(
   };
 }
 
-/** The hosts the site's Images plugin settings ask an import to copy from. */
-function configuredAssetHosts(existing: PluginsFile | undefined): string[] {
+/**
+ * What the site's Images plugin settings say about copying. `rehostHosts` are
+ * hosts to copy every file from. `skipHosts` are hosts to copy nothing from, and
+ * so are the `providers`, whose images stay where they are and get a `srcset`
+ * from a width parameter, unless the site also names them in `rehostHosts`.
+ */
+function configuredAssetHosts(existing: PluginsFile | undefined): {
+  hosts: string[];
+  skipHosts: string[];
+} {
   const entry = existing?.plugins[IMAGES_PLUGIN_ID];
-  const hosts = (entry?.settings as { rehostHosts?: unknown } | undefined)?.rehostHosts;
-  if (entry?.enabled === false || !Array.isArray(hosts)) return [];
-  return hosts.filter((host): host is string => typeof host === "string");
+  if (entry?.enabled === false) return { hosts: [], skipHosts: [] };
+  const settings = entry?.settings as
+    { rehostHosts?: unknown; skipHosts?: unknown; providers?: unknown } | undefined;
+  const hosts = strings(settings?.rehostHosts);
+  const named = new Set(normalizeHosts(hosts));
+  const providers = (Array.isArray(settings?.providers) ? settings.providers : [])
+    .map((provider) => (provider as { host?: unknown } | null)?.host)
+    .filter((host): host is string => typeof host === "string")
+    .filter((host) => !named.has(normalizeHosts([host])[0] ?? ""));
+  return { hosts, skipHosts: [...strings(settings?.skipHosts), ...providers] };
 }
 
 type DiscoveryRunOptions = { sampling?: DiscoverySampling; minConfidence?: number };
@@ -277,10 +305,29 @@ export async function runImport(input: {
       throw new Error(`The ${sourceName} importer is turned off.`);
     }
     const importer = getImporter(sourceName);
+    const prior = await priorDiscovery(input);
+    const existing =
+      input.existingPlugins === undefined
+        ? prior.existing
+        : typeof input.existingPlugins === "string"
+          ? parsePluginsFile(input.existingPlugins)
+          : (input.existingPlugins ?? undefined);
+    const previous = await previousSourceFor(input.db, input.store, input.siteId);
+    const configured = configuredAssetHosts(existing);
+    const mediaOptions = {
+      sourceUrl: input.sourceUrl,
+      hosts: [...row.assetHosts, ...configured.hosts],
+      skipHosts: [...row.assetSkipHosts, ...configured.skipHosts],
+      fetchPage: input.fetchPage ?? defaultMediaFetch,
+      maxAssets: caps.maxAssets,
+      ...(previous ? { previous } : {})
+    };
+    const media = new MediaDownloads(mediaOptions);
     const hydrated = await hydrateCaptured(
       input.store,
       await importer.run({
         fetchPage,
+        media,
         ...(renderPage ? { renderPage } : {}),
         ...(renderer?.crawlConcurrency ? { concurrency: renderer.crawlConcurrency } : {}),
         sourceUrl: input.sourceUrl,
@@ -290,7 +337,7 @@ export async function runImport(input: {
         urls: input.urls,
         config: input.config ?? row.config,
         secrets,
-        previous: await previousSourceFor(input.db, input.store, input.siteId),
+        previous,
         store: input.store,
         capturePrefix,
         onProgress: async (progress) => {
@@ -302,19 +349,9 @@ export async function runImport(input: {
         }
       })
     );
-    const prior = await priorDiscovery(input);
-    const existing =
-      input.existingPlugins === undefined
-        ? prior.existing
-        : typeof input.existingPlugins === "string"
-          ? parsePluginsFile(input.existingPlugins)
-          : (input.existingPlugins ?? undefined);
     const { result: imported, map: assetMap } = await rehostAssets(hydrated, {
-      sourceUrl: input.sourceUrl,
-      hosts: [...row.assetHosts, ...configuredAssetHosts(existing)],
-      fetchPage,
-      maxAssets: caps.maxAssets,
-      previous: await previousSourceFor(input.db, input.store, input.siteId)
+      ...mediaOptions,
+      media
     });
     const discovery = await discoveryOptions(input.db, input.importRunId);
     const handedOff = discoverForImport(imported, {

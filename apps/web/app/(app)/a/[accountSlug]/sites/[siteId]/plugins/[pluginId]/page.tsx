@@ -18,7 +18,6 @@ import {
   manageAction,
   readAction
 } from "../../../../../../../../src/plugin-config";
-import { SiteIdentity } from "../../../../../../../../src/site-nav";
 
 function show(value: unknown, type: string): string {
   if (value === undefined || value === null) return "";
@@ -69,14 +68,12 @@ export default async function PluginPage({
   const canManage = can(principal, manageAction(plugin), scope);
   return (
     <Page>
-      <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
       <div>
-        <a href={`${base}/plugins`} className="text-sm font-medium text-primary">
-          Plugins
+        <a href={`${base}/plugins`} className="text-sm font-medium text-primary hover:underline">
+          <span aria-hidden>← </span>Plugins
         </a>
-        <div className="mt-3">
+        <div className="mt-2">
           <PageHeader
-            level={2}
             title={row.label}
             description={plugin.hooks.adminPage?.description ?? row.description}
           />
@@ -88,9 +85,9 @@ export default async function PluginPage({
         <Alert>Saved to your draft. Go live to publish the change.</Alert>
       ) : null}
       {row.secrets.length > 0 ? (
-        <section className="grid max-w-xl gap-4 rounded-xl border border-border bg-card px-5 py-5">
+        <section className="grid max-w-xl gap-4 rounded-[10px] border border-border bg-card shadow-sm px-5 py-5">
           <div>
-            <h3 className="text-base font-semibold">Server-side keys</h3>
+            <h2 className="text-base font-semibold">Server-side keys</h2>
             <p className="mt-1 text-sm text-muted-foreground">
               These are stored encrypted for this site and are never shown again or sent to a
               browser.
@@ -141,11 +138,11 @@ export default async function PluginPage({
       {row.publish ? (
         <section
           aria-labelledby="publish-status"
-          className="grid max-w-xl gap-2 rounded-xl border border-border bg-card px-5 py-5"
+          className="grid max-w-xl gap-2 rounded-[10px] border border-border bg-card shadow-sm px-5 py-5"
         >
-          <h3 id="publish-status" className="text-base font-semibold">
+          <h2 id="publish-status" className="text-base font-semibold">
             Last publish
-          </h3>
+          </h2>
           {row.publish.last ? (
             <>
               <div className="flex items-center gap-2 text-sm">
@@ -165,7 +162,7 @@ export default async function PluginPage({
       ) : null}
       <form
         action={savePluginSettingsAction}
-        className="grid max-w-xl gap-4 rounded-xl border border-border bg-card px-5 py-5"
+        className="grid max-w-xl gap-4 rounded-[10px] border border-border bg-card shadow-sm px-5 py-5"
       >
         <input type="hidden" name="siteId" value={found.id} />
         <input type="hidden" name="pluginId" value={row.id} />
@@ -264,7 +261,7 @@ export default async function PluginPage({
       </form>
       {row.claims.length > 0 ? (
         <section className="max-w-xl">
-          <h3 className="text-base font-semibold">Found during import</h3>
+          <h2 className="text-base font-semibold">Found during import</h2>
           <ul className="mt-2 grid gap-2 text-sm text-muted-foreground">
             {foundDuringImport(row.claims).map((line) => (
               <li key={line}>{line}</li>

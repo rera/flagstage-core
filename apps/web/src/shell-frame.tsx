@@ -3,16 +3,15 @@ import type { ReactNode } from "react";
 
 import { avatarVersion } from "@flagstage/auth";
 import { can, loadGrants } from "@flagstage/core";
-import { site, siteDomain, user as userTable } from "@flagstage/db";
+import { site, user as userTable } from "@flagstage/db";
 import { eq, inArray } from "drizzle-orm";
 
 import { ACCOUNT_COOKIE, SIDEBAR_COOKIE } from "./account-cookie";
-import { AppShell, type ShellAccount, type ShellSite } from "./app-shell";
+import { AppShell, type ShellAccount } from "./app-shell";
 import { signOut } from "./actions";
 import { currentBrand } from "./brand";
 import { currentSession } from "./auth";
 import { accountHome, database, visibleAccounts } from "./guard";
-import { ownerChoices } from "./roster";
 
 export async function ShellFrame({ children }: { children: ReactNode }) {
   const session = await currentSession().catch(() => null);
@@ -26,12 +25,9 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
   const brand = await currentBrand();
   let admin = false;
   let accounts: ShellAccount[] = [];
-  let sites: ShellSite[] = [];
-  let canCreate = false;
   let canEdit = false;
   let canAnalytics = true;
   let showAccountNav = true;
-  let people: Array<{ id: string; name: string; email: string }> = [];
   let lastSlug: string | null = null;
   let collapsed = false;
   let backHref = "/sites";
@@ -53,57 +49,58 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
         siteGrants: grants.siteGrants
       };
       admin = grants.orgRole === "admin" && grants.disabled !== true;
+      let visible: Awaited<ReturnType<typeof visibleAccounts>> = [];
       if (!grants.disabled) {
-        const rows = await visibleAccounts(principal);
-        accounts = rows
-          .map((row) => ({ id: row.id, slug: row.slug, name: row.name }))
-          .sort((left, right) => left.name.localeCompare(right.name));
+        visible = (await visibleAccounts(principal)).sort((left, right) =>
+          left.name.localeCompare(right.name)
+        );
       }
+      const owned =
+        visible.length === 0
+          ? []
+          : await database()
+              .select()
+              .from(site)
+              .where(
+                inArray(
+                  site.accountId,
+                  visible.map((row) => row.id)
+                )
+              );
+      accounts = visible.map((row) => ({
+        id: row.id,
+        slug: row.slug,
+        name: row.name,
+        canRead: can(principal, "account.read", { accountId: row.id }),
+        canCreate: can(principal, "site.manage", { accountId: row.id }),
+        sites: owned
+          .filter(
+            (entry) =>
+              entry.accountId === row.id &&
+              can(principal, "site.read", { accountId: row.id, siteId: entry.id })
+          )
+          .map((entry) => ({ id: entry.id, name: entry.name, status: entry.status }))
+          .sort((left, right) => left.name.localeCompare(right.name))
+      }));
       const jar = await cookies();
       lastSlug = jar.get(ACCOUNT_COOKIE)?.value ?? null;
       collapsed = jar.get(SIDEBAR_COOKIE)?.value === "collapsed";
       const pathname = (await headers()).get("x-pathname") ?? "";
       const fromPath = pathname.match(/^\/a\/([^/]+)/)?.[1];
       const current =
-        accounts.find((item) => item.slug === fromPath) ??
-        accounts.find((item) => item.slug === lastSlug) ??
-        (accounts.length === 1 ? accounts[0] : undefined);
+        visible.find((item) => item.slug === fromPath) ??
+        visible.find((item) => item.slug === lastSlug) ??
+        (visible.length === 1 ? visible[0] : undefined);
       if (current) {
         showAccountNav = can(principal, "account.read", { accountId: current.id });
-        canCreate = can(principal, "site.manage", { accountId: current.id });
         const siteId = pathname.match(/^\/a\/[^/]+\/sites\/([^/]+)/)?.[1];
         canEdit = siteId ? can(principal, "site.edit", { accountId: current.id, siteId }) : false;
         canAnalytics = siteId
           ? can(principal, "analytics.read", { accountId: current.id, siteId })
           : false;
-        if (canCreate) people = await ownerChoices(database(), current.id, principal);
-        const owned = (
-          await database().select().from(site).where(eq(site.accountId, current.id))
-        ).filter((row) => can(principal, "site.read", { accountId: current.id, siteId: row.id }));
-        const domains =
-          owned.length === 0
-            ? []
-            : await database()
-                .select()
-                .from(siteDomain)
-                .where(
-                  inArray(
-                    siteDomain.siteId,
-                    owned.map((row) => row.id)
-                  )
-                );
-        sites = owned
-          .map((row) => ({
-            id: row.id,
-            name: row.name,
-            status: row.status,
-            host:
-              domains.find((item) => item.siteId === row.id)?.hostname ?? `${row.slug}.localhost`
-          }))
-          .sort((left, right) => left.name.localeCompare(right.name));
       }
       if (admin) {
-        const backAccount = accounts.find((item) => item.slug === lastSlug) ?? accounts[0];
+        const backAccount = visible.find((item) => item.slug === lastSlug) ?? visible[0];
         if (backAccount) backHref = await accountHome(backAccount);
       }
     } catch {
@@ -118,15 +115,13 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
       mark={brand.mark}
       showName={brand.showName}
       person={person}
+      email={session.user.email ?? undefined}
       avatarSrc={avatarSrc}
       admin={admin}
       accounts={accounts}
-      sites={sites}
-      canCreate={canCreate}
       canEdit={canEdit}
       canAnalytics={canAnalytics}
       showAccountNav={showAccountNav}
-      people={people}
       lastSlug={lastSlug}
       collapsed={collapsed}
       backHref={backHref}

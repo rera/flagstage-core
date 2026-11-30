@@ -95,7 +95,7 @@ describe("rehostAssets", () => {
           text("_inc/header.html", `<img src='${B}'>`),
           text("_templates/story.html", `<img src="${A}">`),
           text("feed.xml", `<rss><enclosure url="${A}"/></rss>`, "application/xml"),
-          text("img?x=1.html", `<img src="https://cdn.example.net:9/not-listed.png">`)
+          text("img?x=1.html", `<a href="https://cdn.example.net:9/not-listed.png">link</a>`)
         ],
         [text("css/site.css", `.x{background:url(${B})}`, "text/css")]
       ),
@@ -238,9 +238,9 @@ describe("rehostAssets", () => {
     expect(out.result.report.missingAssets).toHaveLength(1);
   });
 
-  it("does nothing to a site with no other hosts, and writes no map for a site with no images", async () => {
+  it("leaves a link to another site alone, and writes no map for a site with no images", async () => {
     const net = network({});
-    const input = result([text("index.html", `<img src="${A}">`)]);
+    const input = result([text("index.html", `<a href="${A}">a file</a>`)]);
     const out = await rehostAssets(input, { hosts: [], fetchPage: net.fetchPage, maxAssets: 10 });
     expect(out.result.pages).toEqual(input.pages);
     expect(net.requests).toEqual([]);

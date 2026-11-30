@@ -43,11 +43,6 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/admin\/accounts/);
 }
 
-async function revealNav(page: Page) {
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
-}
-
 async function publishEdit(page: Page, siteBase: string) {
   const publish = page.getByRole("button", { name: "Publish now", exact: true });
   await expect(async () => {
@@ -87,7 +82,6 @@ test("an imported site gets SEO by default, keeps its own tags, and takes its ro
   expect(siteId).toBeTruthy();
   const siteBase = `/a/parks/sites/${siteId}`;
 
-  await revealNav(page);
   await page.getByRole("link", { name: "Make changes", exact: true }).click();
   await expect(async () => {
     await page.reload();

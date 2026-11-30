@@ -21,9 +21,8 @@ import {
   readLivePluginsFile
 } from "../../../../../../../../src/plugin-config";
 import { PublishPanel, publishNeedsAttention } from "../../../../../../../../src/publish-panel";
-import { liveHost } from "../../../../../../../../src/publish-edge";
 import { SiteSettingsNav } from "../../../../../../../../src/site-settings-nav";
-import { SiteIdentity } from "../../../../../../../../src/site-nav";
+import { liveHost } from "../../../../../../../../src/site-host";
 
 const lead = "How visitors reach this site: its DNS records, routes to other apps, and redirects.";
 
@@ -57,9 +56,7 @@ export default async function DomainPage({
   const primary = liveHost(found.slug);
   const header = (
     <>
-      <div className="space-y-4">
-        <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
-      </div>
+      <PageHeader title="Settings" description={`Settings for ${found.name}.`} />
       <SiteSettingsNav base={siteBase} current="domain" />
     </>
   );

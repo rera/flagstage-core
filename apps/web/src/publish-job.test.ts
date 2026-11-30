@@ -16,8 +16,8 @@ const state = vi.hoisted(() => ({
 
 vi.mock("./guard", () => ({ database: () => state.db }));
 vi.mock("./dispatch", () => ({ editor: () => undefined }));
+vi.mock("./site-host", () => ({ liveHost: (slug: string) => `${slug}.sites.example.com` }));
 vi.mock("./publish-edge", () => ({
-  liveHost: (slug: string) => `${slug}.sites.example.com`,
   publishHostMap: state.hostMap,
   edgeRulesCheck: () => undefined,
   publishEdgeRedirects: state.edgeRedirects,

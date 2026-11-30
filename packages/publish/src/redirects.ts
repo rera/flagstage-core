@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 
-import type { Config } from "@flagstage/config";
+import { siteDefaultHost, type Config } from "@flagstage/config";
 import type { Database } from "@flagstage/db";
 import { siteDomain, siteRedirect } from "@flagstage/db";
 import { cloudfrontKeyValueBatch, normalizeHostname, type KeyValueBatch } from "@flagstage/domains";
@@ -42,7 +42,6 @@ export class RedirectMapError extends Error {
 type RedirectRow = { fromPath: string; toPath: string };
 
 export function redirectEdge(config: Config): RedirectEdge {
-  const domain = config.NODE_ENV === "production" ? config.product?.domain : undefined;
   const store =
     config.HOSTMAP_DRIVER === "cloudfront-kvs" && config.CLOUDFRONT_KVS_ARN
       ? cloudfrontKeyValueBatch(config.CLOUDFRONT_KVS_ARN)
@@ -50,7 +49,7 @@ export function redirectEdge(config: Config): RedirectEdge {
   return {
     store,
     hostFor(slug) {
-      return domain ? `${slug}.${domain}` : `${slug}.localhost`;
+      return siteDefaultHost(config, slug);
     }
   };
 }

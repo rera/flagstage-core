@@ -1,6 +1,6 @@
 import { can } from "@flagstage/core";
 import { account, changeRequest, membership, site } from "@flagstage/db";
-import { EmptyState, PageHeader, t } from "@flagstage/ui";
+import { EmptyState, PageHeader, Panel, t } from "@flagstage/ui";
 import { inArray } from "drizzle-orm";
 
 import { database, requirePrincipal } from "../../../../src/guard";
@@ -45,46 +45,58 @@ export default async function AdminAccountsPage() {
       {ordered.length === 0 ? (
         <EmptyState title={t("accounts.none")} description={t("accounts.empty")} />
       ) : (
-        <div className="grid gap-3">
-          {ordered.map((row) => {
-            const owned = sites.filter((item) => item.accountId === row.id);
-            const people = members.filter((item) => item.accountId === row.id).length;
-            const cost = formatUsd(
-              edits.reduce((sum, entry) => {
-                const owner = owned.find((item) => item.id === entry.siteId);
-                if (!owner) return sum;
-                const zone = owner.timeZone || "UTC";
-                if (monthKey(entry.createdAt, zone) !== monthKey(now, zone)) return sum;
-                const usage = entry.usage as { estimatedUsd?: number } | null;
-                return sum + (usage?.estimatedUsd ?? 0);
-              }, 0)
-            );
-            return (
-              <a
-                key={row.id}
-                href={`/a/${row.slug}`}
-                className="grid gap-4 rounded-xl border border-border bg-card px-5 py-4 hover:bg-[var(--wash)] sm:grid-cols-[minmax(0,1.4fr)_repeat(3,minmax(0,1fr))] sm:items-center"
-              >
-                <span>
-                  <span className="block font-semibold">{row.name}</span>
-                  <span className="font-mono text-xs text-muted-foreground">{row.slug}</span>
-                </span>
-                <span className="text-sm">
-                  <span className="block text-muted-foreground">Sites</span>
-                  <span className="font-medium">{owned.length}</span>
-                </span>
-                <span className="text-sm">
-                  <span className="block text-muted-foreground">People</span>
-                  <span className="font-medium">{people}</span>
-                </span>
-                <span className="text-sm" title={cost.title}>
-                  <span className="block text-muted-foreground">This month</span>
-                  <span className="font-medium">{cost.text}</span>
-                </span>
-              </a>
-            );
-          })}
-        </div>
+        <Panel flush>
+          <div
+            aria-hidden
+            className="hidden border-b border-border px-4 py-2 text-xs font-medium text-muted-foreground sm:grid sm:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))] sm:gap-4"
+          >
+            <span>Account</span>
+            <span>Sites</span>
+            <span>People</span>
+            <span>This month</span>
+          </div>
+          <ul className="divide-y divide-border">
+            {ordered.map((row) => {
+              const owned = sites.filter((item) => item.accountId === row.id);
+              const people = members.filter((item) => item.accountId === row.id).length;
+              const cost = formatUsd(
+                edits.reduce((sum, entry) => {
+                  const owner = owned.find((item) => item.id === entry.siteId);
+                  if (!owner) return sum;
+                  const zone = owner.timeZone || "UTC";
+                  if (monthKey(entry.createdAt, zone) !== monthKey(now, zone)) return sum;
+                  const usage = entry.usage as { estimatedUsd?: number } | null;
+                  return sum + (usage?.estimatedUsd ?? 0);
+                }, 0)
+              );
+              return (
+                <li key={row.id}>
+                  <a
+                    href={`/a/${row.slug}`}
+                    className="grid gap-1 px-4 py-3 hover:bg-muted/60 sm:grid-cols-[minmax(0,1.6fr)_repeat(3,minmax(0,1fr))] sm:items-center sm:gap-4"
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold">{row.name}</span>
+                      <span className="font-mono text-xs text-muted-foreground">{row.slug}</span>
+                    </span>
+                    <span className="text-sm tabular-nums">
+                      <span className="text-muted-foreground sm:sr-only">Sites </span>
+                      {owned.length}
+                    </span>
+                    <span className="text-sm tabular-nums">
+                      <span className="text-muted-foreground sm:sr-only">People </span>
+                      {people}
+                    </span>
+                    <span className="text-sm tabular-nums" title={cost.title}>
+                      <span className="text-muted-foreground sm:sr-only">This month </span>
+                      {cost.text}
+                    </span>
+                  </a>
+                </li>
+              );
+            })}
+          </ul>
+        </Panel>
       )}
     </Page>
   );

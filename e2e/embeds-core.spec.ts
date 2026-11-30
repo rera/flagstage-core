@@ -34,11 +34,6 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/admin\/accounts/);
 }
 
-async function revealNav(page: Page) {
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
-}
-
 async function still(page: Page, testInfo: { project: { name: string } }, name: string) {
   if (testInfo.project.name !== "chromium") return;
   mkdirSync("/opt/cursor/artifacts", { recursive: true });
@@ -62,7 +57,6 @@ test("an imported site's video iframes go live as click-to-load facades resolved
   await expect(page).toHaveURL(/\/sites\/[^/]+$/);
   await expect(page.getByRole("heading", { name: siteName })).toBeVisible();
 
-  await revealNav(page);
   await page.getByRole("link", { name: "Make changes", exact: true }).click();
   await expect(async () => {
     await page.reload();

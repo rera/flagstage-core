@@ -17,11 +17,16 @@ async function revealNav(page: Page) {
 }
 
 async function signOut(page: Page) {
-  const account = page.getByTestId("user-menu");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (!(await account.isVisible()) && (await menu.isVisible())) await menu.click();
-  await account.click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  const user = page.getByTestId("user-menu");
+  if (!(await user.isVisible()) && (await menu.isVisible())) await menu.click();
+  const leaving = page.getByRole("menuitem", { name: "Sign out" });
+  // A click before the page hydrates does nothing, so open the menu again until it shows.
+  await expect(async () => {
+    if (!(await leaving.isVisible())) await user.click({ timeout: 3000 });
+    await expect(leaving).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
+  await leaving.click();
   await expect(page).toHaveURL(/\/sign-in/);
 }
 
@@ -101,7 +106,7 @@ test("an owner adds an editor, who edits a skill and publishes, while a viewer i
   await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible();
   await revealNav(page);
   await expect(page.getByRole("navigation", { name: "Account" })).toHaveCount(0);
-  await page.getByRole("button", { name: /Switch site/ }).click();
+  await page.getByRole("button", { name: /Switch account or site/ }).click();
   await expect(
     page
       .getByRole("navigation", { name: "Account" })

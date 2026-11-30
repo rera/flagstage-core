@@ -6,6 +6,8 @@ import { analyticsDaily, analyticsEvent } from "@flagstage/db";
 import {
   EmptyState,
   PageHeader,
+  Panel,
+  StatRow,
   Table,
   TableBody,
   TableCell,
@@ -18,7 +20,6 @@ import { can } from "@flagstage/core";
 
 import { database, requireSite } from "../../../../../../../src/guard";
 import { Page } from "../../../../../../../src/page";
-import { SiteIdentity } from "../../../../../../../src/site-nav";
 
 const RANGES = [7, 30, 90] as const;
 type Range = (typeof RANGES)[number];
@@ -69,65 +70,38 @@ export default async function AnalyticsPage({
   const pages = topPages(rows);
   const series = pageviewsByDay(daily, recent, new Date(), days);
   const peak = Math.max(1, ...series.map((item) => item.pageviews));
+  const ranges = (
+    <nav className="flex gap-1.5" aria-label={t("analytics.range")}>
+      {RANGES.map((item) => (
+        <a
+          key={item}
+          href={`${base}/analytics?days=${item}`}
+          aria-current={item === days ? "page" : undefined}
+          className={
+            item === days
+              ? "rounded-full bg-primary px-3 py-1 text-sm font-medium text-primary-foreground"
+              : "rounded-full border border-border bg-card px-3 py-1 text-sm text-muted-foreground hover:bg-muted"
+          }
+        >
+          {t(RANGE_LABEL[item])}
+        </a>
+      ))}
+    </nav>
+  );
   return (
     <Page>
-      <div className="space-y-4">
-        <SiteIdentity name={found.name} status={found.status} host={`${found.slug}.localhost`} />
-      </div>
       <PageHeader
-        level={2}
         title={t("analytics.title")}
-        description="Page views for the selected range."
+        description={`Page views on ${found.name} for the selected range.`}
+        actions={ranges}
       />
-      <nav className="flex gap-2" aria-label={t("analytics.range")}>
-        {RANGES.map((item) => (
-          <a
-            key={item}
-            href={`${base}/analytics?days=${item}`}
-            aria-current={item === days ? "page" : undefined}
-            className={
-              item === days
-                ? "rounded-full bg-primary px-3 py-1 text-sm font-medium text-primary-foreground"
-                : "rounded-full border border-border px-3 py-1 text-sm text-muted-foreground"
-            }
-          >
-            {t(RANGE_LABEL[item])}
-          </a>
-        ))}
-      </nav>
-      <p className="text-sm text-muted-foreground">
-        {t("analytics.pageviews")}: {pageviews}. {t("analytics.visitors")}: {visitors}.{" "}
-        {t("analytics.note")}
-      </p>
-      {pages.length === 0 ? null : (
-        <svg
-          className="h-32 w-full"
-          role="img"
-          aria-label={t("analytics.chart")}
-          viewBox="0 0 640 120"
-        >
-          <title>{t("analytics.chart")}</title>
-          {series.map((item, index) => {
-            const slot = 640 / series.length;
-            const barHeight = (item.pageviews / peak) * 112;
-            return (
-              <rect
-                key={item.day}
-                x={index * slot + 1}
-                y={116 - barHeight}
-                width={Math.max(slot - 2, 1)}
-                height={barHeight}
-                fill="var(--chart-1)"
-              >
-                <title>
-                  {item.day}: {item.pageviews}
-                </title>
-              </rect>
-            );
-          })}
-        </svg>
-      )}
-      <h2 className="text-base font-semibold">{t("analytics.topPages")}</h2>
+      <StatRow
+        items={[
+          { label: t("analytics.pageviews"), value: pageviews },
+          { label: t("analytics.visitors"), value: visitors }
+        ]}
+      />
+      <p className="-mt-2 text-xs text-muted-foreground">{t("analytics.note")}</p>
       {pages.length === 0 ? (
         <EmptyState
           title={t("analytics.empty")}
@@ -139,16 +113,49 @@ export default async function AnalyticsPage({
           }
         />
       ) : (
-        <Table>
-          <TableBody>
-            {pages.map((page) => (
-              <TableRow key={page.path}>
-                <TableCell className="font-mono text-xs">{page.path}</TableCell>
-                <TableCell>{page.pageviews}</TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+        <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+          <Panel title="Page views by day">
+            <svg
+              className="h-40 w-full"
+              role="img"
+              aria-label={t("analytics.chart")}
+              viewBox="0 0 640 120"
+              preserveAspectRatio="none"
+            >
+              <title>{t("analytics.chart")}</title>
+              {series.map((item, index) => {
+                const slot = 640 / series.length;
+                const barHeight = (item.pageviews / peak) * 112;
+                return (
+                  <rect
+                    key={item.day}
+                    x={index * slot + 1}
+                    y={116 - barHeight}
+                    width={Math.max(slot - 2, 1)}
+                    height={barHeight}
+                    fill="var(--chart-1)"
+                  >
+                    <title>
+                      {item.day}: {item.pageviews}
+                    </title>
+                  </rect>
+                );
+              })}
+            </svg>
+          </Panel>
+          <Panel title={t("analytics.topPages")} flush>
+            <Table bare>
+              <TableBody>
+                {pages.map((page) => (
+                  <TableRow key={page.path}>
+                    <TableCell className="font-mono text-xs">{page.path}</TableCell>
+                    <TableCell className="text-right">{page.pageviews}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Panel>
+        </div>
       )}
     </Page>
   );

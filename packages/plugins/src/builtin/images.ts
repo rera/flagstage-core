@@ -110,7 +110,7 @@ export const imagesPlugin = registerPlugin({
         config: { providers: mergeProviders(providers) },
         evidence: `${images.length} image${images.length === 1 ? "" : "s"} on ${page.path}${
           offsite.size > 0
-            ? `, some on other hosts left as they are (${[...offsite].sort().join(", ")}). Add a host to Rehost hosts to copy it.`
+            ? `, some still on other hosts, which an import could not copy or was told to skip (${[...offsite].sort().join(", ")}).`
             : "."
         }`
       };

@@ -25,6 +25,7 @@ import {
   type AnnotatedForm,
   type PageAnnotation
 } from "./rewrite";
+import { decodeEntities, mediaRefsIn } from "./media-refs";
 import { normalizeSitePath, originOf } from "./site-url";
 import type {
   CapturedFile,
@@ -288,11 +289,19 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   };
 
   const rememberLinks = (html: string, depth: number) => {
+    const media = mediaRefsIn(html, "html");
+    const loadedAsMedia = new Set(media);
     for (const link of linksIn(html)) {
       const path = normalizeSitePath(link.raw, origin);
       if (!path) continue;
       if (isAssetPath(path)) enqueueAsset(path, link.fromCss);
-      else if (mode === "links") enqueuePage(path, depth + 1);
+      else if (mode === "links" && !loadedAsMedia.has(decodeEntities(link.raw))) {
+        enqueuePage(path, depth + 1);
+      }
+    }
+    for (const raw of media) {
+      const path = normalizeSitePath(raw, origin);
+      if (path && isAssetPath(path)) enqueueAsset(path, false);
     }
   };
 
@@ -340,8 +349,17 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     progress.pages.push(path);
     donePages.add(path);
     await persist();
-    rememberLinks(TEXT.decode(response.body), depth);
+    const html = TEXT.decode(response.body);
+    input.media?.scan(html, "html");
+    rememberLinks(html, depth);
     await report("crawling", pagesFound());
+  };
+
+  const scanStylesheet = (path: string, response: Fetched) => {
+    if (!input.media) return;
+    if (/\.css$/i.test(path) || response.contentType.toLowerCase().includes("css")) {
+      input.media.scan(TEXT.decode(response.body), "css");
+    }
   };
 
   const storeAsset = async (path: string, response: Fetched, fromCss: boolean) => {
@@ -358,6 +376,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     );
     progress.assets.push(path);
     doneAssets.add(path);
+    scanStylesheet(path, response);
     await persist();
   };
 
@@ -383,6 +402,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     );
     progress.assets.push(path);
     doneAssets.add(path);
+    scanStylesheet(path, response);
     await persist();
   };
 

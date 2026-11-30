@@ -59,7 +59,7 @@ export default async function AccountPeoplePage({
       {query.error === "admin" ? (
         <Alert variant="destructive">This account needs an admin.</Alert>
       ) : null}
-      <ul className="divide-y divide-border rounded-xl border border-border bg-card">
+      <ul className="divide-y divide-border rounded-[10px] border border-border bg-card shadow-sm">
         {rows.map((person) => (
           <li
             key={person.email}

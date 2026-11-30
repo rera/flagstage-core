@@ -260,8 +260,8 @@ test("a wide wordmark and a square mark both stay inside the logo slot", async (
       await expect(shell).toBeVisible();
       await expect.poll(() => shell.evaluate((img: HTMLImageElement) => img.complete)).toBe(true);
       const box = (await shell.boundingBox())!;
-      expect(box.height).toBeLessThanOrEqual(40.5);
-      expect(box.width).toBeLessThanOrEqual(216.5);
+      expect(box.height).toBeLessThanOrEqual(48.5);
+      expect(box.width).toBeLessThanOrEqual(184.5);
       expect(box.width / box.height).toBeCloseTo(width / height, 1);
     }
   } finally {

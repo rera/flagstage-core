@@ -14,11 +14,6 @@ async function signIn(page: Page) {
   await expect(page).toHaveURL(/\/admin\/accounts/);
 }
 
-async function revealNav(page: Page) {
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
-}
-
 async function still(page: Page, testInfo: { project: { name: string } }, name: string) {
   if (testInfo.project.name !== "chromium") return;
   mkdirSync("/opt/cursor/artifacts", { recursive: true });
@@ -46,7 +41,6 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
   expect(siteId).toBeTruthy();
   const siteBase = `/a/parks/sites/${siteId}`;
 
-  await revealNav(page);
   await page.getByRole("link", { name: "Make changes", exact: true }).click();
   await expect(async () => {
     await page.reload();
@@ -58,7 +52,7 @@ test("an import hands a pager, a video, and tags to their plugins, and the live 
   await page.waitForLoadState("networkidle");
   await expect(async () => {
     await page.goto(`${siteBase}/plugins`);
-    await expect(page.getByRole("heading", { name: "Plugins", level: 2 })).toBeVisible({
+    await expect(page.getByRole("heading", { name: "Plugins", level: 1 })).toBeVisible({
       timeout: 5000
     });
   }).toPass({ timeout: 30_000 });

@@ -28,7 +28,10 @@ export default async function AdminSettingsPage() {
     >
       <dl className="grid gap-3 sm:grid-cols-3">
         {values.map((item) => (
-          <div key={item.label} className="rounded-xl border border-border bg-card px-4 py-3">
+          <div
+            key={item.label}
+            className="rounded-[10px] border border-border bg-card px-4 py-3 shadow-sm"
+          >
             <dt className="text-xs font-medium text-muted-foreground">{item.label}</dt>
             <dd className="mt-1 font-mono text-sm break-all">{item.value}</dd>
           </div>

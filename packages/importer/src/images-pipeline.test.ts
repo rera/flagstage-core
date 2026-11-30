@@ -464,7 +464,72 @@ describe("the same asset pipeline for every importer", () => {
     }
   });
 
-  it("without a named host, an image on another host stays put and the report says so", async () => {
+  it("copies an image from another host without the host being named", async () => {
+    const origin = "https://example.test";
+    const { db, client } = await database("any", {});
+    try {
+      const net = sourceSite(origin);
+      const store = memoryStore();
+      const run = await runImport({
+        db,
+        store,
+        siteId: "any",
+        importRunId: "run",
+        sourceUrl: origin,
+        appOrigin: "https://app.example.com",
+        caps: { maxDepth: 2 },
+        source: "public",
+        fetchPage: net.fetchPage
+      });
+      expect(net.requests).toContain(CDN);
+      const row = (await db.select().from(snapshot).where(eq(snapshot.siteId, "any")))[0];
+      expect(run.snapshotId).toBe(row?.id);
+      const files = await readSourceFiles(store, row?.storagePrefix ?? "");
+      expect(files.has(hostedPath(CDN, "image/png"))).toBe(true);
+      expect(TEXT.decode(files.get("hello/index.html") ?? new Uint8Array())).not.toContain(
+        "cdn.example.net"
+      );
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("downloads media while the crawl runs, so an address that expires soon is still good", async () => {
+    const origin = "https://example.test";
+    const { db, client } = await database("fresh", {});
+    try {
+      const net = sourceSite(origin);
+      const store = memoryStore();
+      const fetchPage = async (url: string): Promise<Fetched> => {
+        const expired = net.requests.includes(`${origin}/hello`);
+        if (url === CDN && expired) {
+          net.requests.push(url);
+          return { status: 403, body: new Uint8Array(), contentType: "text/plain" };
+        }
+        return net.fetchPage(url);
+      };
+      await runImport({
+        db,
+        store,
+        siteId: "fresh",
+        importRunId: "run",
+        sourceUrl: origin,
+        appOrigin: "https://app.example.com",
+        caps: { maxDepth: 2 },
+        source: "public",
+        fetchPage
+      });
+      expect(net.requests.filter((url) => url === CDN)).toHaveLength(1);
+      expect(net.requests.indexOf(CDN)).toBeLessThan(net.requests.indexOf(`${origin}/hello`));
+      const row = (await db.select().from(snapshot).where(eq(snapshot.siteId, "fresh")))[0];
+      const files = await readSourceFiles(store, row?.storagePrefix ?? "");
+      expect(files.has(hostedPath(CDN, "image/png"))).toBe(true);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("keeps an image on a skipped host and the report says so", async () => {
     const origin = "https://example.test";
     const { db, client } = await database("keep", {});
     try {
@@ -479,6 +544,16 @@ describe("the same asset pipeline for every importer", () => {
         appOrigin: "https://app.example.com",
         caps: { maxDepth: 2 },
         source: "public",
+        existingPlugins: {
+          version: 1,
+          plugins: {
+            images: {
+              enabled: true,
+              settings: { skipHosts: ["cdn.example.net"] },
+              source: "manual"
+            }
+          }
+        },
         fetchPage: net.fetchPage
       });
       expect(net.requests).not.toContain(CDN);

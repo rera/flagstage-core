@@ -12,12 +12,6 @@ import { createBlobStore } from "@flagstage/storage";
 
 import { database } from "./guard";
 
-export function liveHost(slug: string) {
-  const config = loadConfig();
-  const domain = config.NODE_ENV === "production" ? config.product?.domain : undefined;
-  return domain ? `${slug}.${domain}` : `${slug}.localhost`;
-}
-
 export async function publishHostMap(
   host: string | undefined,
   prefix: string | undefined,

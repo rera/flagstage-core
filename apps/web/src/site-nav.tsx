@@ -1,4 +1,6 @@
-import { Badge } from "@flagstage/ui";
+import type { ReactNode } from "react";
+
+import { Badge, PageHeader } from "@flagstage/ui";
 
 import { Hostname } from "./hostname";
 import { LocalTime } from "./local-time";
@@ -16,28 +18,22 @@ export function SiteIdentity({
   name,
   status,
   host,
-  published
+  published,
+  actions
 }: {
   name: string;
   status: string;
   host: string;
   published?: string | null;
+  actions?: ReactNode;
 }) {
   return (
-    <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">{name}</h1>
-          <Badge
-            variant={
-              status === "live" ? "success" : status === "failed" ? "destructive" : "default"
-            }
-          >
-            {statusLabel(status)}
-          </Badge>
-        </div>
-        <p className="mt-1 min-w-0 text-sm text-muted-foreground">
-          <Hostname value={host} className="font-mono" />
+    <PageHeader
+      actions={actions}
+      title={<span className="break-words">{name}</span>}
+      description={
+        <>
+          <Hostname value={host} link className="font-mono" />
           {published ? (
             <>
               {" · Published "}
@@ -48,8 +44,14 @@ export function SiteIdentity({
           ) : (
             " · Nothing published yet"
           )}
-        </p>
-      </div>
-    </header>
+        </>
+      }
+    >
+      <Badge
+        variant={status === "live" ? "success" : status === "failed" ? "destructive" : "default"}
+      >
+        {statusLabel(status)}
+      </Badge>
+    </PageHeader>
   );
 }

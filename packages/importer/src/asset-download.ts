@@ -12,7 +12,7 @@ export type AssetRequest = {
 
 export type AssetNote = { id: string; reason: string };
 
-function isActiveContent(contentType: string): boolean {
+export function isActiveContent(contentType: string): boolean {
   const type = contentType.split(";", 1)[0]?.trim().toLowerCase();
   return (
     type === "image/svg+xml" ||
