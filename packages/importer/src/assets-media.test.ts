@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { ASSET_MAP_PATH, parseAssetMap } from "@flagstage/plugins";
+import { contentTypeForKey } from "@flagstage/storage";
 
 import { hostedPath, rehostAssets } from "./assets";
 import { defaultMediaFetch } from "./fetch-page";
@@ -226,6 +227,19 @@ describe("media from any host", () => {
       [M("page"), M("vector.svg"), M("doc.png"), M("none.png")].sort()
     );
     expect(body(out.result, "index.html")).toContain(`<img src="${M("vector.svg")}">`);
+  });
+
+  it("never stores a file the site would serve as a page, whatever media type the response claims", async () => {
+    const net = network({ [M("x")]: { body: "<script>alert(1)</script>", type: "image/html" } });
+    const out = await rehostAssets(result([text("index.html", `<img src="${M("x")}">`)]), {
+      hosts: [],
+      fetchPage: net.fetchPage,
+      maxAssets: 100
+    });
+    const paths = out.result.assets.map((file) => file.path);
+    expect(paths).toHaveLength(1);
+    expect(paths[0]).toMatch(/\.bin$/);
+    expect(paths.map((path) => contentTypeForKey(path))).toEqual(["application/octet-stream"]);
   });
 
   it("leaves an address that did not download, and reports it", async () => {

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import { contentTypeForKey } from "@flagstage/storage";
+
+import { isActiveContent } from "./asset-download";
 import { MediaDownloads, hostedPath, mediaClass, type MediaOptions } from "./media";
 import type { Fetched } from "./types";
 
@@ -95,6 +98,32 @@ describe("hosted paths", () => {
     expect(
       hostedPath("https://cdn.example.net/evil.html", "video/vnd.some-long-vendor-name")
     ).toMatch(/\.bin$/);
+  });
+
+  it.each([
+    "image/html",
+    "image/svg",
+    "image/x-svg+xml",
+    "image/svg+xml, image/png",
+    "video/xml",
+    "audio/js",
+    "font/htm"
+  ])("does not let a %s response become a page, an SVG, XML, or script on the site", (type) => {
+    const path = hostedPath("https://cdn.example.net/evil", type);
+    expect(path).toMatch(/\/evil\.bin$/);
+    expect(isActiveContent(contentTypeForKey(path))).toBe(false);
+  });
+
+  it("does not keep an address's own active extension when the type does not name one", () => {
+    expect(hostedPath("https://files.example.net/page.html", "text/plain")).toMatch(
+      /\/page\.html\.bin$/
+    );
+    expect(hostedPath("https://files.example.net/logo.svg", "application/octet-stream")).toMatch(
+      /\/logo\.svg\.bin$/
+    );
+    expect(hostedPath("https://files.example.net/guide.pdf", "application/pdf")).toMatch(
+      /\/guide\.pdf$/
+    );
   });
 
   it("keeps a stable name, and shortens a very long one", () => {

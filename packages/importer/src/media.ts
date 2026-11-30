@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { ASSET_MAP_PATH, emptyAssetMap, parseAssetMap, type AssetMap } from "@flagstage/plugins";
+import { contentTypeForKey } from "@flagstage/storage";
 
 import { isActiveContent } from "./asset-download";
 import { imageSize } from "./image-size";
@@ -143,13 +144,18 @@ function safeName(url: string): string {
   return cleaned || "file";
 }
 
+/** Whether the site would serve a file with this name as HTML, SVG, XML, or script. Published files get their type from the extension. */
+function servedAsActive(name: string): boolean {
+  return isActiveContent(contentTypeForKey(name));
+}
+
 /** An extension for a media type this file does not list, so the address's own extension never decides how the file is served. */
 function subtypeExtension(type: string): string {
   const subtype = (type.split("/")[1] ?? "")
     .split("+")[0]
     ?.replace(/^(?:x-|vnd\.)/, "")
     .replace(/[^a-z0-9]/g, "");
-  return subtype && subtype.length <= 8 ? subtype : "bin";
+  return subtype && subtype.length <= 8 && !servedAsActive(`file.${subtype}`) ? subtype : "bin";
 }
 
 const NAME_LIMIT = 80;
@@ -175,6 +181,7 @@ export function hostedPath(url: string, contentType = ""): string {
     const extension = dot > 0 && name.length - dot <= 12 ? name.slice(dot) : "";
     name = `${name.slice(0, NAME_LIMIT - extension.length)}${extension}`;
   }
+  if (servedAsActive(name)) name = `${name}.bin`;
   return `${HOSTED_ROOT}/${id}/${name}`;
 }
 
