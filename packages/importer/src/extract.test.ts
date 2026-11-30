@@ -57,8 +57,11 @@ function applyActive(html: string, active: string): string {
   return html.slice(0, at) + replacement + html.slice(at + needle.length);
 }
 
+/** These tests compare built pages with their source, so SEO's additions to a page's head are off. */
+const NO_SEO = JSON.stringify({ version: 1, plugins: { seo: { enabled: false } } });
+
 function writeTree(dir: string, files: CapturedFile[]): void {
-  for (const file of files) {
+  for (const file of [...files, pageFile(".flagstage/plugins.json", NO_SEO)]) {
     const abs = join(dir, file.path);
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, file.body);

@@ -26,6 +26,11 @@ function workspace(): { root: string; src: string; out: string } {
   roots.push(root);
   const src = join(root, "src");
   mkdirSync(src);
+  write(
+    src,
+    ".flagstage/plugins.json",
+    JSON.stringify({ version: 1, plugins: { seo: { enabled: false } } })
+  );
   return { root, src, out: join(root, "out") };
 }
 

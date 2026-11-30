@@ -23,6 +23,7 @@ Flagstage Core is the self-hosted edition. An organization runs accounts. An acc
 | [Consumer images](consumer-images.md)            | Your config and brand on a Core image       |
 | [Write a plugin](plugins.md)                     | Hooks, settings, secrets, and discovery     |
 | [Images](images.md)                              | Sizes, modern formats, and lazy loading     |
+| [SEO](seo.md)                                    | Tags, canonicals, sitemaps, and robots.txt  |
 | [Alerts](alerts.md)                              | Site-wide notices and their JSON file       |
 | [Headless JSON feeds](feeds.md)                  | Per-type JSON feeds                         |
 | [Upgrading](upgrading.md)                        | Versions and breaking changes               |
