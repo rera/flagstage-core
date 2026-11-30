@@ -43,6 +43,13 @@ async function signOut(page: Page) {
   await expect(page).toHaveURL(/\/sign-in/);
 }
 
+async function open(page: Page, path: string) {
+  // A page the editor is still leaving can abort the first navigation.
+  await expect(async () => {
+    await page.goto(path);
+  }).toPass({ timeout: 30_000 });
+}
+
 async function addAlert(
   page: Page,
   alert: { message: string; level?: string; link?: string; start?: string; end?: string }
@@ -103,7 +110,7 @@ test("alerts are added on the Schedule page, show on the live site, and end with
     alerts: []
   });
 
-  await page.goto(`${siteBase}/schedule`);
+  await open(page, `${siteBase}/schedule`);
   await expect(
     page.getByRole("heading", { name: "Schedule", level: 2, exact: true })
   ).toBeVisible();
@@ -159,12 +166,12 @@ test("alerts are added on the Schedule page, show on the live site, and end with
   await expect(banner.getByRole("link", { name: "Learn more" })).toHaveAttribute("href", "/visit");
   await expect(reader.getByText("Parks", { exact: false }).first()).toBeVisible();
 
-  await page.goto(siteBase);
+  await open(page, siteBase);
   await expect(page.getByText("Alert showing on every page:")).toBeVisible();
   await expect(page.getByText("Garden closed today")).toBeVisible();
   await expect(page.getByText("Starts soon")).toHaveCount(0);
 
-  await page.goto(`${siteBase}/schedule`);
+  await open(page, `${siteBase}/schedule`);
   await page.getByRole("button", { name: "Edit alert: Garden closed today" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Message").fill("Garden reopens at noon");
@@ -215,7 +222,7 @@ test("alerts are added on the Schedule page, show on the live site, and end with
   expect(old.status()).toBeGreaterThanOrEqual(300);
   expect(old.status()).toBeLessThan(400);
   expect(old.headers().location ?? "").toContain(`${siteBase}/schedule?alertError=gone`);
-  await page.goto(`${siteBase}/scheduled`);
+  await open(page, `${siteBase}/scheduled`);
   await expect(page).toHaveURL(new RegExp(`${siteBase}/schedule$`));
 });
 
@@ -229,7 +236,7 @@ test("a viewer sees the schedule but cannot add, change, or end an alert", async
   const schedule = `/a/acme-events/sites/${siteId}/schedule`;
   const message = `Parking lot B is closed ${Date.now().toString(36)}`;
 
-  await page.goto(schedule);
+  await open(page, schedule);
   await addAlert(page, { message, level: "critical" });
   await expect(page.locator("li").getByText(message)).toBeVisible();
   await expect(page.getByRole("button", { name: `Edit alert: ${message}` })).toBeVisible();
@@ -237,7 +244,7 @@ test("a viewer sees the schedule but cannot add, change, or end an alert", async
   await signOut(page);
 
   await signIn(page, "riley.chen@example.com");
-  await page.goto(schedule);
+  await open(page, schedule);
   await expect(
     page.getByRole("heading", { name: "Schedule", level: 2, exact: true })
   ).toBeVisible();
@@ -248,7 +255,7 @@ test("a viewer sees the schedule but cannot add, change, or end an alert", async
   await signOut(page);
 
   await signIn(page, "jordan.lee@example.com");
-  await page.goto(schedule);
+  await open(page, schedule);
   await page.getByRole("button", { name: `End alert: ${message}` }).click();
   await expect(
     page.locator("section[aria-labelledby='schedule-past']").getByText(message)

@@ -16,7 +16,8 @@ async function signIn(page: Page, email: string) {
 
 async function revealNav(page: Page) {
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
+  // The button is in the server HTML at every width and hides once the page hydrates on a wide screen.
+  if (await menu.isVisible()) await menu.click({ timeout: 5000 }).catch(() => undefined);
 }
 
 async function sitePath(page: Page) {
