@@ -1,14 +1,12 @@
 import { eq } from "drizzle-orm";
 
-import { NAME_MAX_LENGTH } from "@flagstage/auth";
 import { hashToken } from "@flagstage/core";
 import { invitation, user, type Database } from "@flagstage/db";
 
 /** Invitation tokens are 32 characters; a longer value is never one, so it is not hashed. */
 export const INVITE_TOKEN_MAX_LENGTH = 200;
 
-/** Room for a first and last name joined by a space, the longest name the profile page saves. */
-export const INVITE_NAME_MAX_LENGTH = NAME_MAX_LENGTH * 2 + 1;
+export { INVITE_NAME_MAX_LENGTH } from "./invite-limits";
 
 /** The invitation for this token while it is still pending and unexpired, otherwise null. */
 export async function pendingInvitation(db: Database, token: string, now = new Date()) {

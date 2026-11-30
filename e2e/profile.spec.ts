@@ -176,8 +176,8 @@ test("a reset link sets a new password once, signs out other sessions, and canno
 
   await page.getByLabel("New password", { exact: true }).fill(newPassword);
   await page.getByLabel("Confirm new password").fill("not-the-same-password");
-  await page.getByRole("button", { name: "Set password" }).click();
   await expect(page.getByText("The two passwords do not match.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Set password" })).toBeDisabled();
 
   await page.getByLabel("New password", { exact: true }).fill(newPassword);
   await page.getByLabel("Confirm new password").fill(newPassword);
@@ -208,20 +208,21 @@ test("an expired or made-up reset link is refused", async ({ page }) => {
   await signInOk(page, person.email);
 });
 
-test("a weak password is refused and the link keeps working", async ({ page }) => {
+test("a weak password is refused by the server too, and the link keeps working", async ({
+  page
+}) => {
   const person = await createPerson("Robin", "Shah");
   const link = await resetLink(person.id);
   await page.goto(link);
-  // The browser enforces the minimum length first, so lift it to reach the server's rule.
-  await page.getByLabel("New password", { exact: true }).evaluate((input) => {
-    (input as HTMLInputElement).minLength = 0;
-  });
-  await page.getByLabel("Confirm new password").evaluate((input) => {
-    (input as HTMLInputElement).minLength = 0;
-  });
   await page.getByLabel("New password", { exact: true }).fill("short");
   await page.getByLabel("Confirm new password").fill("short");
-  await page.getByRole("button", { name: "Set password" }).click();
+  const submit = page.getByRole("button", { name: "Set password" });
+  await expect(submit).toBeDisabled();
+  // A request that skips the page's checks meets the same rules on the server.
+  await submit.evaluate((button) => {
+    (button as HTMLButtonElement).disabled = false;
+  });
+  await submit.click();
   await expect(page.getByText("The password must be at least 12 characters.")).toBeVisible();
   await page.goto(link);
   await expect(page.getByRole("heading", { name: "Choose a new password" })).toBeVisible();

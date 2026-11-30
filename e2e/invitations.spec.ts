@@ -35,15 +35,16 @@ test("a brand-new invitee sets a password on the invitation page and joins with 
   const invitee = await context.newPage();
   await invitee.goto(invitation);
   await expect(invitee.getByRole("heading", { name: "Set your password" })).toBeVisible();
-  await expect(invitee.getByText(email)).toBeVisible();
+  await expect(invitee.getByLabel("Email")).toHaveValue(email);
   await expect(invitee.getByLabel("Name")).toHaveValue("Mia Park");
   await invitee.getByLabel("Password", { exact: true }).fill(password);
   await invitee.getByLabel("Confirm password").fill(`${password}-different`);
-  await invitee.getByRole("button", { name: "Set password and accept" }).click();
   await expect(invitee.getByText("The two passwords do not match.")).toBeVisible();
+  await expect(invitee.getByRole("button", { name: "Set password and accept" })).toBeDisabled();
 
   await invitee.getByLabel("Password", { exact: true }).fill(password);
   await invitee.getByLabel("Confirm password").fill(password);
+  await expect(invitee.getByRole("button", { name: "Set password and accept" })).toBeEnabled();
   await invitee.getByRole("button", { name: "Set password and accept" }).click();
   await expect(invitee).toHaveURL(new RegExp(`${sitePath}$`));
   await expect(invitee.getByText("This page is not available")).toHaveCount(0);
