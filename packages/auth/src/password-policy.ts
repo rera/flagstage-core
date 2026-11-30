@@ -240,9 +240,13 @@ export function evaluatePassword(password: string, context: PasswordContext = {}
   const count = characterCount(password);
   const typed = count > 0;
   const lengthOk = count >= PASSWORD_MIN_LENGTH && count <= PASSWORD_MAX_LENGTH;
-  const contextProblemFound = typed ? contextProblem(password, context) : null;
-  const common = typed && isCommon(password);
-  const score = typed ? scoreFromBits(estimateBits(password)) : 0;
+  // The estimate is quadratic in the worst case, and a form post can carry a megabyte, so only
+  // the first PASSWORD_MAX_LENGTH characters are scored. Anything longer is refused anyway.
+  const scored =
+    count > PASSWORD_MAX_LENGTH ? [...password].slice(0, PASSWORD_MAX_LENGTH).join("") : password;
+  const contextProblemFound = typed ? contextProblem(scored, context) : null;
+  const common = typed && isCommon(scored);
+  const score = typed ? scoreFromBits(estimateBits(scored)) : 0;
   const checks: PasswordChecks = {
     length: lengthOk,
     context: typed && !contextProblemFound,

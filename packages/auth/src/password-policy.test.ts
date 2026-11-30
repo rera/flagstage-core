@@ -169,6 +169,12 @@ describe("strength", () => {
     evaluatePassword("zq8Lm2vXp9aT".repeat(11).slice(0, PASSWORD_MAX_LENGTH), context);
     expect(performance.now() - started).toBeLessThan(500);
   });
+
+  it("refuses an oversized post quickly instead of scoring all of it", () => {
+    const started = performance.now();
+    expect(evaluatePassword("a".repeat(1_000_000), context).problem).toBe("long");
+    expect(performance.now() - started).toBeLessThan(500);
+  });
 });
 
 describe("the report", () => {
