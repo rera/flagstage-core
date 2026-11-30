@@ -33,7 +33,7 @@ RUN apt-get update \
 # The worker and CLI are bundled JavaScript. Next standalone keeps its own
 # traced dependencies under /srv. Migrations and agent skills stay as files.
 COPY --from=build --chown=flagstage:flagstage /app/dist/import.mjs /app/dist/import.mjs
-COPY --from=build --chown=flagstage:flagstage /app/dist/lambda.js /app/lambda.js
+COPY --from=build --chown=flagstage:flagstage /app/dist/lambda.js /app/dist/lambda.js
 COPY --from=build --chown=flagstage:flagstage /app/dist/cli.mjs /app/dist/cli.mjs
 COPY --from=build --chown=flagstage:flagstage /app/packages/db/drizzle /app/drizzle
 COPY --from=build --chown=flagstage:flagstage /app/packages/agent/skills /app/skills
@@ -72,11 +72,36 @@ LABEL org.opencontainers.image.source="https://github.com/rera/flagstage-core" \
 ENTRYPOINT ["/usr/bin/tini", "--", "/entrypoint.sh"]
 CMD ["web"]
 
+# aws-lambda-ric builds curl, aws-lambda-cpp, and a node-gyp addon when it is
+# installed, so it needs a toolchain. That toolchain stays in this stage and the
+# lambda stage copies only the installed package. The addon links curl
+# statically, so at run time it needs only libraries the node image has. The
+# package's build-only files (node-gyp and its dependencies, the C++ sources,
+# the curl and aws-lambda-cpp archives) are removed before the copy.
+FROM node:22-bookworm-slim AS lambda-ric
+ARG AWS_LAMBDA_RIC_VERSION=4.0.2
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    autoconf automake ca-certificates cmake curl g++ libtool make python3 unzip xz-utils \
+  && rm -rf /var/lib/apt/lists/*
+# The node image ships its headers, so node-gyp need not download them.
+ENV npm_config_nodedir=/usr/local
+RUN npm install -g --no-audit --no-fund "aws-lambda-ric@${AWS_LAMBDA_RIC_VERSION}" \
+  && cd /usr/local/lib/node_modules/aws-lambda-ric \
+  && test -f rapid-client.node \
+  && find node_modules -mindepth 1 -maxdepth 1 ! -name '@aws' -exec rm -rf {} + \
+  && rm -rf deps src scripts
+
 FROM runtime AS lambda
 USER root
-RUN npm install -g aws-lambda-ric
+COPY --from=lambda-ric /usr/local/lib/node_modules/aws-lambda-ric /usr/local/lib/node_modules/aws-lambda-ric
+RUN ln -s ../lib/node_modules/aws-lambda-ric/index.mjs /usr/local/bin/aws-lambda-ric
 USER flagstage
 WORKDIR /app
+# aws-lambda-ric 4 takes its handler and code directory from the environment
+# and ignores the command argument. CMD stays for runtimes that pass it on.
+ENV LAMBDA_TASK_ROOT=/app/dist
+ENV _HANDLER=lambda.handler
 ENTRYPOINT ["/usr/local/bin/aws-lambda-ric"]
 CMD ["lambda.handler"]
 
