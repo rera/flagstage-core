@@ -17,10 +17,11 @@ async function revealNav(page: Page) {
 }
 
 async function signOut(page: Page) {
-  const leaving = page.getByRole("button", { name: "Sign out" });
+  const account = page.getByTestId("user-menu");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (!(await leaving.isVisible()) && (await menu.isVisible())) await menu.click();
-  await leaving.click();
+  if (!(await account.isVisible()) && (await menu.isVisible())) await menu.click();
+  await account.click();
+  await page.getByRole("menuitem", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/sign-in/);
 }
 

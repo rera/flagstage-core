@@ -3,15 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import pg from "pg";
 
 import { probeBedrock } from "@flagstage/ai";
-import {
-  ConfigError,
-  brandedEmailHtml,
-  createLogger,
-  loadConfig,
-  mailFrom
-} from "@flagstage/config";
-import { loadBrand } from "@flagstage/core";
-import { sendEmail } from "@flagstage/forms";
+import { ConfigError, createLogger, loadConfig } from "@flagstage/config";
 import { createDb, pgConnectionConfig } from "@flagstage/db";
 import { defaultFetch, dryRun, formatDryRun } from "@flagstage/importer";
 import { createBlobStore } from "@flagstage/storage";
@@ -188,19 +180,6 @@ try {
     if (added.password) console.log(`password: ${added.password}`);
   } else if (parsed.kind === "reset-password") {
     const reset = await resetPassword(db, { email: parsed.email, password: parsed.password });
-    const region = config.product?.region ?? config.S3_REGION;
-    if (config.MAIL_FROM && region) {
-      const brand = await loadBrand(db, config.product?.brand);
-      const text = `Your new ${brand.name} password is ${reset.password}`;
-      await sendEmail({
-        region,
-        from: mailFrom(config.MAIL_FROM, brand),
-        to: [reset.email],
-        subject: `Your new ${brand.name} password`,
-        text,
-        html: brandedEmailHtml({ brand, origin: config.APP_URL, text })
-      }).catch(() => undefined);
-    }
     console.log(`password: ${reset.password}`);
   } else if (parsed.kind === "site-export") {
     const exported = await exportSiteArchive({

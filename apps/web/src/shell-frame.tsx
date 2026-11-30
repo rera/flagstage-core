@@ -1,8 +1,9 @@
 import { cookies, headers } from "next/headers";
 import type { ReactNode } from "react";
 
+import { avatarVersion } from "@flagstage/auth";
 import { can, loadGrants } from "@flagstage/core";
-import { site, siteDomain } from "@flagstage/db";
+import { site, siteDomain, user as userTable } from "@flagstage/db";
 import { eq, inArray } from "drizzle-orm";
 
 import { ACCOUNT_COOKIE, SIDEBAR_COOKIE } from "./account-cookie";
@@ -34,8 +35,15 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
   let lastSlug: string | null = null;
   let collapsed = false;
   let backHref = "/sites";
+  let avatarSrc: string | null = null;
   if (process.env.NEXT_PHASE !== "phase-production-build") {
     try {
+      const avatar = await database()
+        .select({ key: userTable.avatarKey })
+        .from(userTable)
+        .where(eq(userTable.id, session.user.id))
+        .limit(1);
+      if (avatar[0]?.key) avatarSrc = `/profile/avatar?v=${avatarVersion(avatar[0].key)}`;
       const grants = await loadGrants(database(), session.user.id);
       const principal = {
         id: session.user.id,
@@ -110,6 +118,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
       mark={brand.mark}
       showName={brand.showName}
       person={person}
+      avatarSrc={avatarSrc}
       admin={admin}
       accounts={accounts}
       sites={sites}
