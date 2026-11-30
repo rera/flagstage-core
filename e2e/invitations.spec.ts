@@ -10,7 +10,7 @@ async function signIn(page: Page, email: string, pathname: RegExp) {
   await expect(page).toHaveURL(pathname);
 }
 
-test("a brand-new invitee signs in from the invitation and accepts it with no prior access", async ({
+test("a brand-new invitee sets a password on the invitation page and joins with no prior access", async ({
   page,
   browser,
   baseURL
@@ -33,30 +33,51 @@ test("a brand-new invitee signs in from the invitation and accepts it with no pr
 
   const context = await browser.newContext({ baseURL });
   const invitee = await context.newPage();
-  const created = await invitee.request.post("/api/auth/sign-up/email", {
-    data: { name: "Mia Park", email, password },
-    headers: { origin: new URL(link).origin }
-  });
-  expect(created.ok()).toBe(true);
-  await context.clearCookies();
-
   await invitee.goto(invitation);
-  await expect(invitee.getByRole("heading", { name: "Invitation" })).toBeVisible();
-  await invitee.getByRole("link", { name: "Sign in to accept this invitation." }).click();
-  await expect(invitee).toHaveURL(/\/sign-in\?next=%2Finvitations%2F/);
+  await expect(invitee.getByRole("heading", { name: "Set your password" })).toBeVisible();
+  await expect(invitee.getByLabel("Email")).toHaveValue(email);
+  await expect(invitee.getByLabel("Name")).toHaveValue("Mia Park");
+  await invitee.getByLabel("Password", { exact: true }).fill(password);
+  await invitee.getByLabel("Confirm password").fill(`${password}-different`);
+  await expect(invitee.getByText("The two passwords do not match.")).toBeVisible();
+  await expect(invitee.getByRole("button", { name: "Set password and accept" })).toBeDisabled();
 
-  await signIn(invitee, email, new RegExp(`${invitation}$`));
-  await expect(invitee).not.toHaveURL(/no-access/);
-  await invitee.getByRole("button", { name: "Accept invitation" }).click();
+  await invitee.getByLabel("Password", { exact: true }).fill(password);
+  await invitee.getByLabel("Confirm password").fill(password);
+  await expect(invitee.getByRole("button", { name: "Set password and accept" })).toBeEnabled();
+  await invitee.getByRole("button", { name: "Set password and accept" }).click();
   await expect(invitee).toHaveURL(new RegExp(`${sitePath}$`));
   await expect(invitee.getByText("This page is not available")).toHaveCount(0);
   await expect(invitee.locator("#content")).toBeVisible();
+
+  await context.clearCookies();
+  await invitee.goto("/sign-in");
+  await signIn(invitee, email, /\/a\/acme-events\/sites\/[^/]+/);
 
   await invitee.goto(invitation);
   await expect(
     invitee.getByRole("heading", { name: "This invitation is not valid" })
   ).toBeVisible();
   await context.close();
+});
+
+test("the public sign-up endpoint is closed, so an address cannot be claimed ahead of its owner", async ({
+  request,
+  baseURL
+}, testInfo) => {
+  const email = `claim.${testInfo.project.name}.${Date.now()}@example.com`;
+  const refused = await request.post("/api/auth/sign-up/email", {
+    data: { name: "Claimed", email, password },
+    headers: { origin: new URL(baseURL ?? "http://127.0.0.1").origin }
+  });
+  expect(refused.status()).toBe(400);
+  expect(await refused.json()).toMatchObject({ code: "EMAIL_PASSWORD_SIGN_UP_DISABLED" });
+
+  const signedIn = await request.post("/api/auth/sign-in/email", {
+    data: { email, password },
+    headers: { origin: new URL(baseURL ?? "http://127.0.0.1").origin }
+  });
+  expect(signedIn.ok()).toBe(false);
 });
 
 test("the sign-in return path never leaves the site", async ({ page }) => {

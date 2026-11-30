@@ -65,6 +65,10 @@ Migration `0015_brand_settings` adds the `brand_settings` table. It applies at s
 
 Migration `0016_user_profile` adds the nullable `first_name`, `last_name`, and `avatar_key` columns to `user`. It applies at startup like any migration. People created earlier keep their `name`, and the Profile page splits it until they save. "Forgot password?" now emails a single-use link instead of a new password, and `flagstage user reset-password` prints the new password without emailing it. See the [FAQ](faq.md).
 
+## Invitation-only sign-up
+
+Email and password sign-up is closed. The sign-up endpoint refuses every request, so anything that created accounts by calling it no longer works. A new person now chooses their password on the invitation page, the first admin still comes from `adminEmail`, and `flagstage admin add` still creates an admin. Existing accounts and sign-in are unchanged, and nobody has to change a password. A password chosen from now on, on the invitation page, the reset page, or Profile, has to meet the [password rules](faq.md#what-are-the-password-rules). There is no setting to turn sign-up back on. See [Invite account admins](account-admins.md).
+
 ## Rolling back
 
 Redeploy the previous image only if that image's schema matches the database. If the new version ran a migration, restore the backup instead of starting the old image against the new schema. Published snapshots are files in the bucket or `FS_STORAGE_DIR`, and the live tree is a copy of one of them. Restoring the database without those files, or the files without the database, leaves sites pointing at missing snapshots.

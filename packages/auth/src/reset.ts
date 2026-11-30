@@ -5,22 +5,13 @@ import { and, count, eq, gt, like, lt, ne } from "drizzle-orm";
 
 import { authAccount, session, user, verification, type Database } from "@flagstage/db";
 
-export const PASSWORD_MIN_LENGTH = 12;
-export const PASSWORD_MAX_LENGTH = 128;
+import { passwordProblem, type PasswordProblem } from "./password-policy";
+
 export const RESET_TOKEN_TTL_MS = 60 * 60 * 1000;
 /** Links one person can have outstanding at once. A further request is dropped without a signal. */
 export const RESET_TOKENS_PER_USER = 3;
 
 const RESET_PREFIX = "password-reset:";
-
-export type PasswordProblem = "short" | "long" | "same-as-email";
-
-export function passwordProblem(password: string, email?: string): PasswordProblem | null {
-  if (password.length < PASSWORD_MIN_LENGTH) return "short";
-  if (password.length > PASSWORD_MAX_LENGTH) return "long";
-  if (email && password.trim().toLowerCase() === email.trim().toLowerCase()) return "same-as-email";
-  return null;
-}
 
 function tokenIdentifier(token: string): string {
   return `${RESET_PREFIX}${createHash("sha256").update(token).digest("hex")}`;
@@ -67,9 +58,9 @@ export async function createPasswordResetToken(
 export async function peekPasswordResetToken(
   db: Database,
   input: { token: string; now?: Date }
-): Promise<{ email: string } | null> {
+): Promise<{ email: string; name: string } | null> {
   const rows = await db
-    .select({ email: user.email })
+    .select({ email: user.email, name: user.name })
     .from(verification)
     .innerJoin(user, eq(user.id, verification.value))
     .where(
@@ -123,7 +114,7 @@ export async function resetPasswordWithToken(
   const now = input.now ?? new Date();
   const peeked = await peekPasswordResetToken(db, { token: input.token, now });
   if (!peeked) return "invalid";
-  const problem = passwordProblem(input.password, peeked.email);
+  const problem = passwordProblem(input.password, { email: peeked.email, name: peeked.name });
   if (problem) return problem;
   const hashed = await hashPassword(input.password);
   return db.transaction(async (tx) => {
@@ -169,7 +160,7 @@ export async function changePassword(
   if (!stored || !(await verifyPassword({ hash: stored, password: input.current }))) {
     return "wrong-password";
   }
-  const problem = passwordProblem(input.next, person.email);
+  const problem = passwordProblem(input.next, { email: person.email, name: person.name });
   if (problem) return problem;
   const hashed = await hashPassword(input.next);
   await db.transaction(async (tx) => {
