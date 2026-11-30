@@ -384,19 +384,22 @@ describe("running a publish", () => {
     const queued = await enqueuePublish({ db, siteId, kind: "draft", input: {} });
     if (!queued.ok) throw new Error("expected a run");
     const before = (await latestPublishRun(db, siteId))?.updatedAt.getTime() ?? 0;
+    let during = 0;
 
-    await executePublishRun({
+    const result = await executePublishRun({
       db,
       runId: queued.runId,
       log: recorder().log,
       heartbeatMs: 10,
       work: async () => {
         await new Promise((resolve) => setTimeout(resolve, 120));
-        const during = (await latestPublishRun(db, siteId))?.updatedAt.getTime() ?? 0;
-        expect(during).toBeGreaterThan(before);
+        during = (await latestPublishRun(db, siteId))?.updatedAt.getTime() ?? 0;
         return { status: "succeeded" };
       }
     });
+
+    expect(result?.status).toBe("succeeded");
+    expect(during).toBeGreaterThan(before);
   });
 
   it("does not start a run another process already took", async () => {
