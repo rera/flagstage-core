@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en" data-option="c">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Settings · Option C · UI sweep mockup</title>
+  <link rel="stylesheet" href="ui-sweep.css">
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <a class="brand-link" href="#home" aria-label="Acme Outdoors, home"><img class="brand-logo" src="assets/logo-wide.svg" alt="Acme Outdoors"></a>
+      </div>
+      <div class="context">
+        <p class="context-title">Platform admin</p>
+        <a class="context-back" href="#sites-home">Back to sites</a>
+      </div>
+      <nav class="nav" aria-label="Platform admin"><a href="#accounts"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="7" height="10" rx="1"/><path d="M6 3.5V2.8A1 1 0 0 1 7 1.8h5.2a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1H9.5"/></svg><span>Accounts</span></a><a href="#sites"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="8.5" rx="1"/><path d="M2.5 6h11"/></svg><span>Sites</span></a><a href="#people"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="1.75"/><circle cx="10.5" cy="6" r="1.4"/><path d="M2.8 12.2c.5-1.8 1.8-2.7 3.2-2.7s2.7.9 3.2 2.7M9.2 9.6c.8-.3 1.6-.2 2.3.3.8.6 1.2 1.4 1.4 2.3"/></svg><span>People</span></a><a href="#usage"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12.5 6.2 8l2.2 2.2L13 4.5"/></svg><span>Usage</span></a><a href="#settings" aria-current="page"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="2"/><path d="M8 2.5v1.5M8 12v1.5M2.5 8H4M12 8h1.5M4.1 4.1l1.1 1.1M10.8 10.8l1.1 1.1M11.9 4.1 10.8 5.2M5.2 10.8l-1.1 1.1"/></svg><span>Settings</span></a></nav>
+      <div class="sidebar-foot">
+        <a class="user" href="#profile" aria-label="Dana Rivera, open your profile">
+          <span class="avatar" aria-hidden="true">DR</span>
+          <span class="user-text"><span class="user-name">Dana Rivera</span><span class="user-sub">dana@example.com</span></span>
+        </a>
+        <button class="signout" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h3M10 5.5 12.5 8 10 10.5M12.5 8h-6"/></svg><span>Sign out</span></button>
+      </div>
+    </aside>
+    <main class="main" id="content">
+      <div class="page">
+      <header class="page-header">
+        <div><h1>Settings</h1><p>Defaults that apply across the whole install.</p></div>
+        <div class="page-actions"><button class="btn btn-primary" type="button">Save changes</button></div>
+      </header>
+      
+        <section class="settings-section">
+          <div class="settings-intro"><h2>Install</h2><p>Basics that appear across the product.</p></div>
+          <div class="settings-body">
+            <div class="field"><label for="install-name">Install name</label><input class="input" id="install-name" value="Acme Outdoors"><p class="hint">Shown in the browser tab and in emails.</p></div>
+            <div class="field"><label for="support">Support email</label><input class="input" id="support" value="support@example.com"></div>
+            <div class="field span-2"><label for="tz">Default time zone</label><select class="select" id="tz"><option>America/New_York</option></select></div>
+          </div>
+        </section>
+        <section class="settings-section">
+          <div class="settings-intro"><h2>Branding</h2><p>Your logo is the main brand element. Core adds no identity of its own.</p></div>
+          <div class="settings-body">
+            <div class="field span-2"><span class="label">Logo</span>
+              <div class="logo-field"><div class="logo-preview"><img src="assets/logo-wide.svg" alt=""></div><button class="btn btn-outline btn-sm" type="button">Replace logo</button></div>
+              <p class="hint">SVG or PNG. Wide wordmarks and square marks are both fine; it is never cropped.</p></div>
+            <div class="field span-2"><label for="primary">Primary color</label>
+              <div class="color-field"><span class="swatch" aria-hidden="true"></span><input class="input" id="primary" data-primary-value value="#3a3f8f"></div>
+              <p class="hint">Optional. Buttons and links adjust automatically to stay readable (WCAG AA).</p></div>
+          </div>
+        </section>
+        <section class="settings-section">
+          <div class="settings-intro"><h2>Sign-in</h2><p>How people get in.</p></div>
+          <div class="settings-body">
+            <label class="check span-2"><input type="checkbox" checked><span><strong>Email and password</strong><span>People can sign in with an email address and a password.</span></span></label>
+            <label class="check span-2"><input type="checkbox"><span><strong>Require verified email</strong><span>People confirm their address before they can sign in.</span></span></label>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+  <script src="brand.js"></script>
+</body>
+</html>

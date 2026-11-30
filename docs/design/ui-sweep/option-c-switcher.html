@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en" data-option="c">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>All sites · Option C · UI sweep mockup</title>
+  <link rel="stylesheet" href="ui-sweep.css">
+</head>
+<body data-switcher="open">
+  <a class="skip" href="#content">Skip to content</a>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <a class="brand-link" href="#home" aria-label="Acme Outdoors, home"><img class="brand-logo" src="assets/logo-wide.svg" alt="Acme Outdoors"></a>
+      </div>
+      <div class="switcher">
+        <button class="switcher-btn" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="switcher-panel">
+          <span class="switcher-text"><span class="switcher-account">Acme Events</span><span class="switcher-site">All sites</span></span>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3"/></svg>
+        </button>
+        <div class="switcher-panel" id="switcher-panel" role="dialog" aria-label="Switch account or site" hidden>
+          <div class="switcher-search"><input class="input" type="search" placeholder="Find an account or site" aria-label="Find an account or site"></div>
+          <div class="switcher-groups"><section class="sw-group" aria-labelledby="sw-g0">
+            <h3 class="sw-account" id="sw-g0">Acme Events</h3>
+            <ul>
+              <li><a class="sw-row sw-all" href="#all-0" aria-current="page"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="8.5" rx="1"/><path d="M2.5 6h11"/></svg><span class="sw-name">All sites</span><span class="sw-status">3</span></a></li>
+              <li><a class="sw-row" href="#site-0"><span class="sw-dot sw-live" aria-hidden="true"></span><span class="sw-name">Spring Expo</span><span class="sw-status">Live</span></a></li><li><a class="sw-row" href="#site-0"><span class="sw-dot sw-live" aria-hidden="true"></span><span class="sw-name">Partner Portal</span><span class="sw-status">Live</span></a></li><li><a class="sw-row" href="#site-0"><span class="sw-dot " aria-hidden="true"></span><span class="sw-name">Archive 2024</span><span class="sw-status">Draft</span></a></li><li><a class="sw-row sw-new" href="#new-site-0"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg><span class="sw-name">New site</span></a></li>
+            </ul>
+          </section><section class="sw-group" aria-labelledby="sw-g1">
+            <h3 class="sw-account" id="sw-g1">Harbor Example Co</h3>
+            <ul>
+              <li><a class="sw-row sw-all" href="#all-1"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="8.5" rx="1"/><path d="M2.5 6h11"/></svg><span class="sw-name">All sites</span><span class="sw-status">2</span></a></li>
+              <li><a class="sw-row" href="#site-1"><span class="sw-dot sw-live" aria-hidden="true"></span><span class="sw-name">Harbor Journal</span><span class="sw-status">Live</span></a></li><li><a class="sw-row" href="#site-1"><span class="sw-dot sw-live" aria-hidden="true"></span><span class="sw-name">Dockside Notes</span><span class="sw-status">Live</span></a></li>
+            </ul>
+          </section><section class="sw-group" aria-labelledby="sw-g2">
+            <h3 class="sw-account" id="sw-g2">North Studio</h3>
+            <ul>
+              <li><a class="sw-row sw-all" href="#all-2"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="8.5" rx="1"/><path d="M2.5 6h11"/></svg><span class="sw-name">All sites</span><span class="sw-status">1</span></a></li>
+              <li><a class="sw-row" href="#site-2"><span class="sw-dot sw-live" aria-hidden="true"></span><span class="sw-name">Studio Portfolio</span><span class="sw-status">Live</span></a></li><li><a class="sw-row sw-new" href="#new-site-2"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg><span class="sw-name">New site</span></a></li>
+            </ul>
+          </section><section class="sw-group" aria-labelledby="sw-g3">
+            <h3 class="sw-account" id="sw-g3">Parks</h3>
+            <ul>
+              <li><a class="sw-row sw-all" href="#all-3"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="8.5" rx="1"/><path d="M2.5 6h11"/></svg><span class="sw-name">All sites</span><span class="sw-status">0</span></a></li>
+              <li><a class="sw-row sw-new" href="#new-site-3"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg><span class="sw-name">New site</span></a></li>
+            </ul>
+          </section>
+          </div>
+        </div>
+      </div>
+      <nav class="nav" aria-label="Acme Events"><a href="#sites" aria-current="page"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="8.5" rx="1"/><path d="M2.5 6h11"/></svg><span>All sites</span></a><a href="#people"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="1.75"/><circle cx="10.5" cy="6" r="1.4"/><path d="M2.8 12.2c.5-1.8 1.8-2.7 3.2-2.7s2.7.9 3.2 2.7M9.2 9.6c.8-.3 1.6-.2 2.3.3.8.6 1.2 1.4 1.4 2.3"/></svg><span>People</span></a><a href="#skills"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 2.5h5.5L13 6v7.5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1Z"/><path d="M9.5 2.5V6H13"/><path d="M5.5 9h5M5.5 11.5h3.5"/></svg><span>Skills</span></a><a href="#usage"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12.5 6.2 8l2.2 2.2L13 4.5"/></svg><span>Usage</span></a><hr class="nav-sep"><a href="#platform"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.5V5.5L8 2.5l4.5 3v8"/><path d="M6 13.5v-3h4v3"/><path d="M6.5 7h.5M9 7h.5M6.5 9h.5M9 9h.5"/></svg><span>Platform admin</span></a></nav>
+      <div class="sidebar-foot">
+        <a class="user" href="#profile" aria-label="Dana Rivera, open your profile">
+          <span class="avatar" aria-hidden="true">DR</span>
+          <span class="user-text"><span class="user-name">Dana Rivera</span><span class="user-sub">dana@example.com</span></span>
+        </a>
+        <button class="signout" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 3.5h-3v9h3M10 5.5 12.5 8 10 10.5M12.5 8h-6"/></svg><span>Sign out</span></button>
+      </div>
+    </aside>
+    <main class="main" id="content">
+      <div class="page">
+      <header class="page-header">
+        <div><h1>All sites</h1><p>Every site in Acme Events.</p></div>
+        <div class="page-actions"><button class="btn btn-primary" type="button"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9"/></svg>New site</button></div>
+      </header>
+      <div class="table-wrap">
+        <div class="toolbar">
+          <input class="input" type="search" placeholder="Search sites" aria-label="Search sites">
+          <select class="select" aria-label="Filter by status"><option>All statuses</option></select>
+        </div>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Site</th><th>Status</th><th>Owner</th><th>Last published</th><th><span class="sr-only">Actions</span></th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong class="row-title">Spring Expo</strong><span class="mono muted">spring-expo.example.com</span></td>
+              <td><span class="badge badge-live">Live</span></td>
+              <td class="muted">Sam Okafor</td>
+              <td class="muted">Today</td>
+              <td><a class="table-link" href="#open" aria-label="Open Spring Expo">Open</a></td>
+            </tr>
+            <tr>
+              <td><strong class="row-title">Partner Portal</strong><span class="mono muted">partners.example.com</span></td>
+              <td><span class="badge badge-live">Live</span></td>
+              <td class="muted">Priya Nair</td>
+              <td class="muted">Yesterday</td>
+              <td><a class="table-link" href="#open" aria-label="Open Partner Portal">Open</a></td>
+            </tr>
+            <tr>
+              <td><strong class="row-title">Archive 2024</strong><span class="mono muted">archive-2024.example.com</span></td>
+              <td><span class="badge badge-outline">Draft</span></td>
+              <td class="muted">Dana Rivera</td>
+              <td class="muted">Mar 4</td>
+              <td><a class="table-link" href="#open" aria-label="Open Archive 2024">Open</a></td>
+            </tr>
+          </tbody>
+        </table></div>
+      </div>
+      </div>
+    </main>
+  </div>
+  <script src="brand.js"></script>
+</body>
+</html>
