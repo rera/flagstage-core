@@ -329,6 +329,22 @@ describe("CloudFormation template ECS services", () => {
   });
 });
 
+describe("CloudFormation template ECS service startup", () => {
+  it("gives a first boot time to migrate before load balancer health checks can stop the task", () => {
+    const services = Object.entries(template.Resources).filter(
+      ([, resource]) => resource.Type === "AWS::ECS::Service"
+    );
+    expect(services.length).toBeGreaterThan(0);
+    for (const [name, resource] of services) {
+      const properties = resource.Properties as { HealthCheckGracePeriodSeconds?: number };
+      expect(
+        properties.HealthCheckGracePeriodSeconds,
+        `${name} HealthCheckGracePeriodSeconds`
+      ).toBe(120);
+    }
+  });
+});
+
 describe("CloudFormation template database TLS", () => {
   const dockerfile = readFileSync(join(root, "docker/Dockerfile"), "utf8");
   const bundlePath = "docker/certs/rds-global-bundle.pem";

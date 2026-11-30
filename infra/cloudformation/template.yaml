@@ -1629,6 +1629,10 @@ Resources:
       DesiredCount: 1
       LaunchType: FARGATE
       TaskDefinition: !Ref TaskDefinition
+      # A first boot runs migrations and the admin bootstrap before the web
+      # server listens. Load balancer health checks that fail in that window
+      # would stop the task and count against the circuit breaker below.
+      HealthCheckGracePeriodSeconds: 120
       # Without this a task that crashes at start is replaced forever, and the
       # stack waits hours before it gives up. With it ECS fails the deployment
       # after repeated failed starts and CloudFormation rolls the stack back.
