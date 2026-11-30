@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { Button, PageHeader } from "@flagstage/ui";
 
 import { LocalTime } from "./local-time";
@@ -59,7 +61,8 @@ export function SkillEditor({
   readOnly = false,
   saveAction,
   history,
-  site
+  site,
+  actions
 }: {
   skill: SkillCard;
   /** The skill file, front matter included. */
@@ -71,6 +74,7 @@ export function SkillEditor({
   saveAction?: string;
   history: SkillHistoryItem[];
   site?: { name: string; status: string; host: string };
+  actions?: ReactNode;
 }) {
   return (
     <Page>
@@ -80,7 +84,12 @@ export function SkillEditor({
           {backLabel}
         </a>
         <div className="mt-3">
-          <PageHeader level={site ? 2 : 1} title={skill.name} description={scope} />
+          <PageHeader
+            level={site ? 2 : 1}
+            title={skill.name}
+            description={scope}
+            actions={actions}
+          />
         </div>
       </div>
       {readOnly ? (

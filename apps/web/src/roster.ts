@@ -13,7 +13,7 @@ import {
   type SiteRole
 } from "@flagstage/core";
 import { membership, site, siteMembership, user, type Database } from "@flagstage/db";
-import { sendEmail } from "@flagstage/forms";
+import { logMailFailure, sendEmail } from "@flagstage/forms";
 
 import { brandNow } from "./brand";
 
@@ -107,7 +107,7 @@ async function mail(to: string, link: string) {
     subject: `You are invited to ${brand.name}`,
     text,
     html: brandedEmailHtml({ brand, origin: config.APP_URL, text })
-  }).catch(() => undefined);
+  }).catch(logMailFailure);
 }
 
 export async function addSitePerson(

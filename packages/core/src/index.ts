@@ -8,6 +8,7 @@ export {
   slugify,
   syncOrganization
 } from "./accounts";
+export { accountSkillSlug, createAccountSkill, deleteAccountSkill } from "./account-skills";
 export {
   BRAND_SETTINGS_ID,
   BrandSettingsError,

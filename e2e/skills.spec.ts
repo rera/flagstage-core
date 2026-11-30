@@ -129,3 +129,47 @@ test("editing an account skill saves the description and the document", async ({
   expect(saved).toContain(`description: "${description}"`);
   expect(saved).toContain(kept);
 });
+
+test("an account admin creates an account skill and deletes it, and a member cannot", async ({
+  page
+}, testInfo) => {
+  const title = `Press quotes ${testInfo.project.name} ${testInfo.retry}`;
+  const slug = `press-quotes-${testInfo.project.name}-${testInfo.retry}`;
+  await signIn(page, "alex.morgan@example.com");
+
+  await page.goto("/a/acme-events/skills");
+  await page.getByRole("link", { name: "New skill" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Name").fill(title);
+  await dialog.getByLabel("Description").fill("Quotes the agent may use on press pages.");
+  await dialog.getByRole("button", { name: "Create skill" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/a/acme-events/skills/${slug}$`));
+  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  await expect(page.getByText(/Alex Morgan · Created/)).toBeVisible();
+
+  await page.getByRole("link", { name: "Skills", exact: true }).first().click();
+  await expect(page.getByRole("link", { name: new RegExp(title) })).toBeVisible();
+  await page.getByRole("link", { name: new RegExp(title) }).click();
+  await page.getByRole("link", { name: "Delete" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete skill" }).click();
+
+  await expect(page).toHaveURL(/\/a\/acme-events\/skills$/);
+  await expect(page.getByRole("heading", { name: "Skills" })).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(title) })).toHaveCount(0);
+  await page.goto(`/a/acme-events/skills/${slug}`);
+  await expect(page.getByRole("heading", { name: title })).toHaveCount(0);
+});
+
+test("an account member sees the skills but has no way to add or delete one", async ({ page }) => {
+  await signIn(page, "taylor.kim@example.com");
+  await page.goto("/a/acme-events/skills");
+  await expect(page.getByRole("heading", { name: "Skills" })).toBeVisible();
+  await expect(page.getByText("Brand voice")).toBeVisible();
+  await expect(page.getByRole("link", { name: "New skill" })).toHaveCount(0);
+  await page.goto("/a/acme-events/skills?dialog=new");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.goto("/a/acme-events/skills/brand-voice?dialog=delete");
+  await expect(page.getByRole("link", { name: "Delete" })).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});

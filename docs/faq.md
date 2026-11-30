@@ -36,7 +36,9 @@ No. A visitor is an HMAC of the day, the address, and the user agent. The analyt
 
 ## How do we reset a password?
 
-The sign-in page can email a new password through SES. `flagstage user reset-password --email you@example.com` works in local development. In production that command runs only with `FLAGSTAGE_BREAK_GLASS=1`.
+"Forgot password?" on the sign-in page emails a reset link through SES. The link works once and expires after an hour, and the page answers the same whether or not the address belongs to anyone. The link opens a page where the person chooses a new password, and every other session of theirs is signed out. A signed-in person can also change their password, name, and photo from the menu on their name at the bottom left (Profile, Security, and Sign out), or send themselves a reset link.
+
+Without `sesFrom` set, no email goes out. In development the link is written to the web log instead. `flagstage user reset-password --email you@example.com` sets a password directly and prints it. It never sends it. In production that command runs only with `FLAGSTAGE_BREAK_GLASS=1`.
 
 ## Is the container image published?
 
