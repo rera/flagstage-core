@@ -92,6 +92,13 @@
       "when": 1763030000000,
       "tag": "0012_site_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1763040000000,
+      "tag": "0013_user_profile",
+      "breakpoints": true
     }
   ]
 }

@@ -56,7 +56,8 @@ async function applyMigrations(client: PGlite) {
     "0003_builder.sql",
     "0004_schedule.sql",
     "0006_edit_settings.sql",
-    "0009_site_roles_skills.sql"
+    "0009_site_roles_skills.sql",
+    "0013_user_profile.sql"
   ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
     for (const statement of sqlText.split("--> statement-breakpoint")) {

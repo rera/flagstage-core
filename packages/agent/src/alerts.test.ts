@@ -33,7 +33,8 @@ async function fixture() {
     "0004_schedule.sql",
     "0006_edit_settings.sql",
     "0009_site_roles_skills.sql",
-    "0012_site_alerts.sql"
+    "0012_site_alerts.sql",
+    "0013_user_profile.sql"
   ]) {
     for (const statement of readFileSync(join(root, file), "utf8").split(
       "--> statement-breakpoint"
