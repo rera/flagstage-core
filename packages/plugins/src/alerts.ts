@@ -272,9 +272,9 @@ export const ALERTS_SCRIPT_SOURCE = `(function () {
 })();
 `;
 
-/** Add the alerts script to a page. A page that has it already is left alone. */
+/** Add the alerts script to a page. A page that has it already, or has no markup, is left alone. */
 export function injectAlertsScript(html: string): string {
-  if (html.includes(ALERTS_SCRIPT_URL)) return html;
+  if (html.includes(ALERTS_SCRIPT_URL) || !/<[a-z!]/i.test(html)) return html;
   const tag = `<script src="${ALERTS_SCRIPT_URL}" defer></script>`;
   const head = /<\/head\s*>/i.exec(html);
   if (head) return `${html.slice(0, head.index)}${tag}\n${html.slice(head.index)}`;

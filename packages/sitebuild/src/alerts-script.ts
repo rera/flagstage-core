@@ -13,14 +13,17 @@ export function alertsScriptBytes(): Buffer {
 
 const TAG = Buffer.from(`<script src="${ALERTS_SCRIPT_URL}" defer></script>\n`, "latin1");
 
+const HAS_MARKUP = /<[a-z!]/i;
+
 /**
  * Add the alerts script to a page's bytes. The page is searched as latin1 and
  * the tag is spliced in, so a page that is not UTF-8 keeps every byte. A page
- * that has the script already is left alone.
+ * that has the script already is left alone, and so is a file with no markup,
+ * such as a search engine's verification file, whose bytes are checked.
  */
 export function withAlertsScript(body: Buffer): Buffer {
   const text = body.toString("latin1");
-  if (text.includes(ALERTS_SCRIPT_URL)) return body;
+  if (text.includes(ALERTS_SCRIPT_URL) || !HAS_MARKUP.test(text)) return body;
   const at = /<\/head\s*>/i.exec(text)?.index ?? /<\/body\s*>/i.exec(text)?.index ?? undefined;
   if (at === undefined) {
     return Buffer.concat([body, Buffer.from("\n", "latin1"), TAG]);

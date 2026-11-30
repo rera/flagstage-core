@@ -128,6 +128,9 @@ describe("the alerts script", () => {
     expect(injectAlertsScript("<p>x</p>")).toBe(
       `<p>x</p>\n<script src="${ALERTS_SCRIPT_URL}" defer></script>`
     );
+    expect(injectAlertsScript("site-verification: verify0123.html")).toBe(
+      "site-verification: verify0123.html"
+    );
   });
 
   it("shows a message as text, never as markup, and checks the link again", () => {

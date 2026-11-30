@@ -32,6 +32,11 @@ describe("withAlertsScript", () => {
     expect(withAlertsScript(Buffer.from("<BODY>x</BODY>")).toString()).toBe(`<BODY>x${TAG}</BODY>`);
     expect(withAlertsScript(Buffer.from("<p>x</p>")).toString()).toBe(`<p>x</p>\n${TAG}`);
   });
+
+  it("leaves a file with no markup, such as a verification file, byte for byte", () => {
+    const verification = Buffer.from("site-verification: verify0123456789abcdef.html");
+    expect(withAlertsScript(verification)).toBe(verification);
+  });
 });
 
 describe("the alerts script in a build", () => {
