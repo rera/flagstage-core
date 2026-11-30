@@ -24,7 +24,7 @@ if [[ -n "$leftover" ]]; then
 fi
 
 chromium="$(docker run --rm --entrypoint sh "$image" -c \
-  'find / -xdev -type f \( -name headless_shell -o -name chrome \) -print -quit 2>/dev/null')"
+  'find / -xdev -type f \( -name headless_shell -o -name chrome \) -print -quit 2>/dev/null || true')"
 if [[ -n "$chromium" ]]; then
   echo "FAIL: the lambda image carries Chromium: $chromium" >&2
   exit 1
