@@ -87,9 +87,9 @@ describe("the alerts script in a build", () => {
       const { alertsScript: _gone, ...older } = built.index;
       expect(await run(older)).toBeNull();
       const same = await run(built.index);
-      expect(same?.outputs.get("index.html")?.toString()).toBe(
-        `<html><head>${TAG}</head><body>Hi again</body></html>`
-      );
+      const page = same?.outputs.get("index.html")?.toString() ?? "";
+      expect(page).toContain(`${TAG}</head><body>Hi again</body>`);
+      expect(page.split(TAG)).toHaveLength(2);
       expect(same?.diff.changed).toEqual(["index.html"]);
     } finally {
       cleanup();

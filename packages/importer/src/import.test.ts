@@ -179,10 +179,10 @@ describe("site import", () => {
       expect(page).toContain(tag);
       const sourceText = new TextDecoder().decode(source?.body);
       const [headBefore = "", afterHead = ""] = sourceText.split("</head>");
-      const built = page.replace(tag, "");
-      expect(built.startsWith(headBefore)).toBe(true);
-      expect(built.endsWith(`</head>${afterHead}`)).toBe(true);
-      expect(built).toContain('<meta name="twitter:card" content="summary">');
+      const unTagged = page.replace(tag, "");
+      expect(unTagged.startsWith(headBefore)).toBe(true);
+      expect(unTagged.endsWith(`</head>${afterHead}`)).toBe(true);
+      expect(unTagged).toContain('<meta name="twitter:card" content="summary">');
       expect(crawl.report.forms.some((item) => item.kind === "contact-form-7")).toBe(true);
       expect([...new Set(crawl.report.plugins.map((item) => item.kind))].sort()).toEqual([
         "calendar",
