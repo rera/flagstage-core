@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { eq } from "drizzle-orm";
 
-import { loadConfig } from "@flagstage/config";
+import { loadConfig, mailFrom } from "@flagstage/config";
 import { leadForm, formSubmission } from "@flagstage/db";
 import {
   corsHeaders,
@@ -13,6 +13,7 @@ import {
   takeToken
 } from "@flagstage/forms";
 
+import { brandNow } from "../../../../src/brand";
 import { database } from "../../../../src/guard";
 import { hostsFor } from "../../../../src/site-hosts";
 
@@ -76,7 +77,7 @@ export async function POST(
     const letter = submissionLetter(form.name, stored);
     await sendEmail({
       region,
-      from: config.MAIL_FROM,
+      from: mailFrom(config.MAIL_FROM, await brandNow()),
       to: recipients,
       subject: letter.subject,
       text: letter.text

@@ -30,7 +30,8 @@ test("a non-admin cannot open admin", async ({ page }) => {
     "/admin/accounts",
     "/admin/settings",
     "/admin/settings/importer",
-    "/admin/settings/editor"
+    "/admin/settings/editor",
+    "/admin/settings/brand"
   ]) {
     await page.goto(path);
     await expect(page).toHaveURL(/\/a\/harbor\/sites/);
@@ -77,7 +78,8 @@ test("saving caps and the hand-edit limit persists", async ({ page }) => {
     await expect(page.getByRole("navigation", { name: "Settings" }).getByRole("link")).toHaveText([
       "This install",
       "Importer",
-      "Editor"
+      "Editor",
+      "Branding"
     ]);
     await expect(page.getByLabel("Decision model")).toHaveValue(/claude-haiku-4-5/);
     await expect(page.getByRole("cell", { name: "Public website", exact: true })).toBeVisible();

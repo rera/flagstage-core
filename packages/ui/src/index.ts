@@ -1,5 +1,5 @@
 export { Alert } from "./alert";
-export { AppBrand } from "./app-brand";
+export { AppBrand, BrandMark } from "./app-brand";
 export { Badge } from "./badge";
 export { Button, buttonVariants } from "./button";
 export { Card } from "./card";

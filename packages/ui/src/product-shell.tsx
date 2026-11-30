@@ -16,12 +16,14 @@ function active(pathname: string, href: string) {
 export function ProductShell({
   name,
   logoSrc,
+  showName,
   links,
   trailing,
   children
 }: {
   name: string;
   logoSrc?: string | null;
+  showName?: boolean;
   links: ShellLink[];
   trailing?: ReactNode;
   children: ReactNode;
@@ -32,7 +34,7 @@ export function ProductShell({
     <div className="flex min-h-dvh flex-col bg-background">
       <header className="sticky top-0 z-sticky border-b border-border/80 bg-background">
         <div className="mx-auto flex h-[60px] max-w-[1280px] items-center gap-2 px-4 sm:gap-3 sm:px-5">
-          <AppBrand variant="header" name={name} logoSrc={logoSrc} />
+          <AppBrand variant="header" name={name} logoSrc={logoSrc} showName={showName} />
           <nav className="hidden items-center gap-0.5 md:flex" aria-label="Primary">
             {links.map((link) => (
               <a

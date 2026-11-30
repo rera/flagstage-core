@@ -1,5 +1,6 @@
 import { AppBrand, Card, t } from "@flagstage/ui";
 
+import { currentBrand } from "../../src/brand";
 import { SignInForm } from "../../src/sign-in-form";
 
 export default async function SignInPage({
@@ -8,6 +9,7 @@ export default async function SignInPage({
   searchParams: Promise<{ error?: string; reset?: string }>;
 }) {
   const params = await searchParams;
+  const brand = await currentBrand();
   return (
     <div
       id="content"
@@ -20,10 +22,17 @@ export default async function SignInPage({
       <Card className="relative w-full max-w-md p-6 shadow-[0_12px_40px_rgba(17,22,32,0.08)] sm:p-8">
         <div className="flex flex-col gap-6">
           <div className="flex flex-col items-center gap-3 text-center">
-            <AppBrand variant="auth" />
+            <AppBrand
+              variant="auth"
+              name={brand.name}
+              logoSrc={brand.logoUrl}
+              showName={brand.showName}
+            />
             <div className="space-y-2">
               <h1 className="text-2xl font-semibold tracking-tight">{t("nav.signIn")}</h1>
-              <p className="text-sm text-balance text-muted-foreground">{t("signIn.description")}</p>
+              <p className="text-sm text-balance text-muted-foreground">
+                {t("signIn.description")}
+              </p>
             </div>
           </div>
           <SignInForm failed={Boolean(params.error)} sent={Boolean(params.reset)} />

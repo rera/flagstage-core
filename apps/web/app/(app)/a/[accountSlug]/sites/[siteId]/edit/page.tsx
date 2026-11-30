@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 
-import { Alert, Button, FlagstageMark, Textarea, t } from "@flagstage/ui";
+import { Alert, BrandMark, Button, Textarea, t } from "@flagstage/ui";
 import { can } from "@flagstage/core";
 import { changeRequest, importRun, message, site, snapshot, thread } from "@flagstage/db";
 
@@ -12,6 +12,7 @@ import {
   sendMessageAction,
   undoEditAction
 } from "../../../../../../../src/actions";
+import { currentBrand } from "../../../../../../../src/brand";
 import { BrowserFrame } from "../../../../../../../src/browser-frame";
 import { SchedulePanel } from "../../../../../../../src/schedule-form";
 import { database, requireSite } from "../../../../../../../src/guard";
@@ -23,12 +24,15 @@ type Report = {
   publishChecks?: Array<{ page: string; kind: string; detail: string }>;
 };
 
-function Thinking({ label }: { label: string }) {
+function Thinking({ label, logoSrc }: { label: string; logoSrc: string | null }) {
   return (
     <div className="mb-4 flex gap-3">
-      <span className="grid size-[30px] shrink-0 place-items-center overflow-hidden rounded-[9px] bg-[#14161a]">
-        <FlagstageMark className="size-7" />
-      </span>
+      <BrandMark
+        logoSrc={logoSrc}
+        background="bg-[#14161a]"
+        className="size-[30px] rounded-[9px]"
+        markClassName="size-7"
+      />
       <p className="thinking-label pt-1 text-[14.5px] font-medium">{label}</p>
     </div>
   );
@@ -73,6 +77,7 @@ export default async function SitePage({
 }) {
   const { accountSlug, siteId } = await params;
   const query = await searchParams;
+  const brand = await currentBrand();
   const { principal, site: found } = await requireSite(accountSlug, siteId);
   if (
     !can(principal, "site.edit", { accountId: found.accountId, siteId: found.id }) &&
@@ -228,7 +233,7 @@ export default async function SitePage({
             ) : null}
             {working ? (
               <>
-                <Thinking label={t("chat.working")} />
+                <Thinking label={t("chat.working")} logoSrc={brand.logoUrl} />
                 <Steps items={[{ id: "draft", label: "Updating the draft", state: "active" }]} />
               </>
             ) : null}
@@ -241,9 +246,12 @@ export default async function SitePage({
                 return (
                   <div key={item.id} className={you ? "mb-4 flex justify-end" : "mb-4 flex gap-3"}>
                     {you ? null : (
-                      <span className="grid size-[30px] shrink-0 place-items-center rounded-[9px] bg-[#14161a]">
-                        <FlagstageMark className="size-7" />
-                      </span>
+                      <BrandMark
+                        logoSrc={brand.logoUrl}
+                        background="bg-[#14161a]"
+                        className="size-[30px] rounded-[9px]"
+                        markClassName="size-7"
+                      />
                     )}
                     <p
                       className={
