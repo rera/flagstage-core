@@ -224,6 +224,7 @@ export async function createAccountAction(formData: FormData) {
 
 export async function acceptInviteAction(formData: FormData) {
   const session = await requireSession();
+  if ((await loadGrants(database(), session.user.id)).disabled) redirect("/no-access");
   const invite = await acceptInvitation(
     database(),
     String(formData.get("token") ?? ""),

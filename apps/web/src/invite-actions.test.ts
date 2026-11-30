@@ -77,8 +77,21 @@ function form(fields: Record<string, string>) {
 describe("accepting an invitation", () => {
   beforeEach(() => {
     mocks.accept.mockReset();
+    mocks.grants.mockResolvedValue({ orgRole: "none", memberships: [], siteGrants: [] });
     mocks.session = { user: { id: "invitee", email: "mia@example.com", name: "Mia" } };
     mocks.rows = [{ slug: "acme" }];
+  });
+
+  it("does not let a disabled user accept", async () => {
+    mocks.grants.mockResolvedValue({
+      orgRole: "none",
+      disabled: true,
+      memberships: [],
+      siteGrants: []
+    });
+    const to = await outcome(() => acceptInviteAction(form({ token: "tok" })));
+    expect(to).toBe("/no-access");
+    expect(mocks.accept).not.toHaveBeenCalled();
   });
 
   it("only needs a session, so a user with no access yet can accept", async () => {
