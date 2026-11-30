@@ -478,7 +478,7 @@ A `runImport` call takes `existingPlugins`, the site's current config. An entry 
 | `search`        | Search        | A search box over an index built at publish, native or in Algolia                                            |
 | `images`        | Images        | Responsive `srcset`, width and height, lazy loading, and image rehosting                                     |
 | `feeds`         | Feeds         | `chrome.json` and per-type JSON feeds for an outside front end                                               |
-| `seo`           | SEO           | Sitemaps per collection and a news sitemap, robots.txt, canonical links, JSON-LD, noindex on other hosts     |
+| `seo`           | SEO           | Titles, descriptions, share tags, canonical links, JSON-LD, sitemaps, robots.txt, noindex on other hosts     |
 | `redirects`     | Redirects     | Per-site exact and wildcard redirects, gone pages, custom 404 and 410 pages, a 301 when a page moves         |
 | `origin-routes` | Origin routes | Selected paths, such as `/app/*`, that stay on an existing app origin                                        |
 
@@ -612,14 +612,11 @@ Feeds publishes the site's navigation, footer, and alerts as `_content/chrome.js
 
 ### SEO
 
-SEO keeps search indexing intact when a site moves to Flagstage. It needs one setting to be useful: `origin`, the address of the live site, such as `https://www.example.com`. Discovery sets it from the canonical links of the imported pages (the home page's, or else the origin most pages name), or from the address the site was imported from, and sets `productionHosts` to that host. Edit both on the plugin's page.
+SEO is part of Core and runs for every site. See [SEO](seo.md) for what a page gets, how an import keeps and fills tags, the settings, and how sitemaps stay valid at 50,000 pages and more. The plugin is the site's settings for it (`origin` is the site's primary domain), the import's discovery of that address, and the editor's `seo_get_page` and `seo_set_page` tools. The work itself is in `packages/plugins/src/seo/`, shared by the import step and the build, so it does not depend on a site having an entry. It is on without one, and `"enabled": false` turns it off.
 
-- Sitemaps are built from the pages of each build, so a publish regenerates them. `sitemap.xml` is an index. Each collection has its own file, `sitemap-{collection}.xml`, split at 50,000 URLs. A collection is the first part of the address (`groupBy` `path`) or the page's section (`section`). A page is left out when it has `noindex` or a canonical link that names another page. The site's own `404.html` and `410.html` are left out too.
-- The news sitemap, `news-sitemap.xml`, lists NewsArticle pages dated within `newsMaxAgeDays` (default 2), in the Google News format. A page is a NewsArticle when its JSON-LD says so, or when a `schemas` rule says so.
-- `robots.txt` allows crawling, lists `disallow` paths, and names the sitemap. A site that has its own `robots.txt` keeps it.
-- A canonical link is added to a page that has none, from `origin` and the page's address.
-- JSON-LD is added when the page does not already carry that type. `schemas` maps an address pattern to `Article`, `NewsArticle`, `BlogPosting`, `Event`, or `Person`, such as `{ "match": "/events/*", "type": "Event" }`. Without a rule, a page with `og:type` article is an Article and `profile` is a Person. Article data comes from the page's title, description, image, dates, section, tags, and `article:author`. An Event needs a start date, from `event:start_time` or the page's first `<time datetime>`, and reads `event:end_time` and `event:location`. A Person reads `profile:first_name` and `profile:last_name`. BreadcrumbList is built from the page's address, so the names of folders come from the path.
-- Every host that is not the live host or in `productionHosts` sends `X-Robots-Tag: noindex, nofollow`. Until `origin` or `productionHosts` is set, every host sends it. Turn it off with `noindexOtherHosts`.
+- Discovery sets `origin` from the canonical links of the imported pages (the home page's, or else the origin most pages name), or from the address the site was imported from, and sets `productionHosts` to that host.
+- The build hooks are `index` (each page's robots, canonical, and JSON-LD types), `transform` (the head tags), `generate` (`sitemap.xml`, `news-sitemap.xml`, and `robots.txt`), and `edge` (the noindex header).
+- Settings an earlier SEO entry held keep their meaning. `groupBy` now defaults to `auto`, so a site gets one `sitemap.xml` until it passes the protocol's limit.
 
 ### Redirects
 

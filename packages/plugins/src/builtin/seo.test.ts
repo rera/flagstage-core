@@ -90,8 +90,22 @@ describe("sitemaps", () => {
     "404.html": doc("", "<h1>Not found</h1>")
   };
 
-  it("lists only pages that can be indexed, one sitemap per first path segment, under an index", () => {
+  it("lists only pages that can be indexed, in one sitemap by default", () => {
     const { files } = build({ origin: ORIGIN, news: false }, pages);
+    const urls = locs(files.get("sitemap.xml") ?? "");
+    expect(urls).toEqual([
+      `${ORIGIN}/events/open/`,
+      `${ORIGIN}/`,
+      `${ORIGIN}/self/`,
+      `${ORIGIN}/story/one/`,
+      `${ORIGIN}/story/two/`
+    ]);
+    expect(files.get("sitemap.xml")).toContain("<urlset");
+    expect([...files.keys()].filter((path) => path.startsWith("sitemap-"))).toEqual([]);
+  });
+
+  it("can write one sitemap per first path segment under an index", () => {
+    const { files } = build({ origin: ORIGIN, groupBy: "path", news: false }, pages);
     expect(locs(files.get("sitemap.xml") ?? "")).toEqual([
       `${ORIGIN}/sitemap-events.xml`,
       `${ORIGIN}/sitemap-pages.xml`,
@@ -114,6 +128,7 @@ describe("sitemaps", () => {
 
   it("can split by section instead", () => {
     const { files } = build({ origin: ORIGIN, groupBy: "section", news: false }, pages);
+    expect(files.get("sitemap.xml")).toContain("<sitemapindex");
     expect(files.has("sitemap-gardening.xml")).toBe(true);
     expect(locs(files.get("sitemap-gardening.xml") ?? "")).toHaveLength(2);
   });
@@ -123,7 +138,7 @@ describe("sitemaps", () => {
       { origin: ORIGIN, news: false },
       { "a&b/index.html": article("Amp", "2026-03-04T05:06:07Z") }
     );
-    const xml = files.get("sitemap-a-b.xml") ?? "";
+    const xml = files.get("sitemap.xml") ?? "";
     expect(xml).toMatch(
       /^<\?xml version="1.0" encoding="UTF-8"\?>\n<urlset xmlns="http:\/\/www.sitemaps.org\/schemas\/sitemap\/0.9">/
     );
@@ -164,21 +179,20 @@ describe("sitemaps", () => {
   });
 
   it("is rebuilt from the pages of each build, so a newly published page appears and a removed one goes", () => {
-    const first = build({ origin: ORIGIN, news: false }, { "a/index.html": doc("") });
-    const second = build(
-      { origin: ORIGIN, news: false },
-      { "a/index.html": doc(""), "b/index.html": doc("") }
-    );
-    const third = build({ origin: ORIGIN, news: false }, { "b/index.html": doc("") });
-    expect(first.files.has("sitemap-b.xml")).toBe(false);
-    expect(second.files.has("sitemap-b.xml")).toBe(true);
-    expect(third.files.has("sitemap-a.xml")).toBe(false);
+    const settings = { origin: ORIGIN, news: false };
+    const first = build(settings, { "a/index.html": doc("") });
+    const second = build(settings, { "a/index.html": doc(""), "b/index.html": doc("") });
+    const third = build(settings, { "b/index.html": doc("") });
+    const listed = (built: Built) => locs(built.files.get("sitemap.xml") ?? "");
+    expect(listed(first)).toEqual([`${ORIGIN}/a/`]);
+    expect(listed(second)).toEqual([`${ORIGIN}/a/`, `${ORIGIN}/b/`]);
+    expect(listed(third)).toEqual([`${ORIGIN}/b/`]);
   });
 
   it("writes no sitemap without the live address, because a sitemap needs absolute URLs", () => {
     const { files } = build({}, { "a/index.html": doc("") });
     expect(files.has("sitemap.xml")).toBe(false);
-    expect(files.get("robots.txt")).not.toContain("Sitemap:");
+    expect(files.has("robots.txt")).toBe(false);
   });
 });
 
@@ -206,7 +220,13 @@ describe("news sitemap", () => {
     expect(xml).toContain("<news:language>en</news:language>");
     expect(xml).toContain("<news:title>New</news:title>");
     expect(xml).toMatch(/<news:publication_date>\d{4}-\d\d-\d\dT/);
+    expect(files.get("robots.txt")).toContain(`Sitemap: ${ORIGIN}/news-sitemap.xml`);
+  });
+
+  it("is listed in the sitemap index when the site writes one", () => {
+    const { files } = build({ origin: ORIGIN, groupBy: "path" }, pages);
     expect(locs(files.get("sitemap.xml") ?? "")).toContain(`${ORIGIN}/news-sitemap.xml`);
+    expect(files.get("robots.txt")).not.toContain("news-sitemap");
   });
 
   it("takes the pages a schema rule calls NewsArticle, and a longer window", () => {
@@ -463,9 +483,10 @@ describe("structured data", () => {
   });
 
   it("writes no breadcrumbs for the home page, and none when they are off", () => {
-    expect(
-      ldBlocks(build({ origin: ORIGIN }, { "index.html": doc("") }).pages.get("index.html") ?? "")
-    ).toEqual([]);
+    const home = ldBlocks(
+      build({ origin: ORIGIN }, { "index.html": doc("") }).pages.get("index.html") ?? ""
+    );
+    expect(home.map((block) => block["@type"])).toEqual(["WebSite"]);
     const off = build({ origin: ORIGIN, breadcrumbs: false }, { "a/b/index.html": doc("") });
     expect(ldBlocks(off.pages.get("a/b/index.html") ?? "")).toEqual([]);
   });
@@ -537,9 +558,8 @@ describe("noindex on other hosts", () => {
     });
   });
 
-  it("sends noindex everywhere until a production host is set", () => {
-    const { rules } = build({}, {});
-    expect(rules[0]).toMatchObject({ unlessHosts: [] });
+  it("sends nothing until a production host is set, because no host is known to be the live one", () => {
+    expect(build({}, {}).rules).toEqual([]);
   });
 
   it("can be turned off", () => {

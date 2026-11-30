@@ -180,7 +180,8 @@ describe("publish makes responsive, modern images for every site", () => {
     expect(edited.built.diff.changed).toEqual(["about/index.html"]);
     expect(variantsOf(edited.manifest.files)).toEqual(variants);
     expect(edited.manifest.files["index.html"]).toBe(first.manifest.files["index.html"]);
-    expect(store.puts.filter((key) => key.startsWith("blobs/"))).toHaveLength(1);
+    // The edited page's source, and the page built from it. No image file is made again.
+    expect(store.puts.filter((key) => key.startsWith("blobs/"))).toHaveLength(2);
 
     store.reset();
     const added = await publish(
@@ -263,7 +264,10 @@ describe("publish makes responsive, modern images for every site", () => {
     const out = await publish(store, "off", {
       "index.html": source,
       "assets/hero.jpg": hero,
-      [PLUGINS_PATH]: JSON.stringify({ version: 1, plugins: { images: { enabled: false } } })
+      [PLUGINS_PATH]: JSON.stringify({
+        version: 1,
+        plugins: { images: { enabled: false }, seo: { enabled: false } }
+      })
     });
     expect(await out.text("index.html")).toBe(source);
     expect(variantsOf(out.manifest.files)).toEqual([]);

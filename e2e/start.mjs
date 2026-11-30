@@ -137,9 +137,14 @@ const fixture = createServer((_req, res) => {
   }
   if (path.startsWith("/api/scores/")) {
     const ok =
-      _req.headers.origin === "https://www.example.com" && _req.headers["x-api-key"] === "e2e-admin-key";
+      _req.headers.origin === "https://www.example.com" &&
+      _req.headers["x-api-key"] === "e2e-admin-key";
     res.writeHead(ok ? 200 : 403, { "content-type": "application/json" });
-    res.end(JSON.stringify(ok ? { event: path.split("/").pop(), results: ["Item A"] } : { error: "forbidden" }));
+    res.end(
+      JSON.stringify(
+        ok ? { event: path.split("/").pop(), results: ["Item A"] } : { error: "forbidden" }
+      )
+    );
     return;
   }
   if (path !== "/") {
@@ -317,7 +322,9 @@ function storyLinks(from, to) {
   const rows = [];
   for (let n = to; n >= from; n -= 1) {
     const id = String(n).padStart(2, "0");
-    rows.push(`<li><a href="/story/${id}">Story ${id}</a> <time datetime="${storyDay(n)}">${storyDay(n)}</time></li>`);
+    rows.push(
+      `<li><a href="/story/${id}">Story ${id}</a> <time datetime="${storyDay(n)}">${storyDay(n)}</time></li>`
+    );
   }
   return rows.join("");
 }
@@ -329,22 +336,53 @@ const stories = createServer((req, res) => {
     res.end(body);
   };
   if (url.pathname === "/") {
-    return send(200, storiesPage("Stories home", `<main><h1>Stories home</h1><nav aria-label="Archive"><ul>${storyLinks(1, storyCount)}</ul></nav></main>`));
+    return send(
+      200,
+      storiesPage(
+        "Stories home",
+        `<main><h1>Stories home</h1><nav aria-label="Archive"><ul>${storyLinks(1, storyCount)}</ul></nav></main>`
+      )
+    );
   }
   if (url.pathname === "/stories/all") {
     const offset = Math.max(0, Number(url.searchParams.get("offset") ?? "0") || 0);
     const high = storyCount - offset;
-    const pager = [1, 2, 3].map((n) => `<a href="/stories/all${n === 1 ? "" : `?offset=${(n - 1) * 12}`}">${n}</a>`).join("");
-    return send(200, storiesPage("All stories", `<main><h1>All stories</h1><ul>${storyLinks(Math.max(1, high - 11), high)}</ul><nav class="pagination">${pager}</nav></main>`));
+    const pager = [1, 2, 3]
+      .map((n) => `<a href="/stories/all${n === 1 ? "" : `?offset=${(n - 1) * 12}`}">${n}</a>`)
+      .join("");
+    return send(
+      200,
+      storiesPage(
+        "All stories",
+        `<main><h1>All stories</h1><ul>${storyLinks(Math.max(1, high - 11), high)}</ul><nav class="pagination">${pager}</nav></main>`
+      )
+    );
   }
   const story = /^\/story\/(\d\d)$/.exec(url.pathname);
   if (story) {
     const n = Number(story[1]);
-    const ld = JSON.stringify({ "@type": "NewsArticle", headline: `Story ${story[1]}`, datePublished: storyDay(n) });
-    return send(200, storiesPage(`Story ${story[1]}`, `<main><article><h1>Story ${story[1]}</h1><p>Story ${story[1]} tells one visit.</p></article></main>`, `<script type="application/ld+json">${ld}</script>`));
+    const ld = JSON.stringify({
+      "@type": "NewsArticle",
+      headline: `Story ${story[1]}`,
+      datePublished: storyDay(n)
+    });
+    return send(
+      200,
+      storiesPage(
+        `Story ${story[1]}`,
+        `<main><article><h1>Story ${story[1]}</h1><p>Story ${story[1]} tells one visit.</p></article></main>`,
+        `<script type="application/ld+json">${ld}</script>`
+      )
+    );
   }
   if (url.pathname === "/watch") {
-    return send(200, storiesPage("Watch", `<main><h1>Watch</h1><p>The venue tour.</p><iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Venue tour" allowfullscreen></iframe></main>`));
+    return send(
+      200,
+      storiesPage(
+        "Watch",
+        `<main><h1>Watch</h1><p>The venue tour.</p><iframe width="560" height="315" src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="Venue tour" allowfullscreen></iframe></main>`
+      )
+    );
   }
   return send(404, "not found", "text/plain");
 });
@@ -413,6 +451,71 @@ const images = createServer((req, res) => {
   res.end(body);
 });
 await new Promise((resolve) => images.listen(Number(imagesPort), "127.0.0.1", resolve));
+
+const seoPort = process.env.E2E_SEO_PORT ?? "4007";
+const seoLive = "https://harbor.example.com";
+const seoLd = JSON.stringify({
+  "@context": "https://schema.org",
+  "@type": "NewsArticle",
+  headline: "Ferry timetable changes",
+  datePublished: "2026-03-01"
+});
+
+function seoPage(head, main) {
+  return `<!doctype html><html lang="en"><head>${head}</head><body><header><a href="/">Harbor</a> <a href="/visit/hours">Hours</a> <a href="/news/ferry-changes">News</a> <a href="/private">Private</a></header>${main}<footer>Harbor footer</footer></body></html>`;
+}
+
+// A site written before SEO was a default. The home page names its live address, one page has every tag of its own, one has none, and one is hidden from search.
+const seoPages = new Map([
+  [
+    "/",
+    seoPage(
+      `<title>Acme Harbor</title><link rel="canonical" href="${seoLive}/">`,
+      `<main><h1>Acme Harbor</h1><p>Ferries, moorings, and a fish market on the quay since 1904.</p></main>`
+    )
+  ],
+  [
+    "/visit/hours",
+    seoPage(
+      "",
+      `<main><h1>Harbor hours</h1><p>The harbor opens at six every morning, and the first ferry leaves for the island at seven sharp.</p></main>`
+    )
+  ],
+  [
+    "/news/ferry-changes",
+    seoPage(
+      `<title>Ferry changes | Acme Harbor</title><meta name="description" content="The island ferry moves to a winter timetable."><link rel="canonical" href="${seoLive}/news/ferry-changes/"><meta property="og:type" content="article"><meta property="article:published_time" content="2026-03-01">\n<script type="application/ld+json">${seoLd}</script>`,
+      `<main><article><h1>Ferry timetable changes</h1><p>From March the island ferry leaves one hour later on weekdays, and twice on Saturdays.</p></article></main>`
+    )
+  ],
+  [
+    "/private",
+    seoPage(
+      '<title>Private</title><meta name="robots" content="noindex">',
+      `<main><h1>Private</h1><p>Staff only notes, kept out of search engines on purpose.</p></main>`
+    )
+  ]
+]);
+
+const seoSource = createServer((req, res) => {
+  const path = new URL(req.url ?? "/", "http://127.0.0.1").pathname.replace(/(.)\/+$/, "$1");
+  if (path === "/sitemap.xml") {
+    res.writeHead(200, { "content-type": "application/xml" });
+    res.end(
+      `<urlset>${[...seoPages.keys()].map((key) => `<url><loc>http://127.0.0.1:${seoPort}${key}</loc></url>`).join("")}</urlset>`
+    );
+    return;
+  }
+  const body = seoPages.get(path);
+  if (!body) {
+    res.writeHead(404, { "content-type": "text/plain" });
+    res.end("not found");
+    return;
+  }
+  res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  res.end(body);
+});
+await new Promise((resolve) => seoSource.listen(Number(seoPort), "127.0.0.1", resolve));
 
 const embedsPort = process.env.E2E_EMBEDS_PORT ?? "4006";
 
@@ -548,6 +651,7 @@ function shutdown(code) {
   corpus.close();
   stories.close();
   images.close();
+  seoSource.close();
   embeds.close();
   wordpress.close();
   for (const child of children) child.kill("SIGTERM");

@@ -115,10 +115,8 @@ describe("import HTML steps", () => {
     expect(out.pages[0]).toBe(original.pages[0]);
   });
 
-  it("runs the image step first, and includes the embed step", () => {
-    const ids = IMPORT_HTML_STEPS.map((step) => step.id);
-    expect(ids[0]).toBe("images");
-    expect(ids).toContain("embeds");
+  it("runs the image step, then the embed step, then the SEO step", () => {
+    expect(IMPORT_HTML_STEPS.map((step) => step.id)).toEqual(["images", "embeds", "seo"]);
   });
 });
 
