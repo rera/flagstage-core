@@ -88,7 +88,8 @@ async function redirectTarget(host, path, qs) {
     }
   }
   try {
-    return await kvsHandle.get(host + path);
+    var plain = await kvsHandle.get(host + path);
+    return plain;
   } catch (err) {
     return "";
   }
@@ -96,7 +97,8 @@ async function redirectTarget(host, path, qs) {
 
 async function kvGet(key) {
   try {
-    return (await kvsHandle.get(key)) || "";
+    var value = await kvsHandle.get(key);
+    return value || "";
   } catch (err) {
     return "";
   }
@@ -123,7 +125,8 @@ function matchesOrigin(pattern, path) {
 }
 
 async function routeToOrigin(request, host, path) {
-  var routes = parseList(await kvGet("@o:" + host));
+  var storedRoutes = await kvGet("@o:" + host);
+  var routes = parseList(storedRoutes);
   for (var i = 0; i < routes.length; i++) {
     var route = routes[i];
     if (!route || typeof route.p !== "string" || typeof route.d !== "string") continue;
@@ -221,7 +224,8 @@ async function applyEdge(flags, host, path, qs, rawPath) {
   var trimmed = trimSlash(path);
   var raw;
   if (flags.indexOf("r") !== -1) {
-    var exact = storedRedirect(await kvGet("@r:" + host + trimmed), null, qs);
+    var storedExact = await kvGet("@r:" + host + trimmed);
+    var exact = storedRedirect(storedExact, null, qs);
     if (exact) return { response: exact };
   }
   if (flags.indexOf("p") !== -1) {
@@ -233,7 +237,8 @@ async function applyEdge(flags, host, path, qs, rawPath) {
     if (raw) return { uri: raw };
   }
   if (flags.indexOf("q") === -1) return null;
-  var rules = parseList(await kvGet("@q:" + host + trimmed));
+  var storedRules = await kvGet("@q:" + host + trimmed);
+  var rules = parseList(storedRules);
   var pairs = queryPairs(qs);
   for (var i = 0; i < rules.length; i++) {
     var rule = rules[i];
