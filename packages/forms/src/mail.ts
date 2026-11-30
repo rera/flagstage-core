@@ -19,6 +19,17 @@ export function submissionLetter(
   };
 }
 
+/**
+ * Logs why a send failed without the message text, which SES fills with the
+ * identities it rejected, so no address reaches the logs.
+ */
+export function logMailFailure(error: unknown): void {
+  const detail = error as { name?: unknown; $metadata?: { httpStatusCode?: unknown } } | null;
+  const name = typeof detail?.name === "string" ? detail.name : "Error";
+  const status = detail?.$metadata?.httpStatusCode;
+  console.error(`mail: send failed (${name}${typeof status === "number" ? ` ${status}` : ""})`);
+}
+
 export async function sendEmail(input: {
   region: string;
   from: string;

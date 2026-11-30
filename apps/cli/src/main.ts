@@ -11,7 +11,7 @@ import {
   mailFrom
 } from "@flagstage/config";
 import { loadBrand } from "@flagstage/core";
-import { sendEmail } from "@flagstage/forms";
+import { logMailFailure, sendEmail } from "@flagstage/forms";
 import { createDb, pgConnectionConfig } from "@flagstage/db";
 import { defaultFetch, dryRun, formatDryRun } from "@flagstage/importer";
 import { createBlobStore } from "@flagstage/storage";
@@ -199,7 +199,7 @@ try {
         subject: `Your new ${brand.name} password`,
         text,
         html: brandedEmailHtml({ brand, origin: config.APP_URL, text })
-      }).catch(() => undefined);
+      }).catch(logMailFailure);
     }
     console.log(`password: ${reset.password}`);
   } else if (parsed.kind === "site-export") {

@@ -34,7 +34,7 @@ import {
   type Principal
 } from "@flagstage/core";
 import { importRun, message, site, thread, user } from "@flagstage/db";
-import { sendEmail } from "@flagstage/forms";
+import { logMailFailure, sendEmail } from "@flagstage/forms";
 import { approveImport, getImporter } from "@flagstage/importer";
 import { startImport, startTurn } from "./dispatch";
 import { createBlobStore, livePrefix } from "@flagstage/storage";
@@ -107,7 +107,7 @@ async function deliver(
     subject: subject(brand.name),
     text: body,
     html: brandedEmailHtml({ brand, origin: config.APP_URL, text: body })
-  }).catch(() => undefined);
+  }).catch(logMailFailure);
 }
 
 function appUrl() {
