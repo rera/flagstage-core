@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
+
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { publishRun, site, type Database } from "@flagstage/db";
+import { changeRequest, publishRun, site, snapshot, thread, type Database } from "@flagstage/db";
 import { MemoryBlobStore } from "@flagstage/storage";
 
 import { testDatabase } from "./test-database";
@@ -11,6 +13,7 @@ const state = vi.hoisted(() => ({
   lines: [] as Array<{ level: string; fields: Record<string, unknown>; message?: string }>,
   hostMap: vi.fn(),
   approveImport: vi.fn(),
+  approveChange: vi.fn(),
   edgeRedirects: vi.fn()
 }));
 
@@ -24,7 +27,7 @@ vi.mock("./publish-edge", () => ({
   invalidateLive: async () => undefined
 }));
 vi.mock("@flagstage/importer", () => ({ approveImport: state.approveImport }));
-vi.mock("@flagstage/agent", () => ({ approveChange: vi.fn() }));
+vi.mock("@flagstage/agent", () => ({ approveChange: state.approveChange }));
 vi.mock("@flagstage/storage", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@flagstage/storage")>()),
   createBlobStore: () => new MemoryBlobStore()
@@ -55,6 +58,36 @@ async function settled(siteId: string) {
   throw new Error("the publish never ended");
 }
 
+async function importSnapshot(siteId: string) {
+  const id = randomUUID();
+  await state.db
+    .insert(snapshot)
+    .values({ id, siteId, kind: "import", storagePrefix: `sites/${id}/` });
+  return id;
+}
+
+/** A second site in the same database, with a snapshot and a change request of its own. */
+async function otherSite(accountId: string) {
+  const siteId = randomUUID();
+  await state.db
+    .insert(site)
+    .values({ id: siteId, accountId, name: "Other", slug: "other", status: "live" });
+  const snapshotId = await importSnapshot(siteId);
+  const threadId = randomUUID();
+  await state.db.insert(thread).values({ id: threadId, siteId, title: "Edits" });
+  const changeRequestId = randomUUID();
+  await state.db.insert(changeRequest).values({
+    id: changeRequestId,
+    threadId,
+    siteId,
+    status: "ready",
+    sourceSnapshotId: snapshotId,
+    resultSnapshotId: snapshotId,
+    summary: "Change the title"
+  });
+  return { snapshotId, changeRequestId };
+}
+
 async function siteStatus(siteId: string) {
   const rows = await state.db.select().from(site).where(eq(site.id, siteId)).limit(1);
   return rows[0]?.status;
@@ -64,6 +97,7 @@ beforeEach(() => {
   state.lines.length = 0;
   state.hostMap.mockReset().mockResolvedValue(undefined);
   state.edgeRedirects.mockReset().mockResolvedValue(undefined);
+  state.approveChange.mockReset();
   state.approveImport
     .mockReset()
     .mockResolvedValue({ ok: true, publicPrefix: "live/site/", checks: {} });
@@ -73,6 +107,7 @@ describe("a go-live publish", () => {
   it("returns once the run is recorded, then goes live in the background", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
+    const snapshotId = await importSnapshot(siteId);
     let release: () => void = () => undefined;
     state.approveImport.mockImplementation(
       () =>
@@ -84,7 +119,7 @@ describe("a go-live publish", () => {
     const queued = await requestPublish({
       siteId,
       kind: "go-live",
-      input: { snapshotId: "snap-1" },
+      input: { snapshotId },
       actorUserId: "user-1"
     });
 
@@ -100,7 +135,7 @@ describe("a go-live publish", () => {
     expect(run).toMatchObject({ status: "succeeded", step: null });
     expect(await siteStatus(siteId)).toBe("live");
     expect(state.approveImport).toHaveBeenCalledWith(
-      expect.objectContaining({ siteId, snapshotId: "snap-1", host: "docs.sites.example.com" })
+      expect.objectContaining({ siteId, snapshotId, host: "docs.sites.example.com" })
     );
     expect(state.hostMap).toHaveBeenCalledWith("docs.sites.example.com", "live/site/", siteId);
   });
@@ -108,17 +143,18 @@ describe("a go-live publish", () => {
   it("coalesces a double click into one publish", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
+    const snapshotId = await importSnapshot(siteId);
 
     const first = await requestPublish({
       siteId,
       kind: "go-live",
-      input: { snapshotId: "snap-1" },
+      input: { snapshotId },
       actorUserId: "user-1"
     });
     const second = await requestPublish({
       siteId,
       kind: "go-live",
-      input: { snapshotId: "snap-1" },
+      input: { snapshotId },
       actorUserId: "user-1"
     });
     const rows = await settled(siteId);
@@ -131,12 +167,13 @@ describe("a go-live publish", () => {
   it("fails the publish when the host mapping fails, and Retry runs it again", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
+    const snapshotId = await importSnapshot(siteId);
     state.hostMap.mockRejectedValueOnce(new Error("kvs: throttled"));
 
     await requestPublish({
       siteId,
       kind: "go-live",
-      input: { snapshotId: "snap-1" },
+      input: { snapshotId },
       actorUserId: "user-1"
     });
     const [failed] = await settled(siteId);
@@ -151,7 +188,7 @@ describe("a go-live publish", () => {
     const retry = await requestPublish({
       siteId,
       kind: "go-live",
-      input: { snapshotId: "snap-1" },
+      input: { snapshotId },
       actorUserId: "user-1"
     });
     const rows = await settled(siteId);
@@ -164,12 +201,13 @@ describe("a go-live publish", () => {
   it("ends as blocked, not failed, when the publish checks refuse it", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
+    const snapshotId = await importSnapshot(siteId);
     state.approveImport.mockResolvedValue({ ok: false, publicPrefix: "live/site/", checks: {} });
 
     await requestPublish({
       siteId,
       kind: "go-live",
-      input: { snapshotId: "snap-1" },
+      input: { snapshotId },
       actorUserId: "user-1"
     });
     const [run] = await settled(siteId);
@@ -183,12 +221,13 @@ describe("a go-live publish", () => {
   it("says which phase stopped when something else throws", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
+    const snapshotId = await importSnapshot(siteId);
     state.edgeRedirects.mockRejectedValue(new Error("AccessDenied: arn:aws:kvs:secret"));
 
     await requestPublish({
       siteId,
       kind: "go-live",
-      input: { snapshotId: "snap-1" },
+      input: { snapshotId },
       actorUserId: "user-1"
     });
     const [run] = await settled(siteId);
@@ -202,11 +241,12 @@ describe("a go-live publish", () => {
   it("logs every phase with its duration and the site id", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
+    const snapshotId = await importSnapshot(siteId);
 
     await requestPublish({
       siteId,
       kind: "go-live",
-      input: { snapshotId: "snap-1" },
+      input: { snapshotId },
       actorUserId: "user-1"
     });
     await settled(siteId);
@@ -230,7 +270,7 @@ describe("a restore publish", () => {
     await requestPublish({
       siteId,
       kind: "go-live",
-      input: { snapshotId: "snap-1" },
+      input: { snapshotId: await importSnapshot(siteId) },
       actorUserId: "user-1"
     });
     await vi.waitFor(() => expect(state.hostMap).toHaveBeenCalled());
@@ -244,6 +284,32 @@ describe("a restore publish", () => {
     await settled(siteId);
 
     expect(refused).toEqual({ ok: false, reason: "busy" });
+  });
+});
+
+describe("a publish naming another site's version or change", () => {
+  it("fails without publishing it", async () => {
+    const { db, accountId, siteId } = await testDatabase({ status: "live" });
+    state.db = db;
+    const live = await importSnapshot(siteId);
+    await db.update(site).set({ currentSnapshotId: live }).where(eq(site.id, siteId));
+    const other = await otherSite(accountId);
+
+    for (const [kind, input] of [
+      ["go-live", { snapshotId: other.snapshotId }],
+      ["restore", { snapshotId: other.snapshotId }],
+      ["change", { changeRequestId: other.changeRequestId }]
+    ] as const) {
+      await requestPublish({ siteId, kind, input, actorUserId: "user-1" });
+      const rows = await settled(siteId);
+      expect(rows.find((row) => row.kind === kind)).toMatchObject({ status: "failed" });
+    }
+
+    expect(state.approveImport).not.toHaveBeenCalled();
+    expect(state.approveChange).not.toHaveBeenCalled();
+    expect(state.hostMap).not.toHaveBeenCalled();
+    const [after] = await db.select().from(site).where(eq(site.id, siteId));
+    expect(after?.currentSnapshotId).toBe(live);
   });
 });
 

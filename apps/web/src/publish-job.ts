@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 
 import { emitFailure, failureLogger, loadConfig } from "@flagstage/config";
-import { site, snapshot, type Database } from "@flagstage/db";
+import { changeRequest, site, snapshot, type Database } from "@flagstage/db";
 import { approveImport } from "@flagstage/importer";
 import { approveChange } from "@flagstage/agent";
 import {
@@ -61,9 +61,35 @@ async function updateHostMap(context: Context, prefix: string | undefined): Prom
   });
 }
 
+/**
+ * The snapshot and change request ids come from forms, and the code that
+ * publishes them looks them up by id alone. A run only publishes what belongs
+ * to its own site.
+ */
+async function snapshotOfSite(db: Database, siteId: string, snapshotId: string) {
+  const rows = await db
+    .select({ siteId: snapshot.siteId })
+    .from(snapshot)
+    .where(eq(snapshot.id, snapshotId))
+    .limit(1);
+  return rows[0]?.siteId === siteId;
+}
+
+async function changeOfSite(db: Database, siteId: string, changeRequestId: string) {
+  const rows = await db
+    .select({ siteId: changeRequest.siteId })
+    .from(changeRequest)
+    .where(eq(changeRequest.id, changeRequestId))
+    .limit(1);
+  return rows[0]?.siteId === siteId;
+}
+
 async function goLive(context: Context): Promise<PublishOutcome> {
   const { db, step, found, host } = context;
   const snapshotId = context.input.snapshotId ?? "";
+  if (!(await snapshotOfSite(db, found.id, snapshotId))) {
+    return { status: "failed", error: t("publish.changed") };
+  }
   const config = loadConfig();
   await step("edge-redirects", () => publishEdgeRedirects(found.id, host));
   const published = await approveImport({
@@ -140,7 +166,9 @@ async function publishDraft(context: Context): Promise<PublishOutcome> {
 async function publishChange(context: Context): Promise<PublishOutcome> {
   const { db, step, found, host, run } = context;
   const changeRequestId = context.input.changeRequestId ?? "";
-  if (!run.actorUserId) return { status: "failed", error: t("publish.changed") };
+  if (!run.actorUserId || !(await changeOfSite(db, found.id, changeRequestId))) {
+    return { status: "failed", error: t("publish.changed") };
+  }
   const config = loadConfig();
   await step("edge-redirects", () => publishEdgeRedirects(found.id, host));
   const published = await approveChange({
@@ -164,6 +192,9 @@ async function publishChange(context: Context): Promise<PublishOutcome> {
 async function restoreVersion(context: Context): Promise<PublishOutcome> {
   const { db, step, found, host, run } = context;
   const snapshotId = context.input.snapshotId ?? "";
+  if (!(await snapshotOfSite(db, found.id, snapshotId))) {
+    return { status: "failed", error: t("publish.changed") };
+  }
   const store = createBlobStore(loadConfig());
   const rolled = await step("switch", () =>
     rollbackTo({
