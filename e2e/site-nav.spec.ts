@@ -193,11 +193,11 @@ test("plugins opens the forms screen", async ({ page }) => {
     .getByRole("link", { name: "Plugins" })
     .click();
   await expect(page).toHaveURL(/\/plugins$/);
-  await expect(page.getByRole("heading", { name: "Plugins", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Plugins", level: 1 })).toBeVisible();
   await expect(page.getByText("Submissions from forms on this site.")).toBeVisible();
   await page.getByRole("link", { name: /Submissions from forms on this site/ }).click();
   await expect(page).toHaveURL(/\/plugins\/forms$/);
-  await expect(page.getByRole("heading", { name: "Forms", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Forms", level: 1 })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Forms" }).getByRole("link")).toHaveText([
     "Submissions",
     "Settings"

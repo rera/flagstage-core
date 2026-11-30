@@ -51,7 +51,7 @@ test("old forms url redirects into the plugin", async ({ page }) => {
 
   await page.goto(`${site}/forms`);
   await expect(page).toHaveURL(/\/plugins\/forms$/);
-  await expect(page.getByRole("heading", { name: "Forms", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Forms", level: 1 })).toBeVisible();
   await expect(page.getByText("Where forms come from")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "No form submissions" })).toHaveCount(0);
   await revealNav(page);
@@ -188,7 +188,7 @@ test("writes plugin screenshots", async ({ browser }, testInfo) => {
   await still(page, "overview");
 
   await page.goto(`${site}/plugins`);
-  await expect(page.getByRole("heading", { name: "Plugins", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Plugins", level: 1 })).toBeVisible();
   await still(page, "plugins-list");
 
   await page.goto(`${site}/plugins/forms`);

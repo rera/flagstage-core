@@ -118,7 +118,7 @@ test("alerts are added on the Schedule page, show on the live site, and end with
 
   await open(page, `${siteBase}/schedule`);
   await expect(
-    page.getByRole("heading", { name: "Schedule", level: 2, exact: true })
+    page.getByRole("heading", { name: "Schedule", level: 1, exact: true })
   ).toBeVisible();
   await expect(page.getByText("Nothing scheduled")).toBeVisible();
 
@@ -252,7 +252,7 @@ test("a viewer sees the schedule but cannot add, change, or end an alert", async
   await signIn(page, "riley.chen@example.com");
   await open(page, schedule);
   await expect(
-    page.getByRole("heading", { name: "Schedule", level: 2, exact: true })
+    page.getByRole("heading", { name: "Schedule", level: 1, exact: true })
   ).toBeVisible();
   await expect(page.locator("li").getByText(message)).toBeVisible();
   await expect(page.getByRole("button", { name: "Add alert" })).toHaveCount(0);
