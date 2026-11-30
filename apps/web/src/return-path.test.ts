@@ -3,7 +3,12 @@ import { describe, expect, it } from "vitest";
 import { safeReturnPath, signInHref } from "./return-path";
 
 describe("safeReturnPath", () => {
-  it.each(["/invitations/abc123", "/a/acme/sites?tab=people", "/sites#top"])("keeps %s", (path) => {
+  it.each([
+    "/invitations/abc123",
+    "/a/acme/sites?tab=people",
+    "/sites#top",
+    "/%2F%2Fevil.example.org"
+  ])("keeps the same-origin path %s", (path) => {
     expect(safeReturnPath(path, "/fallback")).toBe(path);
   });
 
@@ -13,6 +18,8 @@ describe("safeReturnPath", () => {
     "/\\evil.example.org",
     "/\t/evil.example.org",
     "/\n/evil.example.org",
+    "/invitations/abc\r\nSet-Cookie: a=b",
+    "/invitations/abc\u0000",
     "invitations/abc",
     "javascript:alert(1)",
     ""
