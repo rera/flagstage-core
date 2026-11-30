@@ -52,6 +52,11 @@ jobs:
           node --check dist/cli.mjs
           node --check dist/lambda.js
           node dist/cli.mjs --help
+          # Publish signs key value store requests with SigV4a. The JavaScript signer
+          # registers itself when its module loads, so each bundle must contain it.
+          for bundle in dist/import.mjs dist/cli.mjs dist/lambda.js; do
+            grep -q 'signatureV4aContainer.SignatureV4a = ' "$bundle"
+          done
       - name: Publish dry run
         run: pnpm -r publish --dry-run --no-git-checks --access public
 

@@ -50,10 +50,11 @@ export default async function SiteOverviewPage({
   searchParams
 }: {
   params: Promise<{ accountSlug: string; siteId: string }>;
-  searchParams: Promise<{ retry?: string }>;
+  searchParams: Promise<{ error?: string; retry?: string }>;
 }) {
   const { accountSlug, siteId } = await params;
-  const refusal = retryRefusal((await searchParams).retry);
+  const query = await searchParams;
+  const refusal = retryRefusal(query.retry);
   const { principal, site: loaded } = await requireSite(accountSlug, siteId);
   const db = database();
   const found =
@@ -206,6 +207,9 @@ export default async function SiteOverviewPage({
       ) : null}
       {refusal ? <Alert variant="destructive">{refusal}</Alert> : null}
       {importing ? <ImportProgressPanel progress={progress} /> : null}
+      {query.error === "hostmap" ? (
+        <Alert variant="destructive">{t("sites.hostmapFailed")}</Alert>
+      ) : null}
       {found.status === "failed" ? (
         <Alert variant="destructive">{latest?.error || t("sites.failed")}</Alert>
       ) : null}
