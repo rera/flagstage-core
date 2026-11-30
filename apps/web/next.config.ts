@@ -19,6 +19,8 @@ const nextConfig: NextConfig = {
     "@flagstage/storage",
     "@flagstage/ui"
   ],
+  // Browser rendering loads Playwright when an import starts in this process.
+  serverExternalPackages: ["playwright-core"],
   poweredByHeader: false
 };
 

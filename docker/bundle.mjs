@@ -8,8 +8,9 @@ const shared = {
   banner: {
     js: "import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);"
   },
-  // Sharp is a native module. The image installs it beside the bundles.
-  external: ["sharp"],
+  // Sharp is a native module. The image installs it beside the bundles. Playwright
+  // finds its browser through its own package files, so it stays a real package too.
+  external: ["sharp", "playwright-core"],
   logLevel: "info"
 };
 

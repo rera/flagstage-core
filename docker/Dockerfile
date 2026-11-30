@@ -49,9 +49,13 @@ COPY brand /srv/brand
 RUN chmod +x /entrypoint.sh
 # Publish makes the sized copies of images with Sharp. It is native, so the
 # bundled worker and CLI load it from /app/node_modules. Keep the version in
-# step with packages/publish/package.json.
+# step with packages/publish/package.json. Import renders pages with Playwright,
+# which the bundles also load from there. Keep PLAYWRIGHT_VERSION in step with
+# packages/importer/package.json, because it decides which Chromium the last
+# stage downloads. One npm command installs both, so neither is pruned.
 ARG SHARP_VERSION=0.35.6
-RUN cd /app && npm install --no-save --no-package-lock --omit=dev --no-audit --no-fund "sharp@${SHARP_VERSION}" \
+ARG PLAYWRIGHT_VERSION=1.65.0
+RUN cd /app && npm install --no-save --no-package-lock --omit=dev --no-audit --no-fund "sharp@${SHARP_VERSION}" "playwright-core@${PLAYWRIGHT_VERSION}" \
   && chown -R flagstage:flagstage /app/node_modules
 WORKDIR /app
 USER flagstage
@@ -80,4 +84,25 @@ WORKDIR /app
 ENTRYPOINT ["/usr/local/bin/aws-lambda-ric"]
 CMD ["lambda.handler"]
 
+# The default target: the web container and the import task. Imports render
+# pages in headless Chromium, so this image carries it. The chat Lambda does not
+# need it and stays on the stage above. Only the headless shell is installed,
+# not full Chromium or the font packs Playwright's --with-deps adds, and only
+# the en-US locale pack is kept. The libraries are what the headless shell links
+# against.
 FROM runtime
+USER root
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends \
+    fonts-liberation libasound2 libatk-bridge2.0-0 libatk1.0-0 libatspi2.0-0 libdbus-1-3 \
+    libdrm2 libgbm1 libglib2.0-0 libnspr4 libnss3 libx11-6 libxcb1 libxcomposite1 \
+    libxdamage1 libxext6 libxfixes3 libxkbcommon0 libxrandr2 \
+  && node /app/node_modules/playwright-core/cli.js install chromium-headless-shell \
+  && find "${PLAYWRIGHT_BROWSERS_PATH}" -path '*/locales/*' -type f ! -name 'en-US.pak' -delete \
+  && chmod -R a+rX "${PLAYWRIGHT_BROWSERS_PATH}" \
+  && rm -rf /var/lib/apt/lists/* /root/.npm /tmp/*
+# Fargate cannot create the user namespaces Chromium's own sandbox needs, so the
+# task container is the isolation around the browser.
+ENV IMPORT_RENDER_NO_SANDBOX=1
+USER flagstage

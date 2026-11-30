@@ -17,11 +17,44 @@ describe("loadConfig", () => {
     const config = loadConfig(valid);
     expect(config.STORAGE_DRIVER).toBe("fs");
     expect(config.IMPORT_MAX_DEPTH).toBe(6);
-    expect("IMPORT_MAX_PAGES" in config).toBe(false);
-    expect("IMPORT_MAX_ASSETS" in config).toBe(false);
+    expect(config.IMPORT_MAX_PAGES).toBeUndefined();
+    expect(config.IMPORT_MAX_ASSETS).toBeUndefined();
+    expect(config.IMPORT_RENDER).toBe("browser");
+    expect(config.IMPORT_RENDER_CONCURRENCY).toBe(4);
+    expect(config.IMPORT_RENDER_TIMEOUT_MS).toBe(10_000);
+    expect(config.IMPORT_RENDER_NO_SANDBOX).toBe(false);
     expect(config.EMAIL_PASSWORD_ENABLED).toBe(true);
     expect(config.ANALYTICS_ENABLED).toBe(true);
     expect(config.AGENT_TIMEOUT_SEC).toBe(600);
+  });
+
+  it("reads the import cap and render overrides from the environment", () => {
+    const config = loadConfig({
+      ...valid,
+      IMPORT_MAX_PAGES: "25000",
+      IMPORT_MAX_ASSETS: "100000",
+      IMPORT_RENDER: "HTTP",
+      IMPORT_RENDER_CONCURRENCY: "8",
+      IMPORT_RENDER_NO_SANDBOX: "1"
+    });
+    expect(config.IMPORT_MAX_PAGES).toBe(25_000);
+    expect(config.IMPORT_MAX_ASSETS).toBe(100_000);
+    expect(config.IMPORT_RENDER).toBe("http");
+    expect(config.IMPORT_RENDER_CONCURRENCY).toBe(8);
+    expect(config.IMPORT_RENDER_NO_SANDBOX).toBe(true);
+    expect(loadConfig({ ...valid, IMPORT_MAX_PAGES: "" }).IMPORT_MAX_PAGES).toBeUndefined();
+    expect(loadConfig({ ...valid, IMPORT_RENDER: "" }).IMPORT_RENDER).toBe("browser");
+  });
+
+  it("refuses import caps outside the platform bounds and an unknown render mode", () => {
+    for (const bad of ["0", "-1", "1.5", "abc", "1000001"]) {
+      expect(() => loadConfig({ ...valid, IMPORT_MAX_PAGES: bad })).toThrow(/IMPORT_MAX_PAGES/);
+    }
+    expect(loadConfig({ ...valid, IMPORT_MAX_PAGES: "1000000" }).IMPORT_MAX_PAGES).toBe(1_000_000);
+    expect(() => loadConfig({ ...valid, IMPORT_MAX_ASSETS: "10000001" })).toThrow(
+      /IMPORT_MAX_ASSETS/
+    );
+    expect(() => loadConfig({ ...valid, IMPORT_RENDER: "chrome" })).toThrow(/IMPORT_RENDER/);
   });
 
   it("lists every invalid field in one error", () => {

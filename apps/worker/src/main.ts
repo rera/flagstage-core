@@ -1,6 +1,6 @@
 import { loadConfig } from "@flagstage/config";
 import { getDb } from "@flagstage/db";
-import { runImport } from "@flagstage/importer";
+import { capOverridesFromConfig, renderOptionsFromConfig, runImport } from "@flagstage/importer";
 import { createBlobStore } from "@flagstage/storage";
 
 import { importSource } from "./import-input";
@@ -30,5 +30,7 @@ await runImport({
   appOrigin: config.APP_URL,
   region,
   secretKey: config.BETTER_AUTH_SECRET,
-  caps: { maxDepth: config.IMPORT_MAX_DEPTH }
+  caps: { maxDepth: config.IMPORT_MAX_DEPTH },
+  capOverrides: capOverridesFromConfig(config),
+  render: renderOptionsFromConfig(config)
 });

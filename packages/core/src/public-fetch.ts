@@ -96,14 +96,40 @@ async function responseBody(response: Response, limit: number): Promise<Uint8Arr
   return body;
 }
 
+export type PublicAddress = { address: string; family: number };
+
+/**
+ * The addresses a host resolves to, once every one of them is public. A caller
+ * that opens its own connection uses these, so the connection goes to the
+ * address that was checked and a second lookup cannot return another one.
+ * `FLAGSTAGE_ALLOW_PRIVATE_FETCH=1` in `env` lets private addresses through,
+ * for local development. A host that does not resolve is always refused.
+ */
+export async function publicAddresses(
+  hostname: string,
+  options: { resolve?: Resolve; env?: Record<string, string | undefined> } = {}
+): Promise<PublicAddress[]> {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  const resolve: Resolve = options.resolve ?? ((name) => lookup(name, { all: true }));
+  const allowPrivate = (options.env ?? process.env).FLAGSTAGE_ALLOW_PRIVATE_FETCH === "1";
+  const family = isIP(host);
+  const addresses: PublicAddress[] =
+    family > 0 ? [{ address: host, family }] : await resolve(host).catch(() => []);
+  if (
+    addresses.length === 0 ||
+    (!allowPrivate && addresses.some((item) => isPrivateAddress(item.address)))
+  ) {
+    throw new Error(`${host} is not a public address, so it was not requested.`);
+  }
+  return addresses;
+}
+
 async function assertPublic(url: URL, resolve: Resolve): Promise<void> {
   const refuse = () => new Error(`${url.origin} is not a public address, so it was not requested.`);
   if (url.protocol !== "http:" && url.protocol !== "https:") throw refuse();
-  const host = url.hostname.replace(/^\[|\]$/g, "");
-  const addresses = isIP(host) ? [{ address: host }] : await resolve(host).catch(() => []);
-  if (addresses.length === 0 || addresses.some((item) => isPrivateAddress(item.address))) {
+  await publicAddresses(url.hostname, { resolve, env: {} }).catch(() => {
     throw refuse();
-  }
+  });
 }
 
 /**
