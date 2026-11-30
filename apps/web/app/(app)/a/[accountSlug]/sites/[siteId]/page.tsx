@@ -44,11 +44,14 @@ const ROLE_RANK: Record<string, number> = {
 };
 
 export default async function SiteOverviewPage({
-  params
+  params,
+  searchParams
 }: {
   params: Promise<{ accountSlug: string; siteId: string }>;
+  searchParams: Promise<{ error?: string }>;
 }) {
   const { accountSlug, siteId } = await params;
+  const query = await searchParams;
   const { principal, site: loaded } = await requireSite(accountSlug, siteId);
   const db = database();
   const found =
@@ -196,6 +199,9 @@ export default async function SiteOverviewPage({
         </section>
       ) : null}
       {importing ? <ImportProgressPanel progress={progress} /> : null}
+      {query.error === "hostmap" ? (
+        <Alert variant="destructive">{t("sites.hostmapFailed")}</Alert>
+      ) : null}
       {found.status === "failed" ? (
         <Alert variant="destructive">{latest?.error || t("sites.failed")}</Alert>
       ) : null}

@@ -353,7 +353,12 @@ export async function approveSiteAction(formData: FormData) {
     beforeLive: edgeRulesCheck(siteId, liveHost(found.slug))
   });
   if (!published.ok) redirect(await siteHref(siteId, "/edit"));
-  await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
+  try {
+    await publishHostMap(liveHost(found.slug), published.publicPrefix, siteId);
+  } catch (error) {
+    emitFailure(failureLogger("web"), "publish", { err: error, siteId }, "host mapping failed");
+    redirect(`${await siteHref(siteId)}?error=hostmap`);
+  }
   redirect(nextPath(formData, await siteHref(siteId)));
 }
 
