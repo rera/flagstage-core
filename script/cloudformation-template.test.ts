@@ -244,7 +244,7 @@ describe("CloudFormation template conditions", () => {
     const validation = (
       resources.Certificate as { DomainValidationOptions: Array<{ HostedZoneId: Node }> }
     ).DomainValidationOptions;
-    expect(validation.map((option) => option.HostedZoneId)).toEqual([ZONE, ZONE]);
+    expect(validation.map((option) => option.HostedZoneId)).toEqual([ZONE]);
     expect(certificateUses(resources)).toEqual([ownCertificate, ownCertificate]);
     expect(outputs).not.toHaveProperty("NameServers");
     expect(outputs.HostedZoneId).toBe(ZONE);
@@ -278,6 +278,28 @@ describe("CloudFormation template conditions", () => {
       { HostedZoneId: ZONE, CertificateArn: CERT }
     ]) {
       expect(dependencyCycles(evaluate(overrides).resources)).toEqual([]);
+    }
+  });
+});
+
+describe("CloudFormation template certificate validation", () => {
+  const domain = "sites.example.com";
+  const nameOf = (node: Node): string =>
+    typeof node === "string"
+      ? node
+      : String((node as { "Fn::Sub": string })["Fn::Sub"]).replaceAll("${Domain}", domain);
+
+  it("lists only the base domain, since ACM validates a name and its wildcard with one record", () => {
+    for (const overrides of [{ Domain: domain }, { Domain: domain, HostedZoneId: ZONE }]) {
+      const certificate = evaluate(overrides).resources.Certificate as {
+        SubjectAlternativeNames: Node[];
+        DomainValidationOptions: Array<{ DomainName: Node }>;
+      };
+      expect(certificate.SubjectAlternativeNames.map(nameOf)).toContain(`*.${domain}`);
+      const validationNames = certificate.DomainValidationOptions.map((option) =>
+        nameOf(option.DomainName).replace(/^\*\./, "")
+      );
+      expect(new Set(validationNames).size).toBe(validationNames.length);
     }
   });
 });
