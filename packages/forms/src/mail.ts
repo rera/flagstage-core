@@ -53,11 +53,13 @@ export async function sendEmail(input: {
           FromEmailAddress: message.from,
           Destination: { ToAddresses: message.to },
           Content: {
+            // SES reads content as 7-bit ASCII unless told otherwise, and the
+            // product name and form fields can be any language.
             Simple: {
-              Subject: { Data: message.subject },
+              Subject: { Data: message.subject, Charset: "UTF-8" },
               Body: {
-                Text: { Data: message.text },
-                ...(message.html ? { Html: { Data: message.html } } : {})
+                Text: { Data: message.text, Charset: "UTF-8" },
+                ...(message.html ? { Html: { Data: message.html, Charset: "UTF-8" } } : {})
               }
             }
           }
