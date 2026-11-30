@@ -21,6 +21,7 @@ import {
   thread,
   user
 } from "@flagstage/db";
+import { memoryRedirectStore } from "@flagstage/publish";
 import { MemoryBlobStore } from "@flagstage/storage";
 
 import { deleteSite } from "./site-delete";
@@ -124,6 +125,39 @@ describe("deleting a site", () => {
     expect(invalidate).toHaveBeenCalledWith(
       expect.objectContaining({ publicPrefix: `live/${siteId}/` })
     );
+  });
+
+  it("removes the edge keys of the site's hostname and custom domains", async () => {
+    const { db, store, siteId } = await populate();
+    const [row] = await db.select().from(site).where(eq(site.id, siteId));
+    const host = `${row!.slug}.example.org`;
+    const edgeStore = memoryRedirectStore({
+      [host]: `live/${siteId}/`,
+      [`${host}/old`]: "/new",
+      [`@e:${host}`]: "o",
+      [`@o:${host}`]: '[{"p":"/api/*","d":"api.example.net"}]',
+      "www.example.com/promo?ref=1": "/sale",
+      "@r:www.example.com/a": "301 /b",
+      "other.example.org": "live/other-site/",
+      "other.example.org/old": "/new",
+      "@o:other.example.org": "[]",
+      "www.example.com.example.net/x": "/y"
+    });
+
+    const outcome = await deleteSite({
+      db,
+      store,
+      siteId,
+      edge: { store: edgeStore, hostFor: (slug) => `${slug}.example.org` }
+    });
+
+    expect(outcome).toEqual({ ok: true, cleanupFailures: 0 });
+    expect([...edgeStore.entries.keys()].sort()).toEqual([
+      "@o:other.example.org",
+      "other.example.org",
+      "other.example.org/old",
+      "www.example.com.example.net/x"
+    ]);
   });
 
   it("refuses while an import may still finish, and removes nothing", async () => {

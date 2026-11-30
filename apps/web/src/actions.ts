@@ -621,11 +621,13 @@ export async function deleteSiteAction(formData: FormData) {
   const db = database();
   await failDeadImports(db, siteId);
   const slug = await accountSlugFor(found.accountId);
+  const config = loadConfig();
   const outcome = await deleteSite({
     db,
-    store: createBlobStore(loadConfig()),
+    store: createBlobStore(config),
     siteId,
-    invalidate: invalidateLive
+    invalidate: invalidateLive,
+    edge: redirectEdge(config)
   });
   if (!outcome.ok && outcome.reason === "importing") redirect(`${settings}?delete=importing`);
   redirect(slug ? `/a/${slug}/sites` : "/");
