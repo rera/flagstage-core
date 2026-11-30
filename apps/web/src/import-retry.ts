@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { emitFailure, failureLogger } from "@flagstage/config";
 import { importRun, site, type Database } from "@flagstage/db";
@@ -85,8 +85,9 @@ export type RetryOutcome =
 /**
  * Start the site's import again. The site row is locked while the runs are
  * read and the new one is written, so two clicks cannot start two imports. The
- * new run copies the previous run's options as stored, sealed secrets
- * included, and nothing here opens or logs them.
+ * new run takes the previous run's options as stored, sealed secrets
+ * included, and nothing here opens or logs them. The secrets move rather than
+ * copy, so only the new run holds them until the importer scrubs it.
  */
 export async function retryImport(input: {
   db: Database;
@@ -117,6 +118,10 @@ export async function retryImport(input: {
     const sourceUrl = found.sourceUrl || assessed.previous.sourceUrl;
     const options = assessed.previous.options;
     await tx.insert(importRun).values({ id: runId, siteId, sourceUrl, status: "queued", options });
+    await tx
+      .update(importRun)
+      .set({ options: sql`${importRun.options} - 'secrets'` })
+      .where(inArray(importRun.id, [assessed.previous.id, ...assessed.stuck]));
     await tx.update(site).set({ status: "importing" }).where(eq(site.id, siteId));
     const source = (options as { source?: unknown } | null)?.source;
     return {

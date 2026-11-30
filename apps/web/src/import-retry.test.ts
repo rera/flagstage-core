@@ -40,7 +40,7 @@ describe("retrying an import", () => {
       config: { spaceId: "abc" },
       secrets: { accessToken: sealed }
     };
-    await addRun(db, siteId, { status: "failed", error: "boom", options }, 60_000);
+    const previous = await addRun(db, siteId, { status: "failed", error: "boom", options }, 60_000);
     const start = vi.fn().mockResolvedValue(undefined);
 
     const outcome = await retryImport({ db, siteId, start });
@@ -50,6 +50,10 @@ describe("retrying an import", () => {
     const fresh = runs.find((run) => run.status === "queued");
     expect(runs).toHaveLength(2);
     expect(fresh?.options).toEqual(options);
+    expect(runs.find((run) => run.id === previous)?.options).toEqual({
+      source: "contentful",
+      config: { spaceId: "abc" }
+    });
     expect(fresh?.sourceUrl).toBe("https://example.com");
     expect(start).toHaveBeenCalledWith({
       siteId,
