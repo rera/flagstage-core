@@ -11,7 +11,7 @@ export default async function FormSubmissionPage({
   params: Promise<{ accountSlug: string; siteId: string; submissionId: string }>;
 }) {
   const { accountSlug, siteId, submissionId } = await params;
-  const { found, forms, submissions, base } = await loadFormsPlugin(accountSlug, siteId);
+  const { forms, submissions, base } = await loadFormsPlugin(accountSlug, siteId);
   const row = submissions.find((item) => item.id === submissionId);
   const form = forms.find((item) => item.id === row?.leadFormId);
   if (!row || !form) notFound();

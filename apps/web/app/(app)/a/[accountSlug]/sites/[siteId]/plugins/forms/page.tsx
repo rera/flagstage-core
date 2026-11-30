@@ -25,7 +25,7 @@ export default async function FormsPluginPage({
 }) {
   const { accountSlug, siteId } = await params;
   const query = await searchParams;
-  const { found, forms, submissions, base } = await loadFormsPlugin(accountSlug, siteId);
+  const { forms, submissions, base } = await loadFormsPlugin(accountSlug, siteId);
   const selected = forms.find((form) => form.formKey === query.form);
   const rows = selected ? submissions.filter((row) => row.leadFormId === selected.id) : submissions;
   const names = new Map(forms.map((form) => [form.id, form.name]));
