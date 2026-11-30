@@ -18,7 +18,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
  * to reject, plus the ones its feature list does not mention.
  */
 
-const ALLOWED_MODULES = new Set(["cloudfront", "crypto", "querystring"]);
+// Maximum function size, not adjustable
+// (https://docs.aws.amazon.com/AmazonCloudFront/latest/DeveloperGuide/cloudfront-limits.html).
+const MAX_FUNCTION_BYTES = 10 * 1024;
+const ALLOWED_MODULES = new Set(["buffer", "cloudfront", "crypto", "querystring"]);
 const UNAVAILABLE_CALLS = new Set([
   "eval",
   "Function",
@@ -40,20 +43,26 @@ const UNAVAILABLE_GLOBALS = new Set([
   "XMLHttpRequest"
 ]);
 
-function isAssignmentStatement(node: ts.Node): boolean {
-  return (
-    ts.isBinaryExpression(node) &&
-    node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-    ts.isExpressionStatement(node.parent)
-  );
-}
-
-/** An await is only accepted as `var x = await ...;`, `x = await ...;` or `await ...;`. */
-function isStandaloneAwait(node: ts.AwaitExpression): boolean {
-  const parent = node.parent;
-  if (ts.isVariableDeclaration(parent)) return parent.initializer === node;
-  if (ts.isExpressionStatement(parent)) return true;
-  return isAssignmentStatement(parent) && (parent as ts.BinaryExpression).right === node;
+/**
+ * The runtime rejects an await anywhere inside the arguments of a call or `new`,
+ * however deeply nested, up to the nearest function boundary. Elsewhere in an
+ * async function (`return await x`, `(await x) || ""`) it is accepted.
+ */
+function insideCallArguments(node: ts.Node): boolean {
+  for (
+    let child = node, current = node.parent;
+    current;
+    child = current, current = current.parent
+  ) {
+    if (ts.isFunctionLike(current)) return false;
+    if (
+      (ts.isCallExpression(current) || ts.isNewExpression(current)) &&
+      current.arguments?.some((argument) => argument === child)
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function isNameOfProperty(node: ts.Identifier): boolean {
@@ -99,10 +108,10 @@ function unsupportedConstructs(code: string): string[] {
 
   const visit = (node: ts.Node) => {
     if (ts.isAwaitExpression(node)) {
-      if (!isStandaloneAwait(node)) {
+      if (insideCallArguments(node)) {
         report(
           node,
-          "await must stand alone as `var x = await ...;`; the runtime rejects await inside call arguments and other expressions"
+          "await in call arguments is not supported; assign it first with `var x = await ...;`"
         );
       }
       if (!insideAsyncFunction(node)) report(node, "await outside an async function");
@@ -158,7 +167,7 @@ function unsupportedConstructs(code: string): string[] {
         if (callee.text === "require") {
           const [first] = node.arguments ?? [];
           if (!first || !ts.isStringLiteral(first) || !ALLOWED_MODULES.has(first.text)) {
-            report(node, "require() accepts only cloudfront, crypto and querystring");
+            report(node, "require() accepts only buffer, cloudfront, crypto and querystring");
           }
         }
       }
@@ -222,6 +231,10 @@ describe("CloudFront function code", () => {
       expect(fn.code.trim()).not.toBe("");
       expect(unsupportedConstructs(fn.code)).toEqual([]);
     });
+
+    it(`${fn.name} fits the CloudFront Functions size quota`, () => {
+      expect(Buffer.byteLength(fn.code, "utf8")).toBeLessThanOrEqual(MAX_FUNCTION_BYTES);
+    });
   }
 
   it("keeps the viewer-request source file free of unsupported constructs", () => {
@@ -233,7 +246,7 @@ describe("CloudFront function code", () => {
 describe("unsupportedConstructs", () => {
   const flagged = (code: string) => unsupportedConstructs(code).length > 0;
 
-  it("accepts an await that stands alone", () => {
+  it("accepts an await outside call arguments", () => {
     expect(
       unsupportedConstructs(
         [
@@ -243,7 +256,11 @@ describe("unsupportedConstructs", () => {
           "  var again;",
           "  again = await cf.kvs().get(key);",
           "  await cf.kvs().get(key);",
-          "  return parse(raw, again);",
+          "  if (await cf.kvs().exists(key)) return parse(raw, again);",
+          '  var first = (await cf.kvs().get(key)) || "";',
+          "  var meta = (await cf.kvs().meta()).creationDateTime;",
+          "  var fn = (await pick())(first, meta);",
+          "  return await cf.kvs().get(key);",
           "}"
         ].join("\n")
       )
@@ -257,15 +274,19 @@ describe("unsupportedConstructs", () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain("line 2");
     expect(flagged("async function f() { return g(null, await h(), 1); }")).toBe(true);
+    expect(flagged("async function f() { return g(h(), await k()); }")).toBe(true);
     expect(flagged("async function f() { return new Thing(await h()); }")).toBe(true);
+    expect(flagged("async function f(a) { return a && g(await h()); }")).toBe(true);
+    expect(flagged("async function f(a) { return g(a ? await h() : 0); }")).toBe(true);
+    expect(flagged("async function f() { return g([await h()], { v: await k() }); }")).toBe(true);
+    expect(flagged("async function f() { return g(`${await h()}`); }")).toBe(true);
+    expect(flagged("async function f() { return g((await h()) || ''); }")).toBe(true);
   });
 
-  it("refuses await in other expressions and outside an async function", () => {
-    expect(flagged('async function f() { return (await h()) || ""; }')).toBe(true);
-    expect(flagged("async function f() { return await h(); }")).toBe(true);
-    expect(flagged("async function f() { if (await h()) return 1; return 0; }")).toBe(true);
-    expect(flagged("async function f() { var x = (await h()).value; return x; }")).toBe(true);
+  it("refuses await outside an async function", () => {
     expect(flagged("function f() { var x = await h(); return x; }")).toBe(true);
+    expect(flagged("var x = await h();")).toBe(true);
+    expect(flagged("async function f() { return [1].map(function (v) { await v; }); }")).toBe(true);
   });
 
   it("refuses constructs the runtime does not list", () => {
@@ -298,6 +319,7 @@ describe("unsupportedConstructs", () => {
         [
           'import cf from "cloudfront";',
           'var crypto = require("crypto");',
+          'var buffer = require("buffer");',
           "const add = (a, b) => a + b;",
           "let total = add(1, 2) ** 2;",
           "function many(first, ...rest) { return rest.length + first; }",
