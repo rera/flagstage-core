@@ -1,5 +1,7 @@
 import { AppBrand, Card, t } from "@flagstage/ui";
 
+import { chromeBrand } from "../../src/chrome-brand";
+import { Page } from "../../src/page";
 import { SignInForm } from "../../src/sign-in-form";
 
 export default async function SignInPage({
@@ -8,27 +10,27 @@ export default async function SignInPage({
   searchParams: Promise<{ error?: string; reset?: string }>;
 }) {
   const params = await searchParams;
+  const { name, logoSrc } = chromeBrand();
   return (
-    <div
-      id="content"
-      className="relative flex min-h-dvh items-center justify-center bg-[#eef0f5] p-4 sm:p-8"
-    >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,oklch(0.4_0.1_265/0.07),transparent_55%)]"
-      />
-      <Card className="relative w-full max-w-md p-6 shadow-[0_12px_40px_rgba(17,22,32,0.08)] sm:p-8">
-        <div className="flex flex-col gap-6">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <AppBrand variant="auth" />
-            <div className="space-y-2">
-              <h1 className="text-2xl font-semibold tracking-tight">{t("nav.signIn")}</h1>
-              <p className="text-sm text-balance text-muted-foreground">{t("signIn.description")}</p>
+    <div id="content" className="flex min-h-dvh flex-col bg-[var(--wash)]">
+      <Page className="flex flex-1 items-center justify-center">
+        <Card className="w-full max-w-md rounded-[10px] p-6 sm:p-8">
+          <div className="flex flex-col gap-6">
+            <div className="flex flex-col items-center gap-4 text-center">
+              <AppBrand variant="auth" name={name} logoSrc={logoSrc} />
+              <div className="space-y-2">
+                <h1 className="text-[22px] leading-tight font-semibold tracking-tight">
+                  {t("nav.signIn")}
+                </h1>
+                <p className="text-sm text-balance text-muted-foreground">
+                  {t("signIn.description")}
+                </p>
+              </div>
             </div>
+            <SignInForm failed={Boolean(params.error)} sent={Boolean(params.reset)} />
           </div>
-          <SignInForm failed={Boolean(params.error)} sent={Boolean(params.reset)} />
-        </div>
-      </Card>
+        </Card>
+      </Page>
     </div>
   );
 }

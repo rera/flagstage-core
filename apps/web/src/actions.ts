@@ -262,6 +262,15 @@ export async function setOrgRoleAction(formData: FormData) {
   redirect("/admin");
 }
 
+/** Owners a new site in this account can be given to. Empty when the caller cannot create sites there. */
+export async function ownerChoicesAction(
+  accountId: string
+): Promise<Array<{ id: string; name: string; email: string }>> {
+  const principal = await requirePrincipal();
+  if (!can(principal, "site.manage", { accountId })) return [];
+  return ownerChoices(database(), accountId, principal);
+}
+
 export async function importSiteAction(formData: FormData) {
   const principal = await requirePrincipal();
   const accountId = String(formData.get("accountId") ?? "");

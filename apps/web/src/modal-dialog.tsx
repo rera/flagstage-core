@@ -10,7 +10,8 @@ export function ModalDialog({
   children,
   cardClassName,
   wide = false,
-  open = false
+  open = false,
+  onClose
 }: {
   dialogRef: RefObject<HTMLDialogElement | null>;
   children: ReactNode;
@@ -19,6 +20,8 @@ export function ModalDialog({
   wide?: boolean;
   /** Opens the dialog after it is mounted. Closed dialogs stay unchanged. */
   open?: boolean;
+  /** Called when the dialog closes, whether by Escape or by a button. */
+  onClose?: () => void;
 }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
@@ -33,7 +36,7 @@ export function ModalDialog({
   }, [dialogRef, mounted, open]);
   if (!mounted) return null;
   return createPortal(
-    <dialog ref={dialogRef} className="modal-surface">
+    <dialog ref={dialogRef} className="modal-surface" onClose={onClose}>
       <div
         className={cn(
           "w-full rounded-xl border border-border bg-background p-6 text-foreground shadow-lg",

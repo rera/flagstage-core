@@ -10,6 +10,27 @@ export function NavIcon({ name }: { name: string }) {
     strokeLinejoin: "round" as const,
     "aria-hidden": true
   };
+  if (name === "chevrons") {
+    return (
+      <svg {...common}>
+        <path d="M5 6.5 8 3.5l3 3M5 9.5l3 3 3-3" />
+      </svg>
+    );
+  }
+  if (name === "signout") {
+    return (
+      <svg {...common}>
+        <path d="M6.5 3.5h-3v9h3M10 5.5 12.5 8 10 10.5M12.5 8h-6" />
+      </svg>
+    );
+  }
+  if (name === "plus") {
+    return (
+      <svg {...common}>
+        <path d="M8 3.5v9M3.5 8h9" />
+      </svg>
+    );
+  }
   if (name === "collapse") {
     return (
       <svg {...common}>
