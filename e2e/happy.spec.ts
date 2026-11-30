@@ -48,6 +48,7 @@ test("sign in, import, edit, preview, publish, and read the DNS checklist", asyn
   await expect(
     page.getByRole("navigation", { name: "Site" }).getByRole("link", { name: "Overview" })
   ).toBeVisible();
+  await hideNav(page);
   await page.getByRole("link", { name: "Make changes", exact: true }).click();
   await expect(page).toHaveURL(/\/edit$/);
 
@@ -140,4 +141,14 @@ test("sign in, import, edit, preview, publish, and read the DNS checklist", asyn
 async function revealNav(page: Page) {
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   if (await menu.isVisible()) await menu.click();
+}
+
+/** Closes the phone menu, whose backdrop otherwise covers the page header's actions. */
+async function hideNav(page: Page) {
+  const backdrop = page.getByRole("button", { name: "Close menu" });
+  if (!(await backdrop.isVisible())) return;
+  // The sidebar sits over the left of the backdrop, so tap the uncovered right edge.
+  const width = page.viewportSize()?.width ?? 0;
+  await backdrop.click({ position: { x: width - 8, y: 200 } });
+  await expect(backdrop).toHaveCount(0);
 }

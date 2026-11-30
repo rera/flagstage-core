@@ -52,8 +52,6 @@ async function importSite(page: Page, name: string) {
   await page.getByLabel("Site address").fill(fixture);
   await page.getByRole("button", { name: "Import a site" }).click();
   await expect(page).toHaveURL(/\/sites\/[^/]+$/);
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
   await page.getByRole("link", { name: "Make changes", exact: true }).click();
   await expect(async () => {
     await page.reload();
