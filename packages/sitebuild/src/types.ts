@@ -16,6 +16,8 @@ export interface BuildIndex {
   articles?: Record<string, ListingArticle>;
   /** Public keys the build generated, such as listings, which may replace a page of the same name. */
   listings: string[];
+  /** Hash of the alerts script the build wrote and added to every page. Absent from an older build. */
+  alertsScript?: string;
   /**
    * What the plugins indexed. Absent when no plugin has a build hook. Facts
    * must be JSON, since this is stored between builds.

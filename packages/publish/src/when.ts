@@ -108,7 +108,7 @@ function clockOf(text: string): { h: number; min: number } | null {
   return { h, min };
 }
 
-function resolveWhen(
+export function resolveWhen(
   text: string,
   timeZone: string,
   now: Date
@@ -225,6 +225,13 @@ export function localInputToUtc(
     },
     timeZone
   );
+}
+
+/** The value a `datetime-local` input takes for an instant, read in a time zone. */
+export function utcToLocalInput(date: Date, timeZone: string): string {
+  const wall = parts(date, timeZone);
+  const pad = (value: number, size = 2) => String(value).padStart(size, "0");
+  return `${pad(wall.y, 4)}-${pad(wall.m)}-${pad(wall.d)}T${pad(wall.h)}:${pad(wall.min)}`;
 }
 
 export function confirmSchedule(intent: ScheduleIntent, timeZone: string): string {

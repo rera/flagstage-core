@@ -85,6 +85,13 @@
       "when": 1763020000000,
       "tag": "0011_plugin_secret",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1763030000000,
+      "tag": "0012_site_alerts",
+      "breakpoints": true
     }
   ]
 }

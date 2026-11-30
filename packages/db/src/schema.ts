@@ -242,6 +242,29 @@ export const siteSchedule = pgTable("site_schedule", {
   updatedAt: ts("updated_at").notNull().defaultNow()
 });
 
+/**
+ * A site-wide notice with an optional window. The window is not enforced here:
+ * the published file lists the alert and the page decides when it shows.
+ */
+export const siteAlert = pgTable(
+  "site_alert",
+  {
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id, { onDelete: "cascade" }),
+    id: text("id").notNull(),
+    message: text("message").notNull(),
+    level: text("level").notNull().default("info"),
+    href: text("href"),
+    startsAt: ts("starts_at"),
+    endsAt: ts("ends_at"),
+    createdBy: text("created_by"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow()
+  },
+  (table) => [primaryKey({ columns: [table.siteId, table.id] })]
+);
+
 export const snapshot = pgTable("snapshot", {
   id: text("id").primaryKey(),
   siteId: text("site_id")

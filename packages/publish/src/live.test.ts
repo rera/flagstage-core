@@ -15,6 +15,10 @@ import {
 import { readLiveState, syncLive } from "./live";
 import { materializeOutput } from "./materialize";
 
+const TAG = '<script src="/_flagstage/alerts.js" defer></script>\n';
+const page = (html: string) => `${html}\n${TAG}`;
+const SCRIPT = "_flagstage/alerts.js";
+
 const text = new TextEncoder();
 const decode = new TextDecoder();
 const SITE = "site";
@@ -62,8 +66,13 @@ describe("live tree", () => {
     expect(synced.publicPrefix).toBe(LIVE);
     expect(synced.first).toBe(true);
     expect(synced.populated).toBe(false);
-    expect(await liveKeys(store)).toEqual(["about/index.html", "assets/a.css", "index.html"]);
-    expect(await liveText(store, "index.html")).toBe("<p>Home</p>");
+    expect(await liveKeys(store)).toEqual([
+      SCRIPT,
+      "about/index.html",
+      "assets/a.css",
+      "index.html"
+    ]);
+    expect(await liveText(store, "index.html")).toBe(page("<p>Home</p>"));
     expect((await store.get(`${LIVE}assets/a.css`))?.contentType).toBe("text/css; charset=utf-8");
     expect((await store.get(`${LIVE}index.html`))?.contentType).toBe("text/html; charset=utf-8");
     const state = await readLiveState(store, SITE);
@@ -92,8 +101,8 @@ describe("live tree", () => {
     expect(store.counts.delete).toBe(1);
     expect(store.deletes).toEqual([livePendingKey(SITE)]);
     expect(store.counts.list).toBe(0);
-    expect(await liveText(store, "about/index.html")).toBe("<p>About v2</p>");
-    expect(await liveText(store, "index.html")).toBe("<p>Home</p>");
+    expect(await liveText(store, "about/index.html")).toBe(page("<p>About v2</p>"));
+    expect(await liveText(store, "index.html")).toBe(page("<p>Home</p>"));
   });
 
   it("makes no writes when the target is what is already live", async () => {
@@ -138,13 +147,13 @@ describe("live tree", () => {
     );
     await syncLive(store, { siteId: SITE, storagePrefix: first });
     await syncLive(store, { siteId: SITE, storagePrefix: second });
-    expect(await liveText(store, "news/index.html")).toBe("<p>News</p>");
+    expect(await liveText(store, "news/index.html")).toBe(page("<p>News</p>"));
     store.reset();
     const back = await syncLive(store, { siteId: SITE, storagePrefix: first });
     expect(back.changed).toEqual(["about/index.html"]);
     expect(back.removed).toEqual(["news/index.html"]);
     expect(store.counts.copy).toBe(1);
-    expect(await liveText(store, "about/index.html")).toBe("<p>About</p>");
+    expect(await liveText(store, "about/index.html")).toBe(page("<p>About</p>"));
     expect(await liveText(store, "news/index.html")).toBeNull();
     expect((await readLiveState(store, SITE))?.snapshotPrefix).toBe(first);
   });
@@ -177,8 +186,8 @@ describe("live tree", () => {
     expect(await base.get(livePendingKey(SITE))).toBeTruthy();
     const resumed = await syncLive(base, { siteId: SITE, storagePrefix: second });
     expect(resumed.changed.sort()).toEqual(["about/index.html", "news/index.html"]);
-    expect(await liveText(base, "about/index.html")).toBe("<p>About v2</p>");
-    expect(await liveText(base, "news/index.html")).toBe("<p>News</p>");
+    expect(await liveText(base, "about/index.html")).toBe(page("<p>About v2</p>"));
+    expect(await liveText(base, "news/index.html")).toBe(page("<p>News</p>"));
     expect(await base.get(livePendingKey(SITE))).toBeNull();
   });
 
@@ -200,11 +209,16 @@ describe("live tree", () => {
     await expect(syncLive(failing, { siteId: SITE, storagePrefix: second })).rejects.toThrow(
       /timed out/
     );
-    expect(await liveText(base, "news/index.html")).toBe("<p>News</p>");
+    expect(await liveText(base, "news/index.html")).toBe(page("<p>News</p>"));
     const back = await syncLive(base, { siteId: SITE, storagePrefix: first });
     expect(back.removed).toEqual(["news/index.html"]);
     expect(await liveText(base, "news/index.html")).toBeNull();
-    expect(await liveKeys(base)).toEqual(["about/index.html", "assets/a.css", "index.html"]);
+    expect(await liveKeys(base)).toEqual([
+      SCRIPT,
+      "about/index.html",
+      "assets/a.css",
+      "index.html"
+    ]);
   });
 
   it("keeps the journal when invalidation fails, so a retry invalidates the change again", async () => {
@@ -235,8 +249,13 @@ describe("live tree", () => {
     const synced = await syncLive(store, { siteId: SITE, storagePrefix: first });
     expect(synced.first).toBe(true);
     expect(synced.populated).toBe(true);
-    expect(await liveKeys(store)).toEqual(["about/index.html", "assets/a.css", "index.html"]);
-    expect(await liveText(store, "index.html")).toBe("<p>Home</p>");
+    expect(await liveKeys(store)).toEqual([
+      SCRIPT,
+      "about/index.html",
+      "assets/a.css",
+      "index.html"
+    ]);
+    expect(await liveText(store, "index.html")).toBe(page("<p>Home</p>"));
   });
 
   it("serves from the out/ tree of a snapshot built before shared outputs", async () => {
@@ -277,9 +296,9 @@ describe("live tree", () => {
     });
     await materializeOutput({ store, siteId: "other", storagePrefix: otherPrefix });
     await syncLive(store, { siteId: "other", storagePrefix: otherPrefix });
-    expect(await liveText(store, "index.html")).toBe("<p>Home</p>");
+    expect(await liveText(store, "index.html")).toBe(page("<p>Home</p>"));
     expect(decode.decode((await store.get(`${livePrefix("other")}index.html`))?.body)).toBe(
-      "<p>Other</p>"
+      page("<p>Other</p>")
     );
   });
 });

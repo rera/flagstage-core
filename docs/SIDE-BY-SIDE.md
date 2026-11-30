@@ -10,7 +10,7 @@ Compared with the commercial account portal (`apps/account`) and admin site and 
 | Account admin  | The same. New site in the site switcher. Account switcher only with two or more accounts     | Import, invite, and publish inside those accounts |
 | Org admin      | That account, plus Admin: Accounts, Sites, People, Usage, Settings, and the account switcher | Every account, and the install settings           |
 
-The top of the sidebar is Account › Site. A selected site shows Make changes, Overview, Plugins, Analytics, Scheduled, and Settings. People, Skills, Domain, and the time zone are tabs on Settings. Forms opens from Plugins. All sites, People, Skills, and Usage stay on the account: in the sidebar when no site is selected, and in the site picker under the account name when one is. A person in one account has no account switcher. An org admin's Accounts list lives in the Admin group. One site in an account opens on that overview. The desktop sidebar collapses to an icon rail. Addresses look like `/a/harbor/sites/{site}`. Old People, Skills, and Domain addresses redirect to their Settings tabs.
+The top of the sidebar is Account › Site. A selected site shows Make changes, Overview, Plugins, Analytics, Schedule, and Settings. People, Skills, Domain, and the time zone are tabs on Settings. Forms opens from Plugins. All sites, People, Skills, and Usage stay on the account: in the sidebar when no site is selected, and in the site picker under the account name when one is. A person in one account has no account switcher. An org admin's Accounts list lives in the Admin group. One site in an account opens on that overview. The desktop sidebar collapses to an icon rail. Addresses look like `/a/harbor/sites/{site}`. Old People, Skills, and Domain addresses redirect to their Settings tabs.
 
 ## Site
 
@@ -37,4 +37,4 @@ The top of the sidebar is Account › Site. A selected site shows Make changes, 
 
 ## Editor
 
-The commercial home mixes the composer with the site. Core keeps the editor as one action, "Make changes". The editor header is Publish now, Schedule, and Undo. Plugins, Analytics, Scheduled, and Settings stay on the site. Domain is a Settings tab, and Forms opens from Plugins.
+The commercial home mixes the composer with the site. Core keeps the editor as one action, "Make changes". The editor header is Publish now, Schedule, and Undo. Plugins, Analytics, Schedule, and Settings stay on the site. Domain is a Settings tab, and Forms opens from Plugins.

@@ -97,6 +97,8 @@ async function publish(
 const variantsOf = (files: Record<string, string>) =>
   Object.keys(files).filter((key) => key.startsWith("assets/img/"));
 
+const ALERTS_TAG = '<script src="/_flagstage/alerts.js" defer></script>\n';
+
 describe("publish makes responsive, modern images for every site", () => {
   it("rewrites a plain image in a site with no image settings, and stores real sized files", async () => {
     const store = new CountingBlobStore(new MemoryBlobStore());
@@ -180,7 +182,7 @@ describe("publish makes responsive, modern images for every site", () => {
     expect(edited.built.diff.changed).toEqual(["about/index.html"]);
     expect(variantsOf(edited.manifest.files)).toEqual(variants);
     expect(edited.manifest.files["index.html"]).toBe(first.manifest.files["index.html"]);
-    // The edited page's source, and the page built from it. No image file is made again.
+    // The edited page's source, and the page built from it, which carries the alerts script. No image file is made again.
     expect(store.puts.filter((key) => key.startsWith("blobs/"))).toHaveLength(2);
 
     store.reset();
@@ -269,7 +271,7 @@ describe("publish makes responsive, modern images for every site", () => {
         plugins: { images: { enabled: false }, seo: { enabled: false } }
       })
     });
-    expect(await out.text("index.html")).toBe(source);
+    expect((await out.text("index.html")).replace(ALERTS_TAG, "")).toBe(source);
     expect(variantsOf(out.manifest.files)).toEqual([]);
   });
 

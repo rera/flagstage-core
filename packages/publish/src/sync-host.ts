@@ -9,6 +9,7 @@ import { createBlobStore } from "@flagstage/storage";
 import { syncEdgeRules } from "./edge";
 import { invalidateLive } from "./invalidate";
 import { syncSiteLive } from "./live";
+import { publishAlerts } from "./alerts";
 import { writeHostMap } from "./publish";
 import { publishRedirects, redirectEdge } from "./redirects";
 
@@ -50,4 +51,13 @@ export async function syncScheduleHost(db: Database, scheduleId: string) {
       store: edge.store
     });
   }
+}
+
+/** Write a site's alerts into its live tree, and drop the changed files from the CDN. */
+export async function syncAlertsHost(db: Database, siteId: string) {
+  const config = loadConfig();
+  const store = createBlobStore(config);
+  return publishAlerts(db, store, siteId, (sync) =>
+    invalidateLive({ distributionId: config.CLOUDFRONT_DISTRIBUTION_ID, sync })
+  );
 }

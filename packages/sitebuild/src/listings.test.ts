@@ -341,7 +341,13 @@ describe("listings", () => {
       "tags/grove/page/1.html",
       "tags/grove/page/2.html"
     ]);
-    expect(deleted.diff.unchanged).toEqual(["b.html", "c.html", "d.html", "e.html"]);
+    expect(deleted.diff.unchanged).toEqual([
+      "_flagstage/alerts.js",
+      "b.html",
+      "c.html",
+      "d.html",
+      "e.html"
+    ]);
     const nextPage = readFileSync(join(out, "news/page/1.html"), "utf8");
     expect(nextPage.indexOf('href="/c.html"')).toBeLessThan(nextPage.indexOf('href="/b.html"'));
     expect(nextPage).not.toContain('href="/a.html"');
@@ -378,7 +384,7 @@ describe("listings", () => {
       article({ "@type": "NewsArticle", headline: "Only", datePublished: "2020-02-02" })
     );
     const plain = buildSite({ sourceDir: src, outputDir: out });
-    expect(plain.files).toBe(2);
+    expect(plain.files).toBe(3);
     expect(readFileSync(join(out, "story.html"), "utf8")).toContain("Only");
 
     write(
@@ -455,7 +461,7 @@ describe("listing corpus", () => {
     const pageCount = Math.ceil(PAGE_COUNT / PAGE_SIZE);
     expect(pageCount).toBe(209);
     const listingFiles = pageCount * 3 + 3;
-    expect(first.files).toBe(PAGE_COUNT + 2 + listingFiles);
+    expect(first.files).toBe(PAGE_COUNT + 3 + listingFiles);
     expect(first.stitched).toBe(PAGE_COUNT + listingFiles);
     const landing = readFileSync(join(out, "news/index.html"), "utf8");
     expect(landing).toBe(readFileSync(join(out, `news/page/${pageCount}.html`), "utf8"));

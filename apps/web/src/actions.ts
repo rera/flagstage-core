@@ -2,7 +2,7 @@
 
 import { randomUUID } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
@@ -499,32 +499,43 @@ export async function schedulePublishAction(formData: FormData) {
     summary: "Scheduled from the builder",
     timeZone: zone
   });
-  redirect(await siteHref(siteId, "/scheduled"));
+  redirect(await siteHref(siteId, "/schedule"));
+}
+
+/** The schedule id, when it belongs to the site the caller was checked against. */
+async function scheduleOfSite(siteId: string, scheduleId: string): Promise<string> {
+  const rows = await database()
+    .select({ id: siteSchedule.id })
+    .from(siteSchedule)
+    .where(and(eq(siteSchedule.id, scheduleId), eq(siteSchedule.siteId, siteId)))
+    .limit(1);
+  if (!rows[0]) redirect("/no-access");
+  return rows[0].id;
 }
 
 export async function cancelScheduleAction(formData: FormData) {
   const principal = await requirePrincipal();
   const siteId = String(formData.get("siteId") ?? "");
   if (!(await allowedSite(principal, siteId, "site.publish"))) redirect("/no-access");
-  const id = String(formData.get("scheduleId") ?? "");
+  const id = await scheduleOfSite(siteId, String(formData.get("scheduleId") ?? ""));
   await disarmSchedule(id, "publish").catch(() => undefined);
   await disarmSchedule(id, "revert").catch(() => undefined);
   await database()
     .update(siteSchedule)
     .set({ status: "cancelled", updatedAt: new Date() })
     .where(eq(siteSchedule.id, id));
-  redirect(await siteHref(siteId, "/scheduled"));
+  redirect(await siteHref(siteId, "/schedule"));
 }
 
 export async function rescheduleAction(formData: FormData) {
   const principal = await requirePrincipal();
   const siteId = String(formData.get("siteId") ?? "");
   if (!(await allowedSite(principal, siteId, "site.publish"))) redirect("/no-access");
-  const id = String(formData.get("scheduleId") ?? "");
+  const id = await scheduleOfSite(siteId, String(formData.get("scheduleId") ?? ""));
   const rows = await database().select().from(site).where(eq(site.id, siteId)).limit(1);
   const zone = rows[0]?.timeZone || "UTC";
   const publish = localInputToUtc(String(formData.get("publishAt") ?? ""), zone);
-  if (!publish) redirect(`${await siteHref(siteId, "/scheduled")}?error=1`);
+  if (!publish) redirect(`${await siteHref(siteId, "/schedule")}?error=1`);
   const revertRaw = String(formData.get("revertAt") ?? "");
   const revert = revertRaw ? localInputToUtc(revertRaw, zone) : null;
   await database()
@@ -539,7 +550,7 @@ export async function rescheduleAction(formData: FormData) {
   const { armSchedule } = await import("@flagstage/publish");
   await armSchedule(id, publish.date, "publish").catch(() => undefined);
   if (revert) await armSchedule(id, revert.date, "revert").catch(() => undefined);
-  redirect(await siteHref(siteId, "/scheduled"));
+  redirect(await siteHref(siteId, "/schedule"));
 }
 
 export async function updateSiteTimeZoneAction(formData: FormData) {

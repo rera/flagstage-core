@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -47,7 +47,11 @@ function site(src: string) {
       plugins: {
         feeds: {
           enabled: true,
-          settings: { alerts: [{ id: "a", message: "Hello" }] },
+          settings: {
+            header: "_inc/header.html",
+            footer: "_inc/footer.html",
+            alerts: [{ id: "a", message: "Hello" }]
+          },
           source: "manual"
         }
       }
@@ -75,11 +79,9 @@ describe("feeds in a site build", () => {
     site(src);
     const built = buildSite({ sourceDir: src, outputDir: out });
     expect(feedFiles(Object.keys(built.manifest.files))).toEqual([
-      "_content/chrome.json",
       "_content/index.json",
       "_content/pages.json",
       "_content/pages/index.json",
-      "_content/schema/chrome.schema.json",
       "_content/schema/entry.schema.json",
       "_content/schema/list.schema.json",
       "_content/schema/types.schema.json",
@@ -88,12 +90,7 @@ describe("feeds in a site build", () => {
       "_content/stories/02.json",
       "_content/stories/03.json"
     ]);
-    const chrome = JSON.parse(readFileSync(join(out, "_content/chrome.json"), "utf8")) as {
-      navigation: unknown;
-      footer: { text: string[] };
-    };
-    expect(chrome.navigation).toEqual([{ label: "News", href: "/news" }]);
-    expect(chrome.footer.text).toEqual(["Footer text"]);
+    expect(existsSync(join(out, "_content/chrome.json"))).toBe(false);
     const list = readFileSync(join(out, "_content/stories.json"), "utf8");
     expect(list).not.toContain("Template");
     expect(list).not.toContain("Notes");
@@ -118,18 +115,18 @@ describe("feeds in a site build", () => {
       "_content/stories/02.json"
     ]);
     expect(feedFiles(second.diff.removed)).toEqual([]);
-    expect(feedFiles(second.diff.unchanged)).toContain("_content/chrome.json");
+    expect(feedFiles(second.diff.unchanged)).toContain("_content/index.json");
     expect(feedFiles(second.diff.unchanged)).toContain("_content/stories/01.json");
     expect(feedFiles(second.diff.unchanged)).toContain("_content/stories/03.json");
   });
 
-  it("changes only chrome.json when a navigation item is edited", () => {
+  it("changes no feed when a navigation item is edited", () => {
     const { src, out } = workspace();
     site(src);
     const first = buildSite({ sourceDir: src, outputDir: out });
     write(src, "_inc/header.html", '<header><nav><a href="/news">Latest news</a></nav></header>');
     const second = buildSite({ sourceDir: src, outputDir: out, previous: first.manifest });
-    expect(feedFiles(second.diff.changed)).toEqual(["_content/chrome.json"]);
+    expect(feedFiles(second.diff.changed)).toEqual([]);
   });
 
   it("adds a feed for a new page and removes it with the page", () => {
@@ -211,7 +208,7 @@ describe("feeds in an incremental build", () => {
     const result = await incremental(before, after, previous);
     expect(result).not.toBeNull();
     const whole = full(after);
-    expect(Object.keys(whole.manifest.files)).toContain("_content/chrome.json");
+    expect(Object.keys(whole.manifest.files)).toContain("_content/index.json");
     expect(result?.manifest.files).toEqual(whole.manifest.files);
     expect(result?.index).toEqual(whole.index);
   });
