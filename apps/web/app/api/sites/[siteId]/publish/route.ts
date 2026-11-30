@@ -16,6 +16,7 @@ export async function POST(request: Request, context: { params: Promise<{ siteId
   });
   if (result === "denied") return new Response("Forbidden", { status: 403 });
   if (result === "failed") return new Response("Bad request", { status: 400 });
+  if (result === "busy") return new Response("A publish is already running", { status: 409 });
   const rows = await database().select().from(site).where(eq(site.id, siteId)).limit(1);
   const found = rows[0];
   const accounts = found

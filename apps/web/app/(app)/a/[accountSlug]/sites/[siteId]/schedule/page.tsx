@@ -22,8 +22,6 @@ import { cancelScheduleAction } from "../../../../../../../src/actions";
 import { database, requireSite } from "../../../../../../../src/guard";
 import { Page } from "../../../../../../../src/page";
 import { SchedulePanel } from "../../../../../../../src/schedule-form";
-import { SiteIdentity } from "../../../../../../../src/site-nav";
-import { liveHost } from "../../../../../../../src/site-host";
 
 const GROUPS: Array<{ group: TimelineGroup; title: string }> = [
   { group: "active", title: "Active" },
@@ -57,19 +55,15 @@ export default async function SchedulePage({
   const empty = GROUPS.every(({ group }) => timeline[group].length === 0);
   return (
     <Page>
-      <div className="space-y-4">
-        <SiteIdentity name={found.name} status={found.status} host={liveHost(found.slug)} />
-      </div>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <PageHeader
-          level={2}
-          title="Schedule"
-          description={`Scheduled publishes and alerts, in time order. Times use ${zoneTitle(zone)}.`}
-        />
-        {canAlert ? (
-          <AlertPanel siteId={found.id} accountId={found.accountId} timeZone={zone} />
-        ) : null}
-      </div>
+      <PageHeader
+        title="Schedule"
+        description={`Scheduled publishes and alerts on ${found.name}, in time order. Times use ${zoneTitle(zone)}.`}
+        actions={
+          canAlert ? (
+            <AlertPanel siteId={found.id} accountId={found.accountId} timeZone={zone} />
+          ) : null
+        }
+      />
       {alertError ? <Alert variant="destructive">{alertError}</Alert> : null}
       {empty ? (
         <EmptyState
@@ -80,10 +74,10 @@ export default async function SchedulePage({
         GROUPS.map(({ group, title }) =>
           timeline[group].length === 0 ? null : (
             <section key={group} aria-labelledby={`schedule-${group}`} className="space-y-2">
-              <h3 id={`schedule-${group}`} className="text-sm font-semibold">
+              <h2 id={`schedule-${group}`} className="text-sm font-semibold">
                 {title}
-              </h3>
-              <ul className="divide-y divide-border rounded-xl border border-border">
+              </h2>
+              <ul className="divide-y divide-border rounded-[10px] border border-border">
                 {timeline[group].map((row) => (
                   <li
                     key={`${row.type}-${row.type === "alert" ? row.alert.id : row.row.id}`}

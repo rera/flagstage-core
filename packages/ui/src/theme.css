@@ -1,4 +1,9 @@
-/* Light-only product tokens. Ink-indigo primary, teal signal. No dark theme. */
+/*
+ * Light-only product tokens. Surfaces are near-gray so any brand color sits on them cleanly; the
+ * brand is the logo plus an optional primary color. A white-label install overrides only
+ * --primary, --primary-foreground and --ring (see resolveBrand in @flagstage/config).
+ * No dark theme.
+ */
 
 :root {
   --radius: 0.5rem;
@@ -10,9 +15,9 @@
   --popover-foreground: oklch(0.22 0.02 265);
   --primary: oklch(0.4 0.1 265);
   --primary-foreground: oklch(0.99 0.005 265);
-  --secondary: oklch(0.96 0.01 265);
+  --secondary: oklch(0.955 0.004 265);
   --secondary-foreground: oklch(0.28 0.03 265);
-  --muted: oklch(0.965 0.008 265);
+  --muted: oklch(0.966 0.003 265);
   --muted-foreground: oklch(0.45 0.02 265);
   --accent: oklch(0.95 0.02 195);
   --accent-foreground: oklch(0.32 0.06 195);
@@ -24,9 +29,10 @@
   --warning-foreground: oklch(0.22 0.04 75);
   --info: oklch(0.48 0.1 240);
   --info-foreground: oklch(0.99 0 0);
-  --border: oklch(0.9 0.01 265);
-  --input: oklch(0.9 0.01 265);
+  --border: oklch(0.9 0.004 265);
+  --input: oklch(0.6 0.01 265);
   --ring: oklch(0.4 0.1 265);
+  --primary-tint: color-mix(in oklch, var(--primary) 9%, white);
   --chart-1: oklch(0.45 0.1 265);
   --chart-2: oklch(0.55 0.1 195);
   --chart-3: oklch(0.62 0.12 75);
@@ -37,9 +43,9 @@
   --z-sticky: 40;
   --z-overlay: 50;
   --z-toast: 60;
-  --you: #ece9f8;
-  --wash: #f6f5fb;
-  --line: #e6e4ee;
+  --you: oklch(0.945 0.012 265);
+  --wash: oklch(0.975 0.003 265);
+  --line: oklch(0.92 0.004 265);
   --done: #147a3c;
   --done-wash: #eaf7ef;
   --prog: #1d5bd8;

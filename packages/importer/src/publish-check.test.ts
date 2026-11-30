@@ -22,6 +22,8 @@ import {
   type StoredObject
 } from "@flagstage/storage";
 
+import type { StepRunner } from "@flagstage/publish";
+
 import { addBaseline } from "./baseline";
 import { approveImport, extractSharedBlocks, scaffoldSite, storeImport } from "./index";
 import type { CapturedFile, ImportResult } from "./types";
@@ -214,6 +216,72 @@ describe("publish checks on go-live", () => {
       decoder.decode(result.pages.find((file) => file.path.endsWith("covered.json"))?.body)
     ) as { paths: string[] };
     expect(covered.paths).toEqual(["news/index.html"]);
+  });
+
+  it("times each phase, stops before the switch when blocked, and can leave the status to the caller", async () => {
+    const client = new PGlite();
+    await applyMigrations(client);
+    const db = drizzle(client, { schema: fullSchema }) as unknown as Database;
+    await db.insert(account).values({ id: "acct-1", name: "Parks", slug: "parks" });
+    await db.insert(site).values({
+      id: "site-1",
+      accountId: "acct-1",
+      name: "Parks",
+      slug: "parks",
+      sourceUrl: "https://example.test",
+      status: "importing"
+    });
+    await db.insert(importRun).values({
+      id: "run-1",
+      siteId: "site-1",
+      sourceUrl: "https://example.test",
+      status: "queued"
+    });
+    const originals = [page("index.html", "/", `<main><h1>Home</h1><p>${PARAGRAPH}</p></main>`)];
+    const result = addBaseline(
+      await scaffoldSite(extractSharedBlocks(imported(originals))),
+      originals
+    );
+    const store = memoryStore();
+    const stored = await storeImport({ db, store, siteId: "site-1", importRunId: "run-1", result });
+    await db.update(site).set({ status: "publishing" }).where(eq(site.id, "site-1"));
+    const phases: string[] = [];
+    const step: StepRunner = async (name, work) => {
+      phases.push(name);
+      return work();
+    };
+
+    const body = await readPage(store, "site-1", stored.snapshotId);
+    await rewritePage(store, "site-1", stored.snapshotId, body.replace(`<p>${PARAGRAPH}</p>`, ""));
+    const blocked = await approveImport({
+      db,
+      store,
+      siteId: "site-1",
+      snapshotId: stored.snapshotId,
+      step,
+      holdStatus: true,
+      beforeLive: async () => undefined
+    });
+    expect(blocked.ok).toBe(false);
+    expect(phases).toEqual(["build-output", "review"]);
+
+    phases.length = 0;
+    await rewritePage(store, "site-1", stored.snapshotId, body);
+    const published = await approveImport({
+      db,
+      store,
+      siteId: "site-1",
+      snapshotId: stored.snapshotId,
+      step,
+      holdStatus: true,
+      beforeLive: async () => undefined,
+      invalidate: async () => undefined
+    });
+    expect(published.ok).toBe(true);
+    expect(phases).toEqual(["build-output", "review", "edge-rules", "switch", "sync-live"]);
+    const rows = await db.select().from(site).where(eq(site.id, "site-1"));
+    expect(rows[0]?.currentSnapshotId).toBe(stored.snapshotId);
+    expect(rows[0]?.status).toBe("publishing");
   });
 
   it("blocks the first publish when content is missing, then warns and publishes on a later edit", async () => {

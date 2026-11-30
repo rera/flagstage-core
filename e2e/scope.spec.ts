@@ -16,12 +16,29 @@ async function revealNav(page: Page) {
   if (await menu.isVisible()) await menu.click();
 }
 
+/** Account names in the combined switcher, or none when the person has no switcher. */
+async function switcherAccounts(page: Page) {
+  const trigger = page.getByRole("button", { name: /Switch account or site/ });
+  if ((await trigger.count()) === 0) return [];
+  await trigger.click();
+  const groups = page.getByRole("group", { name: "Accounts and sites" });
+  const names = await groups.getByRole("heading", { level: 3 }).allTextContents();
+  await page.keyboard.press("Escape");
+  await expect(groups).toHaveCount(0);
+  return names;
+}
+
 async function signOut(page: Page) {
-  const account = page.getByTestId("user-menu");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (!(await account.isVisible()) && (await menu.isVisible())) await menu.click();
-  await account.click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  const user = page.getByTestId("user-menu");
+  if (!(await user.isVisible()) && (await menu.isVisible())) await menu.click();
+  const leaving = page.getByRole("menuitem", { name: "Sign out" });
+  // A click before the page hydrates does nothing, so open the menu again until it shows.
+  await expect(async () => {
+    if (!(await leaving.isVisible())) await user.click({ timeout: 3000 });
+    await expect(leaving).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
+  await leaving.click();
   await expect(page).toHaveURL(/\/sign-in/);
 }
 
@@ -31,7 +48,8 @@ test("scopes navigation to the signed-in role", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Sites" })).toBeVisible();
   await expect(page.getByRole("button", { name: "New site" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Accounts", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /Switch account/ })).toHaveCount(0);
+  await revealNav(page);
+  expect(await switcherAccounts(page)).not.toContain("North Studio");
   await expect(page.getByRole("navigation", { name: "Admin" })).toHaveCount(0);
   await expect(page.getByText("Studio hall")).toHaveCount(0);
   await page.goto("/a/north/sites");
@@ -44,11 +62,11 @@ test("scopes navigation to the signed-in role", async ({ page }) => {
 
   await signIn(page, "ada@example.com");
   await expect(page).toHaveURL(/\/a\/harbor\/sites$/);
-  await expect(page.getByRole("button", { name: /Switch account/ })).toHaveCount(0);
+  await revealNav(page);
+  expect(await switcherAccounts(page)).toEqual(["Harbor Example Co"]);
   await expect(page.getByRole("link", { name: "Accounts", exact: true })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Admin" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "New site" })).toBeVisible();
-  await revealNav(page);
   await page
     .getByRole("navigation", { name: "Account" })
     .getByRole("link", { name: "People" })
@@ -60,11 +78,7 @@ test("scopes navigation to the signed-in role", async ({ page }) => {
   await signIn(page, "sam@example.com");
   await expect(page).toHaveURL(/\/a\/harbor\/sites$/);
   await revealNav(page);
-  await page.getByRole("button", { name: /Switch account/ }).click();
-  await expect(page.getByRole("listbox", { name: "Accounts" }).getByRole("option")).toHaveText([
-    "Harbor Example Co",
-    "North Studio"
-  ]);
+  expect(await switcherAccounts(page)).toEqual(["Harbor Example Co", "North Studio"]);
   await expect(page.getByRole("link", { name: "Accounts", exact: true })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Admin" })).toHaveCount(0);
   await signOut(page);
@@ -97,17 +111,13 @@ test("remembers the collapsed sidebar and scopes the account switcher", async ({
   await signOut(page);
 
   await signIn(page, "sam@example.com");
-  await page.getByRole("button", { name: /Switch account/ }).click();
-  await expect(page.getByRole("listbox", { name: "Accounts" }).getByRole("option")).toHaveText([
-    "Harbor Example Co",
-    "North Studio"
-  ]);
+  expect(await switcherAccounts(page)).toEqual(["Harbor Example Co", "North Studio"]);
   await signOut(page);
 
   await signIn(page, "lee@example.com");
   await expect(page).toHaveURL(/\/a\/north\/sites\/[^/]+$/);
   await expect(page.getByRole("heading", { name: "Studio hall" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /Switch account/ })).toHaveCount(0);
+  expect(await switcherAccounts(page)).toEqual(["North Studio"]);
   await expect(page.getByRole("link", { name: "Make changes", exact: true })).toBeVisible();
 });
 
@@ -140,8 +150,8 @@ test("writes role screenshots", async ({ browser }, testInfo) => {
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await page.screenshot({ path: `${dir}/sidebar-collapsed.png` });
   await page.getByRole("button", { name: "Expand sidebar" }).click();
-  await page.getByRole("button", { name: /Switch site/ }).click();
-  await expect(page.getByRole("option", { name: /Pier/ })).toBeVisible();
+  await page.getByRole("button", { name: /Switch account or site/ }).click();
+  await expect(page.getByRole("link", { name: /Pier/ })).toBeVisible();
   await page.screenshot({ path: `${dir}/site-switcher.png` });
   await signOut(page);
 
@@ -151,8 +161,8 @@ test("writes role screenshots", async ({ browser }, testInfo) => {
   await signOut(page);
 
   await signIn(page, "sam@example.com");
-  await page.getByRole("button", { name: /Switch account/ }).click();
-  await expect(page.getByRole("option", { name: "North Studio" })).toBeVisible();
+  await page.getByRole("button", { name: /Switch account or site/ }).click();
+  await expect(page.getByRole("heading", { name: "North Studio" })).toBeVisible();
   await page.screenshot({ path: `${dir}/account-switcher.png` });
   await page.screenshot({ path: `${dir}/switcher.png` });
   await signOut(page);

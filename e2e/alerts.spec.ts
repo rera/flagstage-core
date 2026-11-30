@@ -36,11 +36,16 @@ async function signIn(page: Page, email: string, secret = password) {
 }
 
 async function signOut(page: Page) {
-  const account = page.getByTestId("user-menu");
   const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (!(await account.isVisible()) && (await menu.isVisible())) await menu.click();
-  await account.click();
-  await page.getByRole("menuitem", { name: "Sign out" }).click();
+  const user = page.getByTestId("user-menu");
+  if (!(await user.isVisible()) && (await menu.isVisible())) await menu.click();
+  const leaving = page.getByRole("menuitem", { name: "Sign out" });
+  // A click before the page hydrates does nothing, so open the menu again until it shows.
+  await expect(async () => {
+    if (!(await leaving.isVisible())) await user.click({ timeout: 3000 });
+    await expect(leaving).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
+  await leaving.click();
   await expect(page).toHaveURL(/\/sign-in/);
 }
 
@@ -113,7 +118,7 @@ test("alerts are added on the Schedule page, show on the live site, and end with
 
   await open(page, `${siteBase}/schedule`);
   await expect(
-    page.getByRole("heading", { name: "Schedule", level: 2, exact: true })
+    page.getByRole("heading", { name: "Schedule", level: 1, exact: true })
   ).toBeVisible();
   await expect(page.getByText("Nothing scheduled")).toBeVisible();
 
@@ -125,7 +130,7 @@ test("alerts are added on the Schedule page, show on the live site, and end with
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
   });
   await addAlert(page, { message: "Starts soon", start });
-  await expect(page.getByRole("heading", { name: "Upcoming", level: 3 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Upcoming", level: 2 })).toBeVisible();
 
   const watcher = await (await browser.newContext({ timezoneId: "America/New_York" })).newPage();
   await watcher.goto(`http://${host}:${devSitesPort}/`);
@@ -247,7 +252,7 @@ test("a viewer sees the schedule but cannot add, change, or end an alert", async
   await signIn(page, "riley.chen@example.com");
   await open(page, schedule);
   await expect(
-    page.getByRole("heading", { name: "Schedule", level: 2, exact: true })
+    page.getByRole("heading", { name: "Schedule", level: 1, exact: true })
   ).toBeVisible();
   await expect(page.locator("li").getByText(message)).toBeVisible();
   await expect(page.getByRole("button", { name: "Add alert" })).toHaveCount(0);

@@ -103,6 +103,7 @@ async function goLive(page: Page, siteId: string) {
   await expect(publish).toBeVisible();
   await publish.click();
   await expect(publish).toHaveCount(0, { timeout: 60_000 });
+  await expect(page.getByRole("status")).toHaveText("This snapshot is live.", { timeout: 60_000 });
 }
 
 type Batch = { index: string; key: string | undefined; actions: string[] };
@@ -184,7 +185,7 @@ test("native search: a box on the live site finds pages from an index built at p
   await expect(row.getByText("On", { exact: true })).toBeVisible();
 
   await page.goto(`${base}/search`);
-  await expect(page.getByRole("heading", { name: "Search", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Search", level: 1 })).toBeVisible();
   await expect(page.getByLabel("Provider")).toHaveValue("native");
   await expect(page.getByRole("heading", { name: "Last publish" })).toBeVisible();
   await expect(page.getByText(/Nothing has been sent yet/)).toBeVisible();

@@ -27,9 +27,11 @@ import {
   reviewStoredPublish,
   swapLive,
   syncSiteLive,
+  untimedSteps,
   writeHostMap,
   type LiveSync,
-  type PublishChecks
+  type PublishChecks,
+  type StepRunner
 } from "@flagstage/publish";
 import {
   commitSourceDelta,
@@ -671,6 +673,8 @@ export async function approveChange(input: {
   invalidate?: (sync: LiveSync) => Promise<void>;
   /** Runs once the snapshot's output is built and before the site goes live. A throw keeps the old live tree. */
   beforeLive?: (storagePrefix: string) => Promise<void>;
+  /** Times each phase. Left out, the phases run untimed. */
+  step?: StepRunner;
 }): Promise<
   | {
       ok: true;
@@ -682,6 +686,7 @@ export async function approveChange(input: {
     }
   | { ok: false; reason: string }
 > {
+  const step = input.step ?? untimedSteps;
   const requests = await input.db
     .select()
     .from(changeRequest)
@@ -698,64 +703,72 @@ export async function approveChange(input: {
   // The pointer already moved and the live files did not follow, so this is a retry that only syncs.
   const swappedBefore = live === request.resultSnapshotId;
   if (!swappedBefore && live !== request.sourceSnapshotId) {
-    if (!live) return { ok: false, reason: "There is no live snapshot to rebuild from." };
-    const snaps = await input.db.select().from(snapshot).where(eq(snapshot.id, live)).limit(1);
-    const prefix = snaps[0]?.storagePrefix;
-    if (!prefix) return { ok: false, reason: "Live snapshot is missing." };
-    if (!input.runner) return { ok: false, reason: "No editor is configured." };
-    const parent = await loadSourceManifest(input.store, {
-      siteId: request.siteId,
-      storagePrefix: prefix
-    });
-    const source = workspaceSource(input.store, parent);
-    const staged = await stageFiles(source, selectStaged(source.entries, request.summary));
-    const editSettings = await getEditSettings(input.db);
-    const accountSkills = await loadAccountSkills(input.db, sites[0]?.accountId);
-    const outcome = await editWithinHandLimit({
-      runner: input.runner,
-      files: staged,
-      request: request.summary,
-      limit: editSettings.handEditPageLimit,
-      accountSkills,
-      source
-    });
-    if (!outcome.accepted || !outcome.changed) {
-      if (outcome.toolLog.length > 0) {
-        await input.db
-          .update(changeRequest)
-          .set({ toolLog: outcome.toolLog, updatedAt: new Date() })
-          .where(eq(changeRequest.id, request.id));
+    const summary = request.summary;
+    const stopped = await step(
+      "rebuild",
+      async (): Promise<{ ok: false; reason: string } | undefined> => {
+        if (!live) return { ok: false, reason: "There is no live snapshot to rebuild from." };
+        const snaps = await input.db.select().from(snapshot).where(eq(snapshot.id, live)).limit(1);
+        const prefix = snaps[0]?.storagePrefix;
+        if (!prefix) return { ok: false, reason: "Live snapshot is missing." };
+        if (!input.runner) return { ok: false, reason: "No editor is configured." };
+        const parent = await loadSourceManifest(input.store, {
+          siteId: request.siteId,
+          storagePrefix: prefix
+        });
+        const source = workspaceSource(input.store, parent);
+        const staged = await stageFiles(source, selectStaged(source.entries, summary));
+        const editSettings = await getEditSettings(input.db);
+        const accountSkills = await loadAccountSkills(input.db, sites[0]?.accountId);
+        const outcome = await editWithinHandLimit({
+          runner: input.runner,
+          files: staged,
+          request: summary,
+          limit: editSettings.handEditPageLimit,
+          accountSkills,
+          source
+        });
+        if (!outcome.accepted || !outcome.changed) {
+          if (outcome.toolLog.length > 0) {
+            await input.db
+              .update(changeRequest)
+              .set({ toolLog: outcome.toolLog, updatedAt: new Date() })
+              .where(eq(changeRequest.id, request.id));
+          }
+          if (outcome.accepted && !outcome.changed) {
+            return { ok: false, reason: "Nothing needed changing." };
+          }
+          return {
+            ok: false,
+            reason: customerReply(outcome.reply) ?? "This change is not ready to publish."
+          };
+        }
+        rebuiltLog = outcome.toolLog;
+        const rebuilt = changesOf(outcome, staged, source);
+        nextId = await writeSnapshot({
+          db: input.db,
+          store: input.store,
+          siteId: request.siteId,
+          parentSnapshotId: live,
+          parentManifest: parent,
+          changes: await withMoveRedirects(
+            input.appOrigin
+              ? await withBeacon({
+                  changes: rebuilt,
+                  parent,
+                  source,
+                  enabled: sites[0]?.analyticsEnabled !== false,
+                  appOrigin: input.appOrigin,
+                  siteId: request.siteId
+                })
+              : rebuilt,
+            source
+          )
+        });
+        return undefined;
       }
-      if (outcome.accepted && !outcome.changed) {
-        return { ok: false, reason: "Nothing needed changing." };
-      }
-      return {
-        ok: false,
-        reason: customerReply(outcome.reply) ?? "This change is not ready to publish."
-      };
-    }
-    rebuiltLog = outcome.toolLog;
-    const rebuilt = changesOf(outcome, staged, source);
-    nextId = await writeSnapshot({
-      db: input.db,
-      store: input.store,
-      siteId: request.siteId,
-      parentSnapshotId: live,
-      parentManifest: parent,
-      changes: await withMoveRedirects(
-        input.appOrigin
-          ? await withBeacon({
-              changes: rebuilt,
-              parent,
-              source,
-              enabled: sites[0]?.analyticsEnabled !== false,
-              appOrigin: input.appOrigin,
-              siteId: request.siteId
-            })
-          : rebuilt,
-        source
-      )
-    });
+    );
+    if (stopped) return stopped;
   }
   const nextRows = await input.db.select().from(snapshot).where(eq(snapshot.id, nextId)).limit(1);
   const storagePrefix = nextRows[0]?.storagePrefix;
@@ -764,34 +777,46 @@ export async function approveChange(input: {
     ? await input.db.select().from(snapshot).where(eq(snapshot.id, live)).limit(1)
     : [];
   const fromPrefix = liveRows[0]?.storagePrefix ?? null;
-  await ensureOutput({
-    store: input.store,
-    siteId: request.siteId,
-    storagePrefix,
-    previousStoragePrefix: fromPrefix
-  });
-  const checks = await reviewStoredPublish({
-    store: input.store,
-    storagePrefix,
-    previousStoragePrefix: fromPrefix,
-    mode: "later"
-  });
-  if (!swappedBefore) {
-    await input.beforeLive?.(storagePrefix);
-    await notePublishChecks(input.db, request.siteId, checks);
-    const swapped = await swapLive(input.db, request.siteId, live, nextId);
-    if (!swapped)
-      return { ok: false, reason: "The live site changed again. Refresh and try once more." };
-    await recordPublish({
-      db: input.db,
+  await step("build-output", () =>
+    ensureOutput({
+      store: input.store,
       siteId: request.siteId,
-      fromSnapshotId: live,
-      toSnapshotId: nextId,
-      actorUserId: input.actorUserId,
-      kind: "publish"
+      storagePrefix,
+      previousStoragePrefix: fromPrefix
+    })
+  );
+  const checks = await step("review", () =>
+    reviewStoredPublish({
+      store: input.store,
+      storagePrefix,
+      previousStoragePrefix: fromPrefix,
+      mode: "later"
+    })
+  );
+  if (!swappedBefore) {
+    const beforeLive = input.beforeLive;
+    if (beforeLive) await step("edge-rules", () => beforeLive(storagePrefix));
+    const switched = await step("switch", async () => {
+      await notePublishChecks(input.db, request.siteId, checks);
+      const swapped = await swapLive(input.db, request.siteId, live, nextId);
+      if (!swapped) return false;
+      await recordPublish({
+        db: input.db,
+        siteId: request.siteId,
+        fromSnapshotId: live,
+        toSnapshotId: nextId,
+        actorUserId: input.actorUserId,
+        kind: "publish"
+      });
+      return true;
     });
+    if (!switched) {
+      return { ok: false, reason: "The live site changed again. Refresh and try once more." };
+    }
   }
-  const syncedLive = await syncSiteLive(input.db, input.store, request.siteId, input.invalidate);
+  const syncedLive = await step("sync-live", () =>
+    syncSiteLive(input.db, input.store, request.siteId, input.invalidate)
+  );
   await input.db
     .update(changeRequest)
     .set({

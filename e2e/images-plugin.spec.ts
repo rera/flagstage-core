@@ -133,7 +133,7 @@ test("a site names the hosts an import copies images from and sets up responsive
 
   await page.getByRole("link", { name: /Images/ }).click();
   await expect(page).toHaveURL(new RegExp(`${base}/images$`));
-  await expect(page.getByRole("heading", { name: "Images", level: 2 })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Images", level: 1 })).toBeVisible();
   await expect(page.getByLabel("Sizes")).toHaveValue("(min-width: 960px) 960px, 100vw");
   await expect(page.getByLabel("Eager")).toHaveValue("1");
 

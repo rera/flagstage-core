@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 
 import { siteSnapshots, type SnapshotSource } from "./source";
 
@@ -53,7 +53,6 @@ test("import extracts a shared header and preview and live highlight the current
   await page.getByRole("button", { name: "Import a site" }).click();
   await expect(page).toHaveURL(/\/sites\/[^/]+$/);
   await expect(page.getByRole("heading", { name: siteName })).toBeVisible();
-  await revealNav(page);
   await page.getByRole("link", { name: "Make changes", exact: true }).click();
   await expect(async () => {
     await page.reload();
@@ -207,9 +206,4 @@ function expectListing(
   else expect(body).not.toContain('rel="prev"');
   if (expected.next) expect(body).toContain(`rel="next" href="${expected.next}"`);
   else expect(body).not.toContain('rel="next"');
-}
-
-async function revealNav(page: Page) {
-  const menu = page.getByRole("button", { name: "Menu", exact: true });
-  if (await menu.isVisible()) await menu.click();
 }

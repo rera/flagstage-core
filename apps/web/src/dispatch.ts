@@ -7,7 +7,7 @@ import { invalidateLive } from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
 import { eq } from "drizzle-orm";
 
-function editor() {
+export function editor() {
   const config = loadConfig();
   const region = process.env.AWS_REGION ?? config.product?.region ?? config.S3_REGION;
   return subprocessRunner({

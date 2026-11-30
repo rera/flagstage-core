@@ -14,9 +14,26 @@ import {
   snapshot,
   user
 } from "@flagstage/db";
-import { activeSiteAlerts, describeSchedule } from "@flagstage/publish";
+import {
+  activeSiteAlerts,
+  describeSchedule,
+  failStalePublishRuns,
+  isActivePublish,
+  latestPublishRun
+} from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
-import { Alert, Badge, Button, EmptyState, cn, t } from "@flagstage/ui";
+import {
+  Alert,
+  Badge,
+  Button,
+  EmptyState,
+  Panel,
+  Row,
+  Rows,
+  buttonVariants,
+  cn,
+  t
+} from "@flagstage/ui";
 
 import { approveSiteAction, rollbackAction } from "../../../../../../src/actions";
 import { assessRetry } from "../../../../../../src/import-retry";
@@ -30,6 +47,7 @@ import { ImportWatch } from "../../../../../../src/import-watch";
 import { Hostname } from "../../../../../../src/hostname";
 import { LocalTime } from "../../../../../../src/local-time";
 import { Page } from "../../../../../../src/page";
+import { PublishPanel } from "../../../../../../src/publish-panel";
 import { SiteIdentity } from "../../../../../../src/site-nav";
 import { historyActor, versionLabel } from "../../../../../../src/time";
 import { liveHost } from "../../../../../../src/site-host";
@@ -51,17 +69,24 @@ export default async function SiteOverviewPage({
   searchParams
 }: {
   params: Promise<{ accountSlug: string; siteId: string }>;
-  searchParams: Promise<{ error?: string; retry?: string }>;
+  searchParams: Promise<{ error?: string; retry?: string; publish?: string }>;
 }) {
   const { accountSlug, siteId } = await params;
   const query = await searchParams;
   const refusal = retryRefusal(query.retry);
   const { principal, site: loaded } = await requireSite(accountSlug, siteId);
   const db = database();
+  const staleStatus =
+    (await failStalePublishRuns(db, siteId)) > 0 && loaded.status === "publishing";
   const found =
     loaded.status === "importing" && (await failDeadImports(db, siteId)) > 0
       ? { ...loaded, status: "failed" }
-      : loaded;
+      : staleStatus
+        ? { ...loaded, status: loaded.currentSnapshotId ? "live" : "preview" }
+        : loaded;
+  const publishRun = await latestPublishRun(db, siteId);
+  const publishing = isActivePublish(publishRun);
+  const goLiveFailed = publishRun?.status === "failed" && publishRun.kind === "go-live";
   const base = `/a/${accountSlug}/sites/${found.id}`;
   const host = liveHost(found.slug);
   const zone = found.timeZone || "UTC";
@@ -157,12 +182,14 @@ export default async function SiteOverviewPage({
           found.id
         )
       : null;
+  const canEdit = can(principal, "site.edit", { accountId: found.accountId, siteId: found.id });
   const cards = {
     history,
     found,
     zone,
     byId,
     canPublish,
+    publishing,
     base,
     host,
     upcoming,
@@ -172,6 +199,27 @@ export default async function SiteOverviewPage({
     access,
     accountSlug
   };
+  const actions =
+    summary || canEdit ? (
+      <>
+        {canEdit ? (
+          <a
+            href={`${base}/edit`}
+            className={buttonVariants({ variant: summary ? "outline" : "default" })}
+          >
+            Make changes
+          </a>
+        ) : null}
+        {summary && !goLiveFailed ? (
+          <form action={approveSiteAction}>
+            <input type="hidden" name="siteId" value={found.id} />
+            <input type="hidden" name="accountId" value={found.accountId} />
+            <input type="hidden" name="snapshotId" value={pending?.id ?? ""} />
+            <Button type="submit">Go live</Button>
+          </form>
+        ) : null}
+      </>
+    ) : null;
   return (
     <Page>
       {importing ? <ImportWatch siteId={found.id} /> : null}
@@ -180,6 +228,7 @@ export default async function SiteOverviewPage({
         status={found.status}
         host={host}
         published={current ? current.createdAt.toISOString() : null}
+        actions={actions}
       />
       {alerts.length > 0 ? (
         <section aria-label="Active alerts" className="space-y-2">
@@ -208,27 +257,19 @@ export default async function SiteOverviewPage({
       ) : null}
       {refusal ? <Alert variant="destructive">{refusal}</Alert> : null}
       {importing ? <ImportProgressPanel progress={progress} /> : null}
-      {query.error === "hostmap" ? (
-        <Alert variant="destructive">{t("sites.hostmapFailed")}</Alert>
-      ) : null}
+      {query.publish === "busy" ? <Alert variant="warning">{t("publish.busy")}</Alert> : null}
+      <PublishPanel
+        run={publishRun}
+        siteId={found.id}
+        checksHref={`${base}/edit`}
+        canRetry={canPublish}
+      />
       {found.status === "failed" ? (
         <Alert variant="destructive">{latest?.error || t("sites.failed")}</Alert>
       ) : null}
       {canRetry ? <RetryImportForm siteId={found.id} /> : null}
-      {summary ? (
-        <ImportResultPanel
-          summary={summary}
-          goLive={
-            <form action={approveSiteAction}>
-              <input type="hidden" name="siteId" value={found.id} />
-              <input type="hidden" name="accountId" value={found.accountId} />
-              <input type="hidden" name="snapshotId" value={pending?.id ?? ""} />
-              <Button type="submit">Go live</Button>
-            </form>
-          }
-        />
-      ) : null}
       {!importing &&
+      !publishing &&
       !summary &&
       found.draftSnapshotId &&
       found.draftSnapshotId !== found.currentSnapshotId ? (
@@ -241,15 +282,19 @@ export default async function SiteOverviewPage({
           {describeSchedule(upcoming[0], zone)}
         </p>
       ) : null}
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <HistoryCard {...cards} />
-        {importing ? <ScheduledCard {...cards} /> : null}
-        {importing ? <DomainCard {...cards} /> : null}
-        {summary || importing ? null : <ScheduledCard {...cards} />}
-        {summary || importing ? null : <DomainCard {...cards} />}
-        {summary || importing || !canAnalytics ? null : <AnalyticsCard {...cards} />}
-        {summary || importing ? null : <PeopleCard {...cards} wide={canAnalytics} />}
-      </div>
+      {summary ? (
+        <ImportResultPanel summary={summary} history={<HistoryCard {...cards} />} />
+      ) : (
+        <div className="grid items-start gap-4 lg:grid-cols-2 xl:grid-cols-3">
+          <HistoryCard {...cards} />
+          <ScheduledCard {...cards} />
+          <DomainCard {...cards} />
+          {importing || !canAnalytics ? null : <AnalyticsCard {...cards} />}
+          {importing ? null : (
+            <PeopleCard {...cards} span={canAnalytics ? "xl:col-span-2" : "xl:col-span-3"} />
+          )}
+        </div>
+      )}
     </Page>
   );
 }
@@ -269,6 +314,7 @@ type Cards = {
   zone: string;
   byId: Map<string, { name: string | null; email: string }>;
   canPublish: boolean;
+  publishing: boolean;
   base: string;
   host: string;
   upcoming: Array<Parameters<typeof describeSchedule>[0]>;
@@ -279,16 +325,15 @@ type Cards = {
   accountSlug: string;
 };
 
-function HistoryCard({ history, found, byId, canPublish }: Cards) {
+const muted = "px-4 py-3 text-sm text-muted-foreground";
+
+function HistoryCard({ history, found, byId, canPublish, publishing }: Cards) {
   return (
-    <section className="rounded-xl border border-border bg-card px-4 py-4">
-      <h2 className="text-base font-semibold">History</h2>
+    <Panel title="History" flush>
       {history.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">
-          Versions show up after the import finishes.
-        </p>
+        <p className={muted}>Versions show up after the import finishes.</p>
       ) : (
-        <ul className="mt-3 divide-y divide-border text-sm">
+        <Rows>
           {history.map((item) => {
             const label = versionLabel(item.kind, item.id, found.currentSnapshotId);
             const shown = item.kind === "import" && label !== "Published" ? "Import" : label;
@@ -296,7 +341,7 @@ function HistoryCard({ history, found, byId, canPublish }: Cards) {
             const restore =
               canPublish && label === "Published" && item.id !== found.currentSnapshotId;
             return (
-              <li key={item.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5">
+              <Row key={item.id}>
                 <span className="min-w-0 flex-1">
                   <span className="block font-medium">{shown}</span>
                   <span className="block truncate text-muted-foreground">
@@ -311,35 +356,38 @@ function HistoryCard({ history, found, byId, canPublish }: Cards) {
                     <input type="hidden" name="siteId" value={found.id} />
                     <input type="hidden" name="accountId" value={found.accountId} />
                     <input type="hidden" name="snapshotId" value={item.id} />
-                    <Button type="submit" variant="outline" size="sm">
+                    <Button type="submit" variant="outline" size="sm" disabled={publishing}>
                       Restore
                     </Button>
                   </form>
                 ) : null}
-              </li>
+              </Row>
             );
           })}
-        </ul>
+        </Rows>
       )}
-    </section>
+    </Panel>
   );
 }
 
+const link = "text-sm font-medium text-primary hover:underline";
+
 function ScheduledCard({ upcoming, base, zone }: Cards) {
   return (
-    <section className="rounded-xl border border-border bg-card px-4 py-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">Schedule</h2>
-        <a href={`${base}/schedule`} className="text-sm font-medium text-primary">
+    <Panel
+      title="Schedule"
+      action={
+        <a href={`${base}/schedule`} className={link}>
           Open schedule
         </a>
-      </div>
+      }
+    >
       {upcoming.length === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Nothing scheduled. When a draft looks right, use Make changes to pick a time.
         </p>
       ) : (
-        <ul className="mt-3 space-y-2 text-sm">
+        <ul className="space-y-2 text-sm">
           {upcoming.map((item) => (
             <li key={item.id} className="font-medium">
               {describeSchedule(item, zone)}
@@ -347,34 +395,32 @@ function ScheduledCard({ upcoming, base, zone }: Cards) {
           ))}
         </ul>
       )}
-    </section>
+    </Panel>
   );
 }
 
 function DomainCard({ domains, base, host }: Cards) {
   return (
-    <section className="rounded-xl border border-border bg-card px-4 py-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">Domain</h2>
-        <a href={`${base}/settings/domain`} className="text-sm font-medium text-primary">
+    <Panel
+      title="Domain"
+      action={
+        <a href={`${base}/settings/domain`} className={link}>
           Domain settings
         </a>
-      </div>
+      }
+    >
       {domains.length === 0 ? (
         <>
-          <p className="mt-3 text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             No custom domain yet. It still answers on{" "}
             <Hostname value={host} link className="font-mono" />.
           </p>
-          <a
-            href={`${base}/settings/domain`}
-            className="mt-2 inline-block text-sm font-medium text-primary"
-          >
+          <a href={`${base}/settings/domain`} className={cn(link, "mt-2 inline-block")}>
             Add a domain
           </a>
         </>
       ) : (
-        <ul className="mt-3 space-y-2 text-sm">
+        <ul className="space-y-2 text-sm">
           {domains.map((domain) => (
             <li key={domain.id} className="flex min-w-0 items-center justify-between gap-3">
               <Hostname value={domain.hostname} truncate className="font-mono text-xs" />
@@ -388,52 +434,51 @@ function DomainCard({ domains, base, host }: Cards) {
           ))}
         </ul>
       )}
-    </section>
+    </Panel>
   );
 }
 
 function AnalyticsCard({ pageviews, visitors, base }: Cards) {
   return (
-    <section className="rounded-xl border border-border bg-card px-4 py-4">
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">Analytics</h2>
-        <a href={`${base}/analytics`} className="text-sm font-medium text-primary">
+    <Panel
+      title="Analytics"
+      action={
+        <a href={`${base}/analytics`} className={link}>
           Last 7 days
         </a>
-      </div>
+      }
+    >
       {pageviews === 0 ? (
-        <p className="mt-3 text-sm text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           No visitors yet. Visits show up after the site is live.
         </p>
       ) : (
         <>
-          <p className="mt-3 text-2xl font-semibold tracking-tight">{pageviews}</p>
+          <p className="text-2xl font-semibold tracking-tight tabular-nums">{pageviews}</p>
           <p className="text-sm text-muted-foreground">
             page views · {visitors} {visitors === 1 ? "visitor" : "visitors"}
           </p>
         </>
       )}
-    </section>
+    </Panel>
   );
 }
 
-function PeopleCard({ access, base, wide }: Cards & { wide?: boolean }) {
+function PeopleCard({ access, base, span }: Cards & { span: string }) {
   return (
-    <section
-      className={cn("rounded-xl border border-border bg-card px-4 py-4", wide && "lg:col-span-2")}
-    >
-      <div className="flex items-center justify-between gap-3">
-        <h2 className="text-base font-semibold">People</h2>
-        <a href={`${base}/settings/people`} className="text-sm font-medium text-primary">
+    <Panel
+      title="People"
+      className={cn("lg:col-span-2", span)}
+      action={
+        <a href={`${base}/settings/people`} className={link}>
           Manage access
         </a>
-      </div>
+      }
+    >
       {access.length === 0 ? (
         <EmptyState title="No one has access yet" description="Invite someone from the account." />
       ) : (
-        <ul
-          className={cn("mt-3 text-sm", wide ? "grid gap-x-8 gap-y-2 lg:grid-cols-2" : "space-y-2")}
-        >
+        <ul className="grid gap-x-8 gap-y-2 text-sm md:grid-cols-2">
           {access.map((person) => (
             <li key={person.id} className="flex min-w-0 items-center justify-between gap-3">
               <span className="min-w-0 truncate">{person.email}</span>
@@ -442,6 +487,6 @@ function PeopleCard({ access, base, wide }: Cards & { wide?: boolean }) {
           ))}
         </ul>
       )}
-    </section>
+    </Panel>
   );
 }

@@ -143,7 +143,7 @@ export function SkillDocumentEditor({
         sourceRef={sourceRef}
         publish={publish}
       />
-      <div className="min-w-0 overflow-hidden rounded-xl border border-border bg-white">
+      <div className="min-w-0 overflow-hidden rounded-[10px] border border-border bg-white">
         <DocumentSurface
           initialBlocks={initial.blocks}
           label={label}

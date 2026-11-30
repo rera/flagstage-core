@@ -36,7 +36,7 @@ export async function disarmSchedule(id: string, action: "publish" | "revert") {
   const env = configured();
   if (!env) return;
   const { SchedulerClient, DeleteScheduleCommand } = await import("@aws-sdk/client-scheduler");
-  await new SchedulerClient({}).send(
-    new DeleteScheduleCommand({ Name: scheduleName(id, action), GroupName: env.group })
-  ).catch(() => undefined);
+  await new SchedulerClient({})
+    .send(new DeleteScheduleCommand({ Name: scheduleName(id, action), GroupName: env.group }))
+    .catch(() => undefined);
 }

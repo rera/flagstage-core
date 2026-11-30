@@ -5,7 +5,7 @@ import {
   type BrandImageKind
 } from "@flagstage/config";
 import { getBrandSettings } from "@flagstage/core";
-import { AppBrand, Button, Field } from "@flagstage/ui";
+import { AppBrand, Button, Field, Panel, SettingsSection } from "@flagstage/ui";
 
 import { resetBrandAction, saveBrandAction } from "../../../../../src/actions";
 import { brandNow } from "../../../../../src/brand";
@@ -74,8 +74,7 @@ export default async function BrandSettingsPage({
           Branding saved.
         </p>
       ) : null}
-      <div className="max-w-md rounded-xl border border-border bg-card px-4 py-4">
-        <p className="mb-3 text-xs font-medium text-muted-foreground">Now showing</p>
+      <Panel title="Now showing">
         <AppBrand
           variant="auth"
           name={brand.name}
@@ -84,66 +83,77 @@ export default async function BrandSettingsPage({
           showName={brand.showName}
           href="/admin/settings/brand"
         />
-      </div>
-      <form action={saveBrandAction} className="max-w-md space-y-4">
-        <Field
-          id="productName"
-          name="productName"
-          label="Product name"
-          maxLength={BRAND_NAME_MAX}
-          defaultValue={saved.productName ?? ""}
-          placeholder={DEFAULT_BRAND_NAME}
-          hint="Shown on the sign-in page, in page titles, and in email. Leave blank to use the deployment config, then Flagstage."
-        />
-        {images.map((image) => (
-          <div key={image.kind} className="space-y-2">
-            <Field
-              id={image.kind}
-              name={image.kind}
-              label={image.label}
-              type="file"
-              accept={image.kind === "logo" ? "image/png,image/jpeg,image/webp" : "image/png,.ico"}
-              hint={describeBrandImageRules(image.kind)}
-            />
-            {image.has ? (
-              <Check
-                name={`remove${image.kind === "logo" ? "Logo" : "Favicon"}`}
-                label={`Remove the saved ${image.kind}`}
-                checked={false}
-              />
-            ) : null}
-          </div>
-        ))}
-        {(["primary", "accent"] as const).map((kind) => (
+      </Panel>
+      <form action={saveBrandAction} className="space-y-6">
+        <SettingsSection
+          title="Identity"
+          description="The name and logo people see in place of the Flagstage defaults."
+        >
           <Field
-            key={kind}
-            id={`${kind}Color`}
-            name={`${kind}Color`}
-            label={kind === "primary" ? "Primary color (optional)" : "Accent color (optional)"}
-            defaultValue={saved[`${kind}Color`] ?? ""}
-            placeholder="#1f4d3a"
-            maxLength={7}
-            pattern="#[0-9a-fA-F]{6}"
-            autoComplete="off"
-            spellCheck={false}
-            hint={
-              kind === "primary"
-                ? "Buttons, links, and focus rings. Must be readable on white. Blank keeps the neutral default."
-                : "Highlights and hover washes. Blank keeps the neutral default."
-            }
+            id="productName"
+            name="productName"
+            label="Product name"
+            maxLength={BRAND_NAME_MAX}
+            defaultValue={saved.productName ?? ""}
+            placeholder={DEFAULT_BRAND_NAME}
+            hint="Shown on the sign-in page, in page titles, and in email. Leave blank to use the deployment config, then Flagstage."
           />
-        ))}
-        <Check
-          name="hideWordmark"
-          label="Show only the logo, without the name beside it"
-          checked={saved.hideWordmark ?? !brand.showName}
-        />
-        <p className="text-xs text-muted-foreground">
-          Hiding the name needs a logo. Without one, the name stays.
-        </p>
-        <Button type="submit">Save</Button>
+          {images.map((image) => (
+            <div key={image.kind} className="space-y-2">
+              <Field
+                id={image.kind}
+                name={image.kind}
+                label={image.label}
+                type="file"
+                accept={
+                  image.kind === "logo" ? "image/png,image/jpeg,image/webp" : "image/png,.ico"
+                }
+                hint={describeBrandImageRules(image.kind)}
+              />
+              {image.has ? (
+                <Check
+                  name={`remove${image.kind === "logo" ? "Logo" : "Favicon"}`}
+                  label={`Remove the saved ${image.kind}`}
+                  checked={false}
+                />
+              ) : null}
+            </div>
+          ))}
+          <Check
+            name="hideWordmark"
+            label="Show only the logo, without the name beside it"
+            checked={saved.hideWordmark ?? !brand.showName}
+          />
+          <p className="text-xs text-muted-foreground">
+            Hiding the name needs a logo. Without one, the name stays.
+          </p>
+        </SettingsSection>
+        <SettingsSection title="Colors" description="Optional. Blank keeps the neutral defaults.">
+          {(["primary", "accent"] as const).map((kind) => (
+            <Field
+              key={kind}
+              id={`${kind}Color`}
+              name={`${kind}Color`}
+              label={kind === "primary" ? "Primary color (optional)" : "Accent color (optional)"}
+              defaultValue={saved[`${kind}Color`] ?? ""}
+              placeholder="#1f4d3a"
+              maxLength={7}
+              pattern="#[0-9a-fA-F]{6}"
+              autoComplete="off"
+              spellCheck={false}
+              hint={
+                kind === "primary"
+                  ? "Buttons, links, and focus rings. Must be readable on white. Blank keeps the neutral default."
+                  : "Highlights and hover washes. Blank keeps the neutral default."
+              }
+            />
+          ))}
+        </SettingsSection>
+        <div className="flex justify-end">
+          <Button type="submit">Save</Button>
+        </div>
       </form>
-      <form action={resetBrandAction} className="max-w-md">
+      <form action={resetBrandAction}>
         <Button type="submit" variant="outline">
           Reset to the deployment defaults
         </Button>

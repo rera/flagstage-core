@@ -21,10 +21,9 @@ export default async function FormsPluginSettingsPage({
   const { found, forms, canManage, base } = await loadFormsPlugin(accountSlug, siteId);
   const error = query.error ? ERRORS[query.error] : undefined;
   return (
-    <FormsPluginFrame site={found} base={base} current="settings">
+    <FormsPluginFrame base={base} current="settings">
       {forms.length === 0 ? (
         <EmptyState
-          className="max-w-xl"
           title="No forms yet"
           description="Notification settings show up after an import finds a form."
         />
@@ -36,9 +35,9 @@ export default async function FormsPluginSettingsPage({
               <form
                 key={form.id}
                 action={updateFormSettingsAction}
-                className="space-y-4 rounded-xl border border-border bg-card px-4 py-4"
+                className="space-y-4 rounded-[10px] border border-border bg-card shadow-sm px-4 py-4"
               >
-                <h3 className="text-base font-semibold">{form.name}</h3>
+                <h2 className="text-base font-semibold">{form.name}</h2>
                 <input type="hidden" name="siteId" value={found.id} />
                 <input type="hidden" name="formId" value={form.id} />
                 <Field
@@ -55,9 +54,9 @@ export default async function FormsPluginSettingsPage({
             ) : (
               <section
                 key={form.id}
-                className="space-y-3 rounded-xl border border-border bg-card px-4 py-4 text-sm"
+                className="space-y-3 rounded-[10px] border border-border bg-card shadow-sm px-4 py-4 text-sm"
               >
-                <h3 className="text-base font-semibold">{form.name}</h3>
+                <h2 className="text-base font-semibold">{form.name}</h2>
                 <p>
                   <span className="text-muted-foreground">Notification email</span>
                   <span className="mt-1 block">
