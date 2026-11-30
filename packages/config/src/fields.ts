@@ -16,7 +16,8 @@ export type EnvField = {
 export const ENV_FIELDS = [
   {
     name: "DATABASE_URL",
-    description: "Postgres connection string. Required at boot.",
+    description:
+      "Postgres connection string. Required at boot. Add `?sslmode=verify-full&sslrootcert=/path/ca.pem` for TLS. Without `sslmode` the connection is not encrypted.",
     requirement: "always",
     secret: true,
     example: "postgres://flagstage:flagstage@localhost:5432/flagstage"

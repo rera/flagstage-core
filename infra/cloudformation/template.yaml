@@ -344,7 +344,7 @@ Resources:
     Properties:
       Name: !Sub "${Name}/database-url"
       SecretString: !Sub
-        - "postgres://flagstage:{{resolve:secretsmanager:${DatabasePassword}:SecretString}}@${Host}:5432/flagstage"
+        - "postgres://flagstage:{{resolve:secretsmanager:${DatabasePassword}:SecretString}}@${Host}:5432/flagstage?sslmode=verify-full&sslrootcert=/app/certs/rds-global-bundle.pem"
         - Host: !GetAtt Database.Endpoint.Address
 
   AuthSecret:
@@ -1629,6 +1629,17 @@ Resources:
       DesiredCount: 1
       LaunchType: FARGATE
       TaskDefinition: !Ref TaskDefinition
+      # A first boot runs migrations and the admin bootstrap before the web
+      # server listens. Load balancer health checks that fail in that window
+      # would stop the task and count against the circuit breaker below.
+      HealthCheckGracePeriodSeconds: 120
+      # Without this a task that crashes at start is replaced forever, and the
+      # stack waits hours before it gives up. With it ECS fails the deployment
+      # after repeated failed starts and CloudFormation rolls the stack back.
+      DeploymentConfiguration:
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
       NetworkConfiguration:
         AwsvpcConfiguration:
           AssignPublicIp: ENABLED

@@ -5,7 +5,7 @@ import pg from "pg";
 import { probeBedrock } from "@flagstage/ai";
 import { ConfigError, createLogger, loadConfig } from "@flagstage/config";
 import { sendEmail } from "@flagstage/forms";
-import { createDb } from "@flagstage/db";
+import { createDb, pgConnectionConfig } from "@flagstage/db";
 import { defaultFetch, dryRun, formatDryRun } from "@flagstage/importer";
 import { createBlobStore } from "@flagstage/storage";
 
@@ -94,7 +94,7 @@ if (parsed.kind === "doctor") {
     `bedrock: ${config.product?.bedrockModelId ?? config.AGENT_MODEL}`
   ];
   try {
-    const pool = new pg.Pool({ connectionString: config.DATABASE_URL });
+    const pool = new pg.Pool(pgConnectionConfig(config.DATABASE_URL));
     await pool.query("select 1");
     await pool.end();
     lines.push("db: ok");
