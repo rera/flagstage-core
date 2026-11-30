@@ -36,7 +36,10 @@ export default async function SignInPage({
               </p>
             </div>
           </div>
-          <SignInForm failed={Boolean(params.error)} sent={Boolean(params.reset)} />
+          <SignInForm
+            failed={Boolean(params.error)}
+            reset={params.reset === "done" ? "done" : params.reset ? "sent" : undefined}
+          />
         </div>
       </Card>
     </div>
