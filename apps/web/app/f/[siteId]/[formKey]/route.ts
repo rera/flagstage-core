@@ -7,6 +7,7 @@ import { leadForm, formSubmission } from "@flagstage/db";
 import {
   corsHeaders,
   isHoneypot,
+  logMailFailure,
   notifyRecipients,
   sendEmail,
   submissionLetter,
@@ -81,7 +82,7 @@ export async function POST(
       to: recipients,
       subject: letter.subject,
       text: letter.text
-    }).catch(() => undefined);
+    }).catch(logMailFailure);
   }
   return new Response(null, { status: 204, headers });
 }

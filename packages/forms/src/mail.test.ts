@@ -13,7 +13,7 @@ vi.mock("@aws-sdk/client-sesv2", () => ({
   }
 }));
 
-import { sendEmail } from "./mail";
+import { logMailFailure, sendEmail } from "./mail";
 
 describe("sendEmail", () => {
   it("marks the subject and every body part as UTF-8", async () => {
@@ -38,5 +38,18 @@ describe("sendEmail", () => {
         }
       }
     });
+  });
+});
+
+describe("logMailFailure", () => {
+  it("logs the error name and status without the message", () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const error = Object.assign(new Error("not verified: person@example.org"), {
+      name: "MessageRejected",
+      $metadata: { httpStatusCode: 400 }
+    });
+    logMailFailure(error);
+    expect(spy).toHaveBeenCalledWith("mail: send failed (MessageRejected 400)");
+    spy.mockRestore();
   });
 });

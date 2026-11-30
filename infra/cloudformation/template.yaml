@@ -1398,7 +1398,13 @@ Resources:
                 Action:
                   - ses:SendEmail
                   - ses:SendRawEmail
-                Resource: !Sub "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:identity/${Domain}"
+                # While the account is in the SES sandbox, a send is also authorized
+                # against each recipient identity, so the resource has to cover every
+                # identity and the sender is limited by condition instead.
+                Resource: !Sub "arn:${AWS::Partition}:ses:${AWS::Region}:${AWS::AccountId}:identity/*"
+                Condition:
+                  StringLike:
+                    ses:FromAddress: !Sub "*@${Domain}"
               - Sid: Schedules
                 Effect: Allow
                 Action:

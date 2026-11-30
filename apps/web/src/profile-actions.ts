@@ -14,7 +14,7 @@ import {
   setAvatar,
   updateProfileNames
 } from "@flagstage/auth";
-import { sendEmail } from "@flagstage/forms";
+import { logMailFailure, sendEmail } from "@flagstage/forms";
 import { createBlobStore } from "@flagstage/storage";
 
 import { currentSession } from "./auth";
@@ -42,7 +42,7 @@ async function sendResetLink(email: string) {
     subject: `Reset your ${brand.name} password`,
     text,
     html: brandedEmailHtml({ brand, origin: config.APP_URL, text })
-  }).catch(() => undefined);
+  }).catch(logMailFailure);
 }
 
 /**
