@@ -41,7 +41,7 @@ describe("SEO and Redirects in a site build", () => {
         plugins: {
           seo: {
             enabled: true,
-            settings: { origin: "https://www.example.com", news: false }
+            settings: { origin: "https://www.example.com", news: false, groupBy: "path" }
           },
           redirects: {
             enabled: true,

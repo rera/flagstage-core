@@ -14,7 +14,7 @@ The release notes include a Launch stack link for the template from `main` of `r
 https://us-east-1.console.aws.amazon.com/cloudformation/home?region=us-east-1#/stacks/quickcreate?stackName=flagstage-core&templateURL=https://s3.amazonaws.com/<bucket>/rera/flagstage-core/<version>/template.yaml
 ```
 
-`./deploy.sh` deploys the template in this repository, which pins the same public images. `./deploy.sh --build` is the fork path: it builds the web image and the Lambda image, pushes both to the caller's own ECR, and passes those URIs as `ImageUri` and `LambdaImageUri`. Migrations run when the web container starts, behind a Postgres advisory lock. Upgrading is running `./deploy.sh` again with the new version. See [upgrading](../upgrading.md).
+`./deploy.sh` deploys the template in this repository, which has no default image until a release is published: it needs `IMAGE_URI` and `LAMBDA_IMAGE_URI`, or `--build`. `./deploy.sh --build` is the fork path: it builds the web image and the Lambda image, pushes both to the caller's own ECR, and passes those URIs as `ImageUri` and `LambdaImageUri`. Migrations run when the web container starts, behind a Postgres advisory lock. Upgrading is running `./deploy.sh` again with the new version. See [upgrading](../upgrading.md).
 
 ## 1. Version pull request
 

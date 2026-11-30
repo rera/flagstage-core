@@ -60,6 +60,12 @@ describe("servePreview", () => {
     expect(response.headers.get("x-robots-tag")).toBe("noindex");
   });
 
+  it("sends noindex from a preview even when the site has no rule for it yet", async () => {
+    const response = await serve("snap/z/", "/", { "index.html": "<p>home</p>" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-robots-tag")).toBe("noindex, nofollow");
+  });
+
   it("answers a missing path with the site's 404 page and a 404 status", async () => {
     const response = await serve("snap/b/", "/nope", files);
     expect(response.status).toBe(404);

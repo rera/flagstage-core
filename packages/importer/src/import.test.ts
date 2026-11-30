@@ -174,9 +174,11 @@ describe("site import", () => {
       expect(built).toBeTruthy();
       const page = new TextDecoder().decode(built?.body);
       expect(page).toContain("http://localhost:3000/f/site-1/cf7-12");
-      expect(
-        Buffer.compare(source?.body ?? new Uint8Array(), built?.body ?? new Uint8Array())
-      ).toBe(0);
+      const sourceText = new TextDecoder().decode(source?.body);
+      const [headBefore = "", afterHead = ""] = sourceText.split("</head>");
+      expect(page.startsWith(headBefore)).toBe(true);
+      expect(page.endsWith(`</head>${afterHead}`)).toBe(true);
+      expect(page).toContain('<meta name="twitter:card" content="summary">');
       expect(crawl.report.forms.some((item) => item.kind === "contact-form-7")).toBe(true);
       expect([...new Set(crawl.report.plugins.map((item) => item.kind))].sort()).toEqual([
         "calendar",

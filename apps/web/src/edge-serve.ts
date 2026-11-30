@@ -41,6 +41,18 @@ export async function edgeActionFor(
 }
 
 /**
+ * A preview is never meant for search. When the site has no `X-Robots-Tag`
+ * rule of its own, such as before its live address is set, the preview still
+ * sends noindex. With a rule, the rule decides for the request's host.
+ */
+function noindexUnlessRuled(rules: ReturnType<typeof parseEdgeRules>): Record<string, string> {
+  const ruled = rules.some(
+    (rule) => rule.kind === "response-header" && rule.name.toLowerCase() === "x-robots-tag"
+  );
+  return ruled ? {} : { "X-Robots-Tag": "noindex, nofollow" };
+}
+
+/**
  * Serve one path of a snapshot the way a published host does: edge rules
  * first, then the file, then the site's `404.html` or `410.html` with the
  * right status. Headers from `response-header` rules apply to the request's
@@ -57,7 +69,11 @@ export async function servePreview(input: {
 }): Promise<Response> {
   const rules = await edgeRulesFor(input.store, input.storagePrefix);
   const url = new URL(input.request.url);
-  const extra = { ...input.headers, ...edgeHeaders(rules, url.hostname) };
+  const extra = {
+    ...noindexUnlessRuled(rules),
+    ...input.headers,
+    ...edgeHeaders(rules, url.hostname)
+  };
   const respond = (body: BodyInit | null, status: number, type: string) =>
     new Response(body, { status, headers: { "content-type": type, ...extra } });
   const failed = async (status: 404 | 410, fallback: string) => {

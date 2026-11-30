@@ -113,6 +113,7 @@ test("SEO files, a wildcard redirect, 404 and 410 pages, noindex, and a moved pa
   await page.getByLabel("Origin").fill("https://www.example.com");
   await page.getByLabel("Production hosts").fill("www.example.com");
   await page.getByLabel("Site name").fill("Example Stories");
+  await page.getByLabel("Group by").selectOption("path");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
   await still(page, testInfo, "seo-settings");

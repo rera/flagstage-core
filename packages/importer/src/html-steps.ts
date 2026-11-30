@@ -2,6 +2,7 @@ import { PLUGINS_PATH, isHtmlPath, publicUrl, type AssetMap } from "@flagstage/p
 
 import { embedStep } from "./embed-step";
 import { imageStep } from "./image-step";
+import { seoStep } from "./seo-step";
 import type { CapturedFile, ImportResult } from "./types";
 
 /** What a step can see of the import it runs in. */
@@ -24,8 +25,9 @@ export type HtmlStepPage = {
 };
 
 /**
- * One rewrite of an imported page's HTML. Image optimization is the first.
- * Others, such as SEO tags and embeds, are added to {@link IMPORT_HTML_STEPS}.
+ * One rewrite of an imported page's HTML: image optimization, embeds, and
+ * SEO metadata, which runs last so it sees the finished page. Others are
+ * added to {@link IMPORT_HTML_STEPS}.
  *
  * A step is a pure function of one page and the context: it reads no other
  * page and writes no file, so a site of any size is rewritten one page at a
@@ -46,7 +48,7 @@ export type HtmlStep = {
 };
 
 /** Steps in the order they run. Each sees the output of the one before. */
-export const IMPORT_HTML_STEPS: readonly HtmlStep[] = [imageStep, embedStep];
+export const IMPORT_HTML_STEPS: readonly HtmlStep[] = [imageStep, embedStep, seoStep];
 
 function isStepPage(file: CapturedFile): boolean {
   return isHtmlPath(file.path) && !file.path.startsWith(".flagstage/");
