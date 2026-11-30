@@ -344,9 +344,8 @@ Resources:
     Properties:
       Name: !Sub "${Name}/database-url"
       SecretString: !Sub
-        - "postgres://flagstage:${Password}@${Host}:5432/flagstage"
-        - Password: "{{resolve:secretsmanager:${DatabasePassword}:SecretString}}"
-          Host: !GetAtt Database.Endpoint.Address
+        - "postgres://flagstage:{{resolve:secretsmanager:${DatabasePassword}:SecretString}}@${Host}:5432/flagstage"
+        - Host: !GetAtt Database.Endpoint.Address
 
   AuthSecret:
     Type: AWS::SecretsManager::Secret
