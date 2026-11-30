@@ -136,13 +136,16 @@ describe("createInvitedUser", () => {
   it.each([
     ["short", "too-short"],
     ["long", "x".repeat(129)],
-    ["same-as-email", "mia@example.com"]
+    ["contains-email", "MIA@example.com"],
+    ["contains-name", "my-name-is-Mia-Park-ok"],
+    ["common", "1q2w3e4r5t6y"],
+    ["weak", "bluebluebluebluebl"]
   ])("refuses a %s password", async (status, password) => {
     const { db, auth } = await setup();
     const result = await createInvitedUser(auth, {
       email: "mia@example.com",
-      name: "Mia",
-      password: status === "same-as-email" ? "MIA@example.com" : password
+      name: "Mia Park",
+      password
     });
     expect(result).toEqual({ status });
     expect(await db.select().from(user)).toHaveLength(0);

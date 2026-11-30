@@ -9,3 +9,8 @@ included here under the Apache License, Version 2.0.
 
 Third-party packages are used under their own licenses. See the lockfile
 and each package's license file.
+
+The list of common passwords and words in packages/auth/src/common-passwords.ts
+is derived from public password frequency lists in SecLists
+(https://github.com/danielmiessler/SecLists), which is released under the MIT
+License. packages/auth/scripts/generate-common-passwords.mjs rebuilds it.

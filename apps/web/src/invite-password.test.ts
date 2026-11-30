@@ -264,13 +264,18 @@ describe("setting a password from an invitation", () => {
   });
 
   it.each([
-    ["mismatch", PASSWORD, "something-different-1"],
-    ["short", "too-short", "too-short"],
-    ["long", "x".repeat(129), "x".repeat(129)],
-    ["same-as-email", "mia@example.com", "mia@example.com"]
-  ])("keeps the invitation pending after a %s password", async (code, password, confirm) => {
+    ["mismatch", PASSWORD, "something-different-1", ""],
+    ["short", "too-short", "too-short", ""],
+    ["long", "x".repeat(129), "x".repeat(129), ""],
+    ["contains-email", "mia@example.com-ok-1", "mia@example.com-ok-1", ""],
+    ["contains-name", "violet-MiaPark-granite", "violet-MiaPark-granite", "Mia Park"],
+    ["common", "1q2w3e4r5t6y", "1q2w3e4r5t6y", ""],
+    ["weak", "bluebluebluebluebl", "bluebluebluebluebl", ""]
+  ])("keeps the invitation pending after a %s password", async (code, password, confirm, name) => {
     const { id, token } = await invite();
-    const to = await outcome(() => setInvitePasswordAction(form({ token, password, confirm })));
+    const to = await outcome(() =>
+      setInvitePasswordAction(form({ token, password, confirm, name }))
+    );
     expect(to).toBe(`/invitations/${token}?error=${code}`);
     expect(await users()).toHaveLength(0);
     expect(await status(id)).toBe("pending");

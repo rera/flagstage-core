@@ -1,5 +1,5 @@
 import type { createAuth } from "./create-auth";
-import { passwordProblem, type PasswordProblem } from "./reset";
+import { passwordProblem, type PasswordProblem } from "./password-policy";
 
 type Auth = ReturnType<typeof createAuth>;
 
@@ -22,7 +22,7 @@ export async function createInvitedUser(
   input: { email: string; name: string; password: string }
 ): Promise<InvitedUserResult> {
   const email = input.email.trim().toLowerCase();
-  const problem = passwordProblem(input.password, email);
+  const problem = passwordProblem(input.password, { email, name: input.name });
   if (problem) return { status: problem };
   const context = await auth.$context;
   if ((await context.internalAdapter.findUserByEmail(email))?.user) return { status: "exists" };

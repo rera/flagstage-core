@@ -10,7 +10,8 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./password-policy": "./src/password-policy.ts"
   },
   "files": [
     "dist",
@@ -27,6 +28,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./password-policy": {
+        "types": "./dist/password-policy.d.ts",
+        "default": "./dist/password-policy.js"
       }
     }
   },

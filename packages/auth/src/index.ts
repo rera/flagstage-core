@@ -7,15 +7,24 @@ export { setUserPassword } from "./password";
 export {
   PASSWORD_MAX_LENGTH,
   PASSWORD_MIN_LENGTH,
+  PASSWORD_MIN_SCORE,
+  evaluatePassword,
+  passwordProblem
+} from "./password-policy";
+export type {
+  PasswordChecks,
+  PasswordContext,
+  PasswordProblem,
+  PasswordReport
+} from "./password-policy";
+export {
   RESET_TOKEN_TTL_MS,
   RESET_TOKENS_PER_USER,
   changePassword,
   createPasswordResetToken,
-  passwordProblem,
   peekPasswordResetToken,
   resetPasswordWithToken
 } from "./reset";
-export type { PasswordProblem } from "./reset";
 export {
   AVATAR_MAX_BYTES,
   NAME_MAX_LENGTH,
