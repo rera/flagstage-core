@@ -57,6 +57,10 @@ Migration `0012_site_alerts` adds the `site_alert` table. It applies at startup 
 3. Alerts in the old `alerts` setting are not carried over. Add them again on the site's Schedule page before the publish that removes `chrome.json` from the live tree, or an alert disappears for a while. See [Alerts](alerts.md#move-from-the-feeds-plugin).
 4. The admin page `Scheduled` is now `Schedule`, at `/a/<account>/sites/<site>/schedule`. `/scheduled` redirects to it.
 
+## Branding
+
+Migration `0013_brand_settings` adds the `brand_settings` table. It applies at startup like any migration. Nothing changes until a platform admin saves branding. The page title now comes from the brand, and the invite email subject reads `You are invited to <product name>`. See [Branding](branding.md).
+
 ## Rolling back
 
 Redeploy the previous image only if that image's schema matches the database. If the new version ran a migration, restore the backup instead of starting the old image against the new schema. Published snapshots are files in the bucket or `FS_STORAGE_DIR`, and the live tree is a copy of one of them. Restoring the database without those files, or the files without the database, leaves sites pointing at missing snapshots.

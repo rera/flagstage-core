@@ -128,7 +128,7 @@ docker build -f /tmp/flagstage-build/docker/Dockerfile --target lambda \
 
 Add `"plugins": ["./plugins/events.mjs"]` to that file to register plugins that belong to the site. Paths are relative to the config file, and the modules have to be in the image too. See [Write a plugin](docs/plugins.md#site-private-plugins-in-a-consuming-site-repo).
 
-`brand.logo` is optional. It is a path relative to the config file, and that file has to be in the build directory too. The app reads this file at startup. `FLAGSTAGE_CONFIG` can point at another path.
+`brand.logo`, `brand.favicon`, and `brand.hideWordmark` are optional. The two paths are relative to the config file, and those files have to be in the build directory too. A platform admin can override all of it in the app. See [Branding](docs/branding.md). The app reads this file at startup. `FLAGSTAGE_CONFIG` can point at another path.
 
 Pass stack parameters from the downstream repository. The template to deploy is the one in the pin, `core/infra/cloudformation/template.yaml`. `Domain`, `BedrockModelId`, and `SesFrom` should match the config file. `ImageUri` and `LambdaImageUri` are the images built from the same tag. Deploy in us-east-1 so CloudFront can use the certificate.
 

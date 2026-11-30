@@ -7,6 +7,7 @@ An org admin can do every action. An account admin can do every action inside th
 | Action                                            | Org admin | Account admin | Member | Owner | Editor | Viewer | Analyst |
 | ------------------------------------------------- | --------- | ------------- | ------ | ----- | ------ | ------ | ------- |
 | Promote or remove an admin, budgets, usage log    | yes       |               |        |       |        |        |         |
+| Admin settings, including branding                | yes       |               |        |       |        |        |         |
 | Account people, new sites, and account skills     | yes       | yes           |        |       |        |        |         |
 | Read sites, people, and usage                     | yes       | yes           | yes    |       |        |        |         |
 | Chat edits                                        | yes       | yes           |        | yes   | yes    |        |         |
