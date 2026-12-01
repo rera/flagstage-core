@@ -186,3 +186,125 @@ describe("rewriting media references", () => {
     );
   });
 });
+
+describe("preloads", () => {
+  it("reads the href and imagesrcset of an image preload, and the href of a font preload", () => {
+    expect(
+      html(
+        `<link rel="preload" as="image" href="https://a.example/h.png" imagesrcset="https://a.example/h1.png 1x, https://a.example/h2.png 2x" imagesizes="100vw"><link rel="preload" href="https://a.example/f.woff2" as="font" type="font/woff2" crossorigin>`
+      )
+    ).toEqual([
+      "https://a.example/h.png",
+      "https://a.example/h1.png",
+      "https://a.example/h2.png",
+      "https://a.example/f.woff2"
+    ]);
+  });
+
+  it("leaves preloads of scripts and styles, and prefetch, alone", () => {
+    expect(
+      html(
+        `<link rel="preload" as="script" href="https://a.example/a.js"><link rel="preload" as="style" href="https://a.example/a.css"><link rel="prefetch" href="https://a.example/p.png"><link rel="preload" href="https://a.example/n.png">`
+      )
+    ).toEqual([]);
+  });
+});
+
+describe("image-set in CSS", () => {
+  it("reads strings and url() entries, once each", () => {
+    expect(
+      mediaRefsIn(
+        `.a{background-image:image-set("https://a.example/1.png" 1x, url(https://a.example/2.png) 2x, 'https://a.example/3.png' type("image/png"))}.b{background:-webkit-image-set(url("https://a.example/4.png") 1x)}`,
+        "css"
+      )
+    ).toEqual([
+      "https://a.example/1.png",
+      "https://a.example/3.png",
+      "https://a.example/2.png",
+      "https://a.example/4.png"
+    ]);
+  });
+
+  it("rewrites them, leaves the resolutions, and leaves other strings alone", () => {
+    const swap = (raw: string) =>
+      raw.startsWith("https://a.example/") ? `/m/${raw.slice(18)}` : null;
+    expect(
+      mapMediaRefs(
+        `.a{background:image-set("https://a.example/1.png" 1x, url(https://a.example/2.png) 2x);content:"https://a.example/x.png"}`,
+        "css",
+        swap
+      )
+    ).toBe(
+      `.a{background:image-set("/m/1.png" 1x, url(/m/2.png) 2x);content:"https://a.example/x.png"}`
+    );
+  });
+
+  it("reads an image-set in a style attribute written with entities", () => {
+    expect(
+      html(`<div style="background:image-set(&quot;https://a.example/1.png&quot; 1x)"></div>`)
+    ).toEqual(["https://a.example/1.png"]);
+  });
+});
+
+describe("links to media", () => {
+  const swap = (raw: string) => (raw === "https://a.example/big.jpg" ? "/m/big.jpg" : null);
+  const page = `<a href="https://a.example/big.jpg"><img src="https://a.example/big.jpg"></a>`;
+
+  it("does not read an a href as media", () => {
+    expect(html(page)).toEqual(["https://a.example/big.jpg"]);
+  });
+
+  it("rewrites an a href only when asked", () => {
+    expect(mapMediaRefs(page, "html", swap)).toBe(
+      `<a href="https://a.example/big.jpg"><img src="/m/big.jpg"></a>`
+    );
+    expect(mapMediaRefs(page, "html", swap, { links: true })).toBe(
+      `<a href="/m/big.jpg"><img src="/m/big.jpg"></a>`
+    );
+  });
+});
+
+describe("feeds and manifests", () => {
+  const swap = (raw: string) =>
+    raw.startsWith("https://a.example/") ? `/m/${raw.slice(18)}` : null;
+
+  const feed = [
+    `<rss xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel>`,
+    `<image><url>https://a.example/logo.png?a=1&amp;b=2</url><title>t</title></image>`,
+    `<itunes:image href="https://a.example/cover.jpg"/>`,
+    `<item><link>https://a.example/post</link><image:loc>https://a.example/sitemap-only.png</image:loc></item>`,
+    `</channel></rss>`,
+    `<feed><icon>https://a.example/icon.png</icon><logo><![CDATA[https://a.example/wide.png]]></logo><link href="https://a.example/feed"/></feed>`
+  ].join("");
+
+  it("reads a feed's icons and nothing else", () => {
+    expect(mediaRefsIn(feed, "xml")).toEqual([
+      "https://a.example/icon.png",
+      "https://a.example/wide.png",
+      "https://a.example/logo.png?a=1&b=2",
+      "https://a.example/cover.jpg"
+    ]);
+  });
+
+  it("rewrites them in place, keeping a CDATA wrapper", () => {
+    const out = mapMediaRefs(feed, "xml", swap);
+    expect(out).toContain("<url>/m/logo.png?a=1&amp;b=2</url>");
+    expect(out).toContain('<itunes:image href="/m/cover.jpg"/>');
+    expect(out).toContain("<icon>/m/icon.png</icon>");
+    expect(out).toContain("<logo><![CDATA[/m/wide.png]]></logo>");
+    expect(out).toContain("<link>https://a.example/post</link>");
+    expect(out).toContain("<image:loc>https://a.example/sitemap-only.png</image:loc>");
+  });
+
+  const manifest = `{\n  "name": "Acme",\n  "icons": [\n    { "src": "https://a.example/192.png", "sizes": "192x192" },\n    { "src": "/own/512.png" }\n  ],\n  "start_url": "https://a.example/"\n}\n`;
+
+  it("reads and rewrites the src of a manifest's icons, keeping the rest byte for byte", () => {
+    expect(mediaRefsIn(manifest, "manifest")).toEqual([
+      "https://a.example/192.png",
+      "/own/512.png"
+    ]);
+    expect(mapMediaRefs(manifest, "manifest", swap)).toBe(
+      manifest.replace("https://a.example/192.png", "/m/192.png")
+    );
+  });
+});

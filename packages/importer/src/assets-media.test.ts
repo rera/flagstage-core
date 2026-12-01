@@ -225,9 +225,69 @@ describe("media from any host", () => {
       hostedPath(M("ok.png"), "image/png")
     ]);
     expect(out.result.report.missingAssets.sort()).toEqual(
-      [M("page"), M("vector.svg"), M("doc.png"), M("none.png")].sort()
+      [M("page"), M("doc.png"), M("none.png")].sort()
     );
     expect(body(out.result, "index.html")).toContain(`<img src="${M("vector.svg")}">`);
+  });
+
+  it("does not report a remote SVG or a font served as octet-stream, and leaves their addresses", async () => {
+    const net = network({
+      [M("vector.svg")]: { body: "<svg/>", type: "image/svg+xml" },
+      [M("face.woff2")]: { body: "wOF2", type: "application/octet-stream" }
+    });
+    const page = `<img src="${M("vector.svg")}"><style>@font-face{src:url(${M("face.woff2")})}</style>`;
+    const out = await rehostAssets(result([text("index.html", page)]), {
+      hosts: [],
+      fetchPage: net.fetchPage,
+      maxAssets: 100
+    });
+    expect(out.result.report.missingAssets).toEqual([]);
+    expect(out.result.assets).toEqual([]);
+    expect(body(out.result, "index.html")).toBe(page);
+  });
+
+  it("copies preloaded images and fonts, image-set entries, and the icons in feeds and manifests, and points lightbox links at the copy", async () => {
+    const net = network({
+      [M("hero.png")]: image(1, 20),
+      [M("hero-2x.png")]: image(2, 21),
+      [M("face.woff2")]: { body: "wOF2", type: "font/woff2" },
+      [M("set.png")]: image(3, 22),
+      [M("big.png")]: image(4, 23),
+      [M("feed-logo.png")]: image(5, 24),
+      [M("app-icon.png")]: image(6, 25)
+    });
+    const page = [
+      `<link rel="preload" as="image" href="${M("hero.png")}" imagesrcset="${M("hero-2x.png")} 2x">`,
+      `<link rel="preload" as="font" href="${M("face.woff2")}" crossorigin>`,
+      `<div style="background:image-set(&quot;${M("set.png")}&quot; 1x)"></div>`,
+      `<a href="${M("big.png")}"><img src="${M("big.png")}"></a>`,
+      `<a href="${M("never-seen.png")}">not copied</a>`
+    ].join("");
+    const feed = `<rss><channel><image><url>${M("feed-logo.png")}</url></image></channel></rss>`;
+    const manifest = JSON.stringify({ icons: [{ src: M("app-icon.png") }] });
+    const out = await rehostAssets(
+      result([
+        text("index.html", page),
+        text("feed.xml", feed, "application/rss+xml"),
+        text("site.webmanifest", manifest, "application/manifest+json")
+      ]),
+      { hosts: [], fetchPage: net.fetchPage, maxAssets: 100 }
+    );
+    const home = body(out.result, "index.html");
+    expect(home).toContain(`href="/${hostedPath(M("hero.png"), "image/png")}"`);
+    expect(home).toContain(`${hostedPath(M("hero-2x.png"), "image/png")} 2x`);
+    expect(home).toContain(`href="/${hostedPath(M("face.woff2"), "font/woff2")}"`);
+    expect(home).toContain(`&quot;/${hostedPath(M("set.png"), "image/png")}&quot; 1x`);
+    expect(home).toContain(`<a href="/${hostedPath(M("big.png"), "image/png")}"><img`);
+    expect(home).toContain(`<a href="${M("never-seen.png")}">`);
+    expect(net.requests).not.toContain(M("never-seen.png"));
+    expect(body(out.result, "feed.xml")).toContain(
+      `<url>/${hostedPath(M("feed-logo.png"), "image/png")}</url>`
+    );
+    expect(body(out.result, "site.webmanifest")).toContain(
+      `"src":"/${hostedPath(M("app-icon.png"), "image/png")}"`
+    );
+    expect(out.result.report.missingAssets).toEqual([]);
   });
 
   it("never stores a file the site would serve as a page, whatever media type the response claims", async () => {

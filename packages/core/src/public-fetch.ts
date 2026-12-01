@@ -1,5 +1,9 @@
 import { lookup } from "node:dns/promises";
-import { BlockList, isIP } from "node:net";
+import { request as httpRequest } from "node:http";
+import { request as httpsRequest } from "node:https";
+import { BlockList, isIP, type LookupFunction } from "node:net";
+import { Readable, pipeline, type Transform } from "node:stream";
+import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 
 const PRIVATE = new BlockList();
 for (const [network, prefix] of [
@@ -17,8 +21,15 @@ for (const [network, prefix] of [
   PRIVATE.addSubnet(network, prefix, "ipv4");
 }
 for (const [network, prefix] of [
+  // The IPv4-compatible range, `::a.b.c.d`, which holds `::` and `::1` as well.
+  ["::", 96],
   ["::", 128],
   ["::1", 128],
+  // Addresses that carry an IPv4 address to a translator or tunnel, which can
+  // then reach an IPv4 host the check never looked at.
+  ["64:ff9b::", 96],
+  ["64:ff9b:1::", 48],
+  ["2002::", 16],
   ["fc00::", 7],
   ["fe80::", 10],
   ["ff00::", 8]
@@ -36,7 +47,16 @@ export function isPrivateAddress(address: string): boolean {
 
 type Resolve = (host: string) => Promise<Array<{ address: string; family: number }>>;
 
-type RawFetch = (url: string, init: RequestInit) => Promise<Response>;
+/**
+ * Sends one request. `addresses` are the addresses the host was checked
+ * against, or empty when the check is off. The default transport connects to
+ * them and does not resolve the host again.
+ */
+type RawFetch = (
+  url: string,
+  init: RequestInit,
+  addresses: readonly PublicAddress[]
+) => Promise<Response>;
 
 export type PublicFetchOptions = {
   fetch?: RawFetch;
@@ -52,6 +72,26 @@ export type PublicFetchOptions = {
   /** Give up on each request, and on reading its body, after this long. Default none. */
   timeoutMs?: number;
 };
+
+/** What one call to a public fetch may narrow for itself. */
+export type PublicRequest = {
+  /**
+   * The most to read for a response with this content type. It is applied from
+   * the headers, so a body over the limit is refused before any of it is read.
+   * The fetch's own `maxBytes` still applies.
+   */
+  maxBytes?: (contentType: string) => number;
+  /** Stops the request, and the read of its body, when it aborts. */
+  signal?: AbortSignal;
+};
+
+/** The error a public fetch throws for a body over its limit. `limit` is in bytes. */
+export class PublicFetchTooLarge extends Error {
+  constructor(readonly limit: number) {
+    super(`The response is larger than the ${megabytes(limit)} public fetch limit.`);
+    this.name = "PublicFetchTooLarge";
+  }
+}
 
 /** What a public fetch returns. `url` is the address after redirects. */
 export type PublicResponse = {
@@ -69,8 +109,7 @@ function megabytes(bytes: number): string {
 }
 
 async function responseBody(response: Response, limit: number): Promise<Uint8Array> {
-  const tooLarge = () =>
-    new Error(`The response is larger than the ${megabytes(limit)} public fetch limit.`);
+  const tooLarge = () => new PublicFetchTooLarge(limit);
   const length = response.headers.get("content-length");
   if (length && /^\d+$/.test(length) && Number(length) > limit) throw tooLarge();
   if (!response.body) return new Uint8Array();
@@ -124,47 +163,132 @@ export async function publicAddresses(
   return addresses;
 }
 
-async function assertPublic(url: URL, resolve: Resolve): Promise<void> {
+async function assertPublic(url: URL, resolve: Resolve): Promise<PublicAddress[]> {
   const refuse = () => new Error(`${url.origin} is not a public address, so it was not requested.`);
   if (url.protocol !== "http:" && url.protocol !== "https:") throw refuse();
-  await publicAddresses(url.hostname, { resolve, env: {} }).catch(() => {
+  return publicAddresses(url.hostname, { resolve, env: {} }).catch(() => {
     throw refuse();
   });
 }
 
+const DECODERS: Readonly<Record<string, () => Transform>> = {
+  gzip: createGunzip,
+  "x-gzip": createGunzip,
+  deflate: createInflate,
+  br: createBrotliDecompress
+};
+
+/**
+ * Sends a request over a connection to one of `addresses`. The host name still
+ * goes to the server, as the Host header and for TLS, but it is never looked up
+ * again, so a name that answers the check with a public address and the
+ * connection with a private one gets nothing.
+ */
+export function pinnedFetch(
+  url: string,
+  init: RequestInit,
+  addresses: readonly PublicAddress[]
+): Promise<Response> {
+  return new Promise((resolve, reject) => {
+    const target = new URL(url);
+    const send = target.protocol === "https:" ? httpsRequest : httpRequest;
+    const pinned: LookupFunction = (_host, options, callback) => {
+      const found = addresses.map((item) => ({ address: item.address, family: item.family }));
+      const first = found[0];
+      if (!first) callback(new Error("No address to connect to."), "", 4);
+      else if (options.all) callback(null, found);
+      else callback(null, first.address, first.family);
+    };
+    const request = send(
+      target,
+      {
+        method: "GET",
+        headers: init.headers as Record<string, string>,
+        agent: false,
+        lookup: pinned,
+        ...(init.signal ? { signal: init.signal } : {})
+      },
+      (incoming) => {
+        const status = incoming.statusCode ?? 0;
+        const headers = new Headers();
+        for (const [name, value] of Object.entries(incoming.headers)) {
+          if (Array.isArray(value)) for (const item of value) headers.append(name, item);
+          else if (value !== undefined) headers.set(name, value);
+        }
+        if (status === 204 || status === 205 || status === 304) {
+          incoming.resume();
+          resolve(new Response(null, { status, headers }));
+          return;
+        }
+        let body: Readable = incoming;
+        const decoder = DECODERS[(headers.get("content-encoding") ?? "").trim().toLowerCase()];
+        if (decoder) {
+          body = pipeline(incoming, decoder(), () => undefined);
+          headers.delete("content-encoding");
+          headers.delete("content-length");
+        }
+        resolve(
+          new Response(Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>, {
+            status,
+            headers
+          })
+        );
+      }
+    );
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+const transport: RawFetch = (url, init, addresses) =>
+  addresses.length > 0 ? pinnedFetch(url, init, addresses) : fetch(url, init);
+
 /**
  * A fetch for addresses a person typed in. It resolves each host, including
  * every redirect, and refuses loopback, private, and link-local addresses, so
- * a server-side request cannot reach the app's own network.
+ * a server-side request cannot reach the app's own network. The connection
+ * goes to the addresses that were checked.
  */
 export function publicFetch(
   options: PublicFetchOptions = {}
-): (start: string) => Promise<PublicResponse> {
-  const http: RawFetch = options.fetch ?? ((url, init) => fetch(url, init));
+): (start: string, request?: PublicRequest) => Promise<PublicResponse> {
+  const http: RawFetch = options.fetch ?? transport;
   const resolve: Resolve = options.resolve ?? ((host) => lookup(host, { all: true }));
   const env = options.env ?? process.env;
   const allowPrivate = env.FLAGSTAGE_ALLOW_PRIVATE_FETCH === "1";
-  const limit = options.maxBytes ?? MAX_PUBLIC_FETCH_BYTES;
+  const ceiling = options.maxBytes ?? MAX_PUBLIC_FETCH_BYTES;
   const userAgent = options.userAgent ?? "Flagstage";
-  return async (start: string): Promise<PublicResponse> => {
+  return async (start: string, request: PublicRequest = {}): Promise<PublicResponse> => {
     let url = new URL(start);
     for (let hop = 0; ; hop += 1) {
-      if (!allowPrivate) await assertPublic(url, resolve);
-      const response = await http(url.toString(), {
-        redirect: "manual",
-        headers: { accept: options.accept ?? "*/*", "user-agent": userAgent },
-        ...(options.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {})
-      });
+      const addresses = allowPrivate ? [] : await assertPublic(url, resolve);
+      const signals = [
+        ...(options.timeoutMs ? [AbortSignal.timeout(options.timeoutMs)] : []),
+        ...(request.signal ? [request.signal] : [])
+      ];
+      const signal = signals.length > 1 ? AbortSignal.any(signals) : signals[0];
+      const response = await http(
+        url.toString(),
+        {
+          redirect: "manual",
+          headers: { accept: options.accept ?? "*/*", "user-agent": userAgent },
+          ...(signal ? { signal } : {})
+        },
+        addresses
+      );
       const location = response.headers.get("location");
       if (response.status >= 300 && response.status < 400 && location) {
+        await response.body?.cancel().catch(() => undefined);
         if (hop >= MAX_REDIRECTS) throw new Error(`${start} redirected too many times.`);
         url = new URL(location, url);
         continue;
       }
+      const contentType = response.headers.get("content-type") ?? "";
+      const limit = Math.min(ceiling, request.maxBytes?.(contentType) ?? ceiling);
       return {
         status: response.status,
         body: await responseBody(response, limit),
-        contentType: response.headers.get("content-type") ?? "",
+        contentType,
         url: url.toString()
       };
     }
