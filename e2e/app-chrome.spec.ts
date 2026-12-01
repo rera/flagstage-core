@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 const password = "e2e-password-e2e-password";
 
@@ -87,6 +87,9 @@ test("a person with site roles on two sites of one account lands on a site", asy
   await expect(page).toHaveURL(/\/a\/harbor\/sites\/[^/]+$/);
   await expect(page.getByRole("heading", { name: "Pier", level: 1 })).toBeVisible();
   await page.goto("/");
+  await expect(page).toHaveURL(/\/a\/harbor\/sites\/[^/]+$/);
+  await expect(page.getByText("This page is not available")).toHaveCount(0);
+  await page.goto("/a/harbor");
   await expect(page).toHaveURL(/\/a\/harbor\/sites\/[^/]+$/);
   await expect(page.getByText("This page is not available")).toHaveCount(0);
 
