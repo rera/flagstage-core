@@ -17,6 +17,7 @@ import {
   PublishFailure,
   activePublishRun,
   createStepRunner,
+  displayedSiteStatus,
   enqueuePublish,
   executePublishRun,
   failStalePublishRuns,
@@ -178,6 +179,36 @@ describe("recording a publish", () => {
   });
 });
 
+describe("the status a page shows", () => {
+  const running = { status: "running" };
+
+  it("keeps publishing while a run is active", () => {
+    expect(displayedSiteStatus({ status: "publishing", currentSnapshotId: null }, running)).toBe(
+      "publishing"
+    );
+  });
+
+  it("settles a site whose run is no longer active", () => {
+    const failed = { status: "failed" };
+    expect(displayedSiteStatus({ status: "publishing", currentSnapshotId: null }, failed)).toBe(
+      "preview"
+    );
+    expect(displayedSiteStatus({ status: "publishing", currentSnapshotId: "s" }, failed)).toBe(
+      "live"
+    );
+    expect(displayedSiteStatus({ status: "publishing", currentSnapshotId: null }, undefined)).toBe(
+      "preview"
+    );
+  });
+
+  it("leaves every other status alone", () => {
+    expect(displayedSiteStatus({ status: "live", currentSnapshotId: "s" }, undefined)).toBe("live");
+    expect(displayedSiteStatus({ status: "failed", currentSnapshotId: null }, running)).toBe(
+      "failed"
+    );
+  });
+});
+
 describe("a go-live from a stale page", () => {
   it("is refused once the site has published something else", async () => {
     const { db, siteId } = await database("live");
@@ -296,6 +327,50 @@ describe("a publish that stopped beating", () => {
 
     expect(await siteStatus(first.db, first.siteId)).toBe("preview");
     expect(await siteStatus(first.db, otherSiteId)).toBe("publishing");
+  });
+
+  it("changes the runs and their sites in one statement", async () => {
+    const { db, siteId } = await database("preview");
+    const stale = Date.now() - PUBLISH_STALE_MS - 1000;
+    await enqueuePublish({ db, siteId, kind: "go-live", input: { snapshotId: "a" }, now: stale });
+    const calls: string[] = [];
+    const watched = new Proxy(db, {
+      get(target, property, receiver) {
+        const value = Reflect.get(target, property, receiver);
+        if (typeof value !== "function") return value;
+        return (...args: unknown[]) => {
+          calls.push(String(property));
+          return value.apply(target, args);
+        };
+      }
+    }) as Database;
+
+    expect(await failStalePublishRuns(watched, siteId)).toBe(1);
+
+    expect(calls).toEqual(["execute"]);
+    expect(await siteStatus(db, siteId)).toBe("preview");
+  });
+
+  it("never leaves a site publishing next to the run that was failed, however many reap at once", async () => {
+    const { db, siteId } = await database("preview");
+    const stale = Date.now() - PUBLISH_STALE_MS - 1000;
+    await enqueuePublish({ db, siteId, kind: "go-live", input: { snapshotId: "a" }, now: stale });
+    const loaded = (await db.select().from(site).where(eq(site.id, siteId)))[0]!;
+
+    // The layout, the overview, and the editor each reap while rendering the same view.
+    const counts = await Promise.all([
+      failStalePublishRuns(db),
+      failStalePublishRuns(db, siteId),
+      failStalePublishRuns(db, siteId)
+    ]);
+
+    expect(counts.reduce((sum, count) => sum + count, 0)).toBe(1);
+    expect(await latestPublishRun(db, siteId)).toMatchObject({ status: "failed" });
+    expect(await siteStatus(db, siteId)).toBe("preview");
+    // A page that read the site before the reap, and whose own reap failed nothing, still shows
+    // the settled status.
+    expect(loaded.status).toBe("publishing");
+    expect(displayedSiteStatus(loaded, await latestPublishRun(db, siteId))).toBe("preview");
   });
 
   it("is not reported as active", async () => {

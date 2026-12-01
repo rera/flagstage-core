@@ -377,7 +377,8 @@ export async function approveSiteAction(formData: FormData) {
 /**
  * Publishes run in the background, so the request that asked for one returns as
  * soon as it is recorded. The page it lands on shows the progress. A different
- * publish that is already running for the site is refused with a notice.
+ * publish that is already running for the site is refused with a notice, and
+ * so is a Go live that would replace a different version that is already live.
  */
 async function redirectAfterPublish(
   formData: FormData,
@@ -385,7 +386,7 @@ async function redirectAfterPublish(
   outcome: EnqueueOutcome
 ): Promise<never> {
   if (!outcome.ok && outcome.reason === "missing") redirect("/no-access");
-  if (!outcome.ok && outcome.reason === "live") redirect(await siteHref(siteId));
+  if (!outcome.ok && outcome.reason === "live") redirect(`${await siteHref(siteId)}?publish=live`);
   if (!outcome.ok) redirect(`${await siteHref(siteId)}?publish=busy`);
   redirect(nextPath(formData, await siteHref(siteId)));
 }

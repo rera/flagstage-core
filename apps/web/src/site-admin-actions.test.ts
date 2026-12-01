@@ -7,7 +7,8 @@ const siteRow = { id: "s1", accountId: "a1", name: "Docs", slug: "acme" };
 const mocks = vi.hoisted(() => ({
   principal: null as Principal | null,
   retry: vi.fn(),
-  remove: vi.fn()
+  remove: vi.fn(),
+  publish: vi.fn()
 }));
 
 class Redirect extends Error {
@@ -44,8 +45,9 @@ vi.mock("@flagstage/storage", async (original) => ({
 vi.mock("./import-task", () => ({ failDeadImports: async () => 0 }));
 vi.mock("./import-retry", () => ({ retryImport: mocks.retry }));
 vi.mock("./site-delete", () => ({ deleteSite: mocks.remove }));
+vi.mock("./publish-job", () => ({ requestPublish: mocks.publish }));
 
-const { deleteSiteAction, retryImportAction } = await import("./actions");
+const { approveSiteAction, deleteSiteAction, retryImportAction } = await import("./actions");
 
 async function outcome(action: (data: FormData) => Promise<void>, fields: Record<string, string>) {
   const data = new FormData();
@@ -143,11 +145,47 @@ describe("deleting a site", () => {
     expect(mocks.remove).not.toHaveBeenCalled();
   });
 
+  it("stays on the settings page while a publish is running", async () => {
+    mocks.principal = allowed[1]![1];
+    mocks.remove.mockResolvedValue({ ok: false, reason: "publishing" });
+    expect(await outcome(deleteSiteAction, { siteId: "s1", confirmName: "Docs" })).toBe(
+      "/a/acme/sites/s1/settings?delete=publishing"
+    );
+  });
+
   it("stays on the settings page while an import is running", async () => {
     mocks.principal = allowed[1]![1];
     mocks.remove.mockResolvedValue({ ok: false, reason: "importing" });
     expect(await outcome(deleteSiteAction, { siteId: "s1", confirmName: "Docs" })).toBe(
       "/a/acme/sites/s1/settings?delete=importing"
+    );
+  });
+});
+
+describe("going live", () => {
+  beforeEach(() => {
+    mocks.publish.mockReset();
+    mocks.principal = allowed[1]![1];
+  });
+
+  it("returns to the site once the publish is recorded", async () => {
+    mocks.publish.mockResolvedValue({ ok: true, runId: "r1", coalesced: false });
+    expect(await outcome(approveSiteAction, { siteId: "s1", snapshotId: "n1" })).toBe(
+      "/a/acme/sites/s1"
+    );
+  });
+
+  it("says so when a different version is already live", async () => {
+    mocks.publish.mockResolvedValue({ ok: false, reason: "live" });
+    expect(await outcome(approveSiteAction, { siteId: "s1", snapshotId: "n1" })).toBe(
+      "/a/acme/sites/s1?publish=live"
+    );
+  });
+
+  it("says so when another publish is running", async () => {
+    mocks.publish.mockResolvedValue({ ok: false, reason: "busy" });
+    expect(await outcome(approveSiteAction, { siteId: "s1", snapshotId: "n1" })).toBe(
+      "/a/acme/sites/s1?publish=busy"
     );
   });
 });

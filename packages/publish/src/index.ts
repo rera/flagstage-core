@@ -44,6 +44,7 @@ export {
   PublishFailure,
   activePublishRun,
   createStepRunner,
+  displayedSiteStatus,
   enqueuePublish,
   executePublishRun,
   failStalePublishRuns,

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { Database } from "@flagstage/db";
 import { publishRun, site } from "@flagstage/db";
@@ -183,39 +183,31 @@ const unfinishedFirstPublishStatus = sql<string>`case when ${site.currentSnapsho
  * with no site, for every site. The web process that ran one restarted or died,
  * so the run will not finish on its own. A site that was waiting on the first
  * publish goes back to its draft, or is live when the run died after the
- * switch. Returns how many runs it failed.
+ * switch. The runs and the site change in one statement, so a reader that sees
+ * a run failed never sees its site still publishing, however many requests
+ * reap at once. Returns how many runs this call failed.
  */
 export async function failStalePublishRuns(
   db: Database,
   siteId?: string,
   now = Date.now()
 ): Promise<number> {
-  const failed = await db
-    .update(publishRun)
-    .set({ status: "failed", error: PUBLISH_INTERRUPTED, finishedAt: new Date(now) })
-    .where(
-      and(
-        siteId ? eq(publishRun.siteId, siteId) : undefined,
-        inArray(publishRun.status, ["queued", "running"]),
-        lt(publishRun.updatedAt, new Date(now - PUBLISH_STALE_MS))
-      )
+  const result = await db.execute<{ failed: number }>(sql`
+    with failed as (
+      update publish_run
+      set status = 'failed', error = ${PUBLISH_INTERRUPTED}, finished_at = ${new Date(now).toISOString()}
+      where status in ('queued', 'running')
+        and updated_at < ${new Date(now - PUBLISH_STALE_MS).toISOString()}
+        and (${siteId ?? null}::text is null or site_id = ${siteId ?? null})
+      returning site_id
+    ), settled as (
+      update site
+      set status = case when current_snapshot_id is null then 'preview' else 'live' end
+      where status = 'publishing' and id in (select site_id from failed)
     )
-    .returning({ siteId: publishRun.siteId });
-  if (failed.length > 0) {
-    await db
-      .update(site)
-      .set({ status: unfinishedFirstPublishStatus })
-      .where(
-        and(
-          inArray(
-            site.id,
-            failed.map((row) => row.siteId)
-          ),
-          eq(site.status, "publishing")
-        )
-      );
-  }
-  return failed.length;
+    select count(*)::int as failed from failed
+  `);
+  return Number(result.rows[0]?.failed ?? 0);
 }
 
 /** The site's queued or running publish, after failing the ones whose process is gone. */
@@ -401,6 +393,20 @@ export async function latestPublishRun(
     .orderBy(desc(publishRun.createdAt))
     .limit(1);
   return rows[0];
+}
+
+/**
+ * The status to show for a site, given its latest publish run. A site that
+ * says `publishing` while no run is active is one whose dead run was failed by
+ * another request after this one read the site. That request fixed the row, so
+ * the page shows what the row now holds.
+ */
+export function displayedSiteStatus(
+  found: Pick<typeof site.$inferSelect, "status" | "currentSnapshotId">,
+  latest: Pick<PublishRunRow, "status"> | undefined
+): string {
+  if (found.status !== "publishing" || isActivePublish(latest)) return found.status;
+  return found.currentSnapshotId ? "live" : "preview";
 }
 
 export function isActivePublish(run: Pick<PublishRunRow, "status"> | undefined): boolean {
