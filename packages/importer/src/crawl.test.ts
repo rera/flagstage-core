@@ -907,7 +907,7 @@ describe("render report", () => {
           if (path === "/plain") throw new Error("browser crashed");
           const rendering: Fetched["rendering"] =
             path === "/"
-              ? { rendered: false, reason: "Render failed.", requests: [] }
+              ? { rendered: false, reason: "Render failed." }
               : { rendered: true, requests: [] };
           return withRendering(`<p>${path}</p>`, rendering);
         }
