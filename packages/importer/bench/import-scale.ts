@@ -444,6 +444,8 @@ type StageRecord = {
   cpuMs: number;
   rssEndMb: number;
   rssPeakMb: number;
+  /** Highest V8 heap in use at the start of a garbage collection during the stage. Set by the parent from `--trace-gc`. */
+  heapPeakMb?: number;
   heapEndMb: number;
   externalEndMb: number;
   loopDelayMaxMs: number;
@@ -462,7 +464,9 @@ function startStageRecorder(counting?: CountingBlobStore) {
   return {
     stages,
     async stage<T>(name: string, work: () => Promise<T>, note?: () => Record<string, unknown>) {
+      emit("GCPAUSE", 1);
       globalThis.gc?.();
+      emit("GCRESUME", 1);
       const loop = monitorEventLoopDelay({ resolution: 10 });
       loop.enable();
       const startCpu = process.cpuUsage();
@@ -951,6 +955,8 @@ type ChildResult = {
   samples: unknown[];
   stderr: string;
   lastStage: string | null;
+  /** Highest V8 heap in use at the start of a garbage collection in the whole run, including a stage that did not finish. */
+  heapPeakMb: number;
 };
 
 function pinned(cpus: string, command: string[]): string[] {
@@ -1009,6 +1015,7 @@ function runChild(input: {
     "--import",
     "tsx",
     "--expose-gc",
+    "--trace-gc",
     ...(input.nodeArgs ?? []),
     script,
     "--child",
@@ -1047,6 +1054,9 @@ function runChild(input: {
   let baseline: Record<string, unknown> | null = null;
   let stderr = "";
   let buffer = "";
+  let gcPeakMb = 0;
+  let heapPeakMb = 0;
+  let gcPaused = false;
   const child = spawn(command[0] as string, command.slice(1), {
     env,
     stdio: ["ignore", "pipe", "pipe"]
@@ -1060,13 +1070,24 @@ function runChild(input: {
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
       const match = /^@@(\w+) (.*)$/.exec(line);
-      if (!match) continue;
+      if (!match) {
+        const gc = /ms: [A-Za-z-]+(?: \([^)]*\))? ([\d.]+) \([\d.]+\) ->/.exec(line);
+        if (gc && !gcPaused) {
+          gcPeakMb = Math.max(gcPeakMb, Number(gc[1]));
+          heapPeakMb = Math.max(heapPeakMb, Number(gc[1]));
+        }
+        continue;
+      }
       const value = JSON.parse(match[2] as string) as never;
-      if (match[1] === "STAGE") {
-        stages.push(value);
+      if (match[1] === "GCPAUSE") gcPaused = true;
+      else if (match[1] === "GCRESUME") gcPaused = false;
+      else if (match[1] === "STAGE") {
         const record = value as StageRecord;
+        record.heapPeakMb = Math.round(Math.max(gcPeakMb, record.heapEndMb) * 10) / 10;
+        gcPeakMb = 0;
+        stages.push(record);
         console.error(
-          `  [${input.name}] ${record.stage.padEnd(16)} ${(record.wallMs / 1000).toFixed(1).padStart(8)} s  peak rss ${record.rssPeakMb} MB`
+          `  [${input.name}] ${record.stage.padEnd(16)} ${(record.wallMs / 1000).toFixed(1).padStart(8)} s  peak rss ${record.rssPeakMb} MB  peak heap ${record.heapPeakMb} MB`
         );
       } else if (match[1] === "DONE") done = value;
       else if (match[1] === "BASELINE") baseline = { ...baseline, ...(value as object) };
@@ -1087,7 +1108,8 @@ function runChild(input: {
         baseline,
         samples,
         stderr,
-        lastStage: stages.at(-1)?.stage ?? null
+        lastStage: stages.at(-1)?.stage ?? null,
+        heapPeakMb: Math.round(heapPeakMb * 10) / 10
       })
     );
   });
@@ -1152,6 +1174,7 @@ function stageTable(stages: StageRecord[]): string {
       "cpu s",
       "rss end MB",
       "rss peak MB",
+      "heap peak MB",
       "heap MB",
       "external MB",
       "loop max ms",
@@ -1163,6 +1186,7 @@ function stageTable(stages: StageRecord[]): string {
       (stage.cpuMs / 1000).toFixed(1),
       stage.rssEndMb,
       stage.rssPeakMb,
+      stage.heapPeakMb ?? "",
       stage.heapEndMb,
       stage.externalEndMb,
       stage.loopDelayMaxMs,
@@ -1306,11 +1330,11 @@ async function main(): Promise<void> {
           baseline: { rssMb: number };
         };
         report.push(
-          `Crawled ${done.pages} pages and ${done.assets} assets. Stored ${done.finalPages} page files and ${done.finalAssets} asset files. Peak RSS ${done.maxRssMb} MB (baseline after setup ${done.baseline.rssMb} MB, V8 heap limit ${done.heapLimitMb} MB).\n`
+          `Crawled ${done.pages} pages and ${done.assets} assets. Stored ${done.finalPages} page files and ${done.finalAssets} asset files. Peak RSS ${done.maxRssMb} MB, peak heap ${stages.heapPeakMb} MB (baseline after setup ${done.baseline.rssMb} MB, V8 heap limit ${done.heapLimitMb} MB).\n`
         );
       } else {
         report.push(
-          `The import process did not finish: exit ${stages.exitCode}, signal ${stages.signal}, last stage finished "${stages.lastStage}". ${stages.stderr.split("\n").filter(Boolean).slice(-6).join(" / ")}\n`
+          `The import process did not finish: exit ${stages.exitCode}, signal ${stages.signal}, last stage finished "${stages.lastStage}", peak heap ${stages.heapPeakMb} MB. ${stages.stderr.split("\n").filter(Boolean).slice(-6).join(" / ")}\n`
         );
       }
       report.push(stageTable(stages.stages), "");
@@ -1330,7 +1354,7 @@ async function main(): Promise<void> {
         report.push(`### runImport end to end (host interval 0)\n`);
         report.push(
           e2e.done
-            ? `\`\`\`\n${JSON.stringify(e2e.done)}\n\`\`\`\n`
+            ? `\`\`\`\n${JSON.stringify({ ...e2e.done, heapPeakMb: e2e.heapPeakMb })}\n\`\`\`\n`
             : `Did not finish: exit ${e2e.exitCode}, signal ${e2e.signal}. ${e2e.stderr.split("\n").filter(Boolean).slice(-6).join(" / ")}\n`
         );
         rmSync(e2eDir, { recursive: true, force: true });
