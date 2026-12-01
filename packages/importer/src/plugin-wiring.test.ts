@@ -122,7 +122,8 @@ async function database(siteId: string, options?: unknown) {
     "0005_importer_settings.sql",
     "0007_snapshot_bytes.sql",
     "0008_import_caps.sql",
-    "0013_import_task_sizing.sql"
+    "0013_import_task_sizing.sql",
+    "0018_import_host_interval.sql"
   ]) {
     for (const statement of readFileSync(join(root, file), "utf8").split(
       "--> statement-breakpoint"

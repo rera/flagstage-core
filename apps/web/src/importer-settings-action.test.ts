@@ -41,6 +41,7 @@ function submitted(extra: Record<string, string> = {}) {
     decisionModel: "global.anthropic.claude-haiku-4-5-20251001-v1:0",
     maxPages: "5000",
     maxAssets: "20000",
+    hostIntervalMs: "200",
     importTaskCpu: "8192",
     importTaskMemory: "16384",
     importRenderConcurrency: "12",
@@ -100,12 +101,42 @@ describe("saving importer settings, including the import task size", () => {
       expect.anything(),
       mocks.principal,
       expect.objectContaining({
+        hostIntervalMs: 200,
         importTaskCpu: 8192,
         importTaskMemory: 16384,
         importRenderConcurrency: 12,
         importRenderIdleMs: 30_000
       })
     );
+  });
+
+  it("passes the pause between requests through, including 0 and the bounds", async () => {
+    mocks.principal = { id: "admin", orgRole: "admin", memberships: [] };
+    mocks.update.mockResolvedValue({});
+    for (const [typed, stored] of [
+      ["0", 0],
+      [" 1500 ", 1500],
+      ["60000", 60_000]
+    ] as const) {
+      mocks.update.mockClear();
+      expect(await outcome(submitted({ hostIntervalMs: typed }))).toBe("/admin/settings/importer");
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.anything(),
+        mocks.principal,
+        expect.objectContaining({ hostIntervalMs: stored })
+      );
+    }
+  });
+
+  it("sends a blank pause as a non-number so settings validation refuses it, never as 0", async () => {
+    mocks.principal = { id: "admin", orgRole: "admin", memberships: [] };
+    mocks.update.mockResolvedValue({});
+    for (const blank of ["", "   "]) {
+      mocks.update.mockClear();
+      await outcome(submitted({ hostIntervalMs: blank }));
+      const sent = mocks.update.mock.calls[0]?.[2] as { hostIntervalMs: number };
+      expect(Number.isNaN(sent.hostIntervalMs)).toBe(true);
+    }
   });
 
   it("clears the settings when the fields are blank, and refuses an unsupported pair", async () => {

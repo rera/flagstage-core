@@ -30,7 +30,8 @@ async function database() {
   for (const file of [
     "0005_importer_settings.sql",
     "0008_import_caps.sql",
-    "0013_import_task_sizing.sql"
+    "0013_import_task_sizing.sql",
+    "0018_import_host_interval.sql"
   ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
     for (const statement of sqlText.split("--> statement-breakpoint")) {
@@ -49,6 +50,7 @@ const defaults = {
   maxPages: 5000,
   maxAssets: 20000,
   disabledImporters: [] as string[],
+  hostIntervalMs: 200,
   importTaskCpu: null,
   importTaskMemory: null,
   importRenderConcurrency: null,
@@ -86,6 +88,7 @@ describe("importer settings", () => {
         maxPages: 5000,
         maxAssets: 20000,
         disabledImporters: [],
+        hostIntervalMs: 200,
         importTaskCpu: null,
         importTaskMemory: null,
         importRenderConcurrency: null,
@@ -142,6 +145,56 @@ describe("importer settings", () => {
         /maxAssets/
       );
       expect((await getImporterSettings(db)).maxPages).toBe(12);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("stores the pause between import requests, including 0, and keeps it through other updates", async () => {
+    const { db, client } = await database();
+    try {
+      const slow = await updateImporterSettings(db, admin, { hostIntervalMs: 1500 });
+      expect(slow.hostIntervalMs).toBe(1500);
+      expect(await getImporterSettings(db)).toEqual(slow);
+
+      const unrelated = await updateImporterSettings(db, admin, { maxPages: 99 });
+      expect(unrelated.hostIntervalMs).toBe(1500);
+
+      const off = await updateImporterSettings(db, admin, { hostIntervalMs: 0 });
+      expect(off.hostIntervalMs).toBe(0);
+      expect((await getImporterSettings(db)).hostIntervalMs).toBe(0);
+
+      const max = await updateImporterSettings(db, admin, { hostIntervalMs: 60_000 });
+      expect(max.hostIntervalMs).toBe(60_000);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("reads a row saved before the setting existed as 200 ms", async () => {
+    const { db, client } = await database();
+    try {
+      await client.exec(
+        `INSERT INTO importer_settings (id, decision_model, decision_enabled, decision_confidence_threshold, max_pages, max_assets) VALUES ('platform', '{"provider":"bedrock","modelId":"m"}'::jsonb, true, 0.6, 10, 20)`
+      );
+      expect((await getImporterSettings(db)).hostIntervalMs).toBe(200);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("refuses a pause outside 0 to 60000 or not a whole number, and a non-admin", async () => {
+    const { db, client } = await database();
+    try {
+      for (const bad of [-1, 60_001, 1.5, Number.NaN]) {
+        await expect(updateImporterSettings(db, admin, { hostIntervalMs: bad })).rejects.toThrow(
+          /hostIntervalMs/
+        );
+      }
+      await expect(
+        updateImporterSettings(db, accountAdmin, { hostIntervalMs: 0 })
+      ).rejects.toBeInstanceOf(ImporterSettingsError);
+      expect(await getImporterSettings(db)).toEqual(defaults);
     } finally {
       await client.close();
     }

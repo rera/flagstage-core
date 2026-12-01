@@ -46,15 +46,6 @@ Parameters:
       How the import task reads pages. browser renders each page in headless
       Chromium, so content a script adds is imported. http reads only the HTML
       the server sends.
-  ImportHostIntervalMs:
-    Type: Number
-    Default: 200
-    MinValue: 0
-    MaxValue: 60000
-    Description: >
-      Milliseconds the import task waits between two requests to the site it
-      imports, across all of its workers. 200 is at most 5 requests a second.
-      0 turns the pacing off, so use it only for a site you run.
   SesFrom:
     Type: String
     Description: From address for invite, password reset, and form mail.
@@ -1976,8 +1967,6 @@ Resources:
               Value: production
             - Name: IMPORT_RENDER
               Value: !Ref ImportRender
-            - Name: IMPORT_HOST_INTERVAL_MS
-              Value: !Ref ImportHostIntervalMs
           Secrets:
             - Name: DATABASE_URL
               ValueFrom: !Ref DatabaseUrl

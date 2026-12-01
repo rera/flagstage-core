@@ -333,7 +333,7 @@ export async function runImport(input: {
    */
   existingPlugins?: PluginsFile | string | null;
   fetchPage?: PageFetch;
-  /** Milliseconds between two requests to the imported site. Defaults to 200. See `ImportOptions`. */
+  /** Milliseconds between two requests to the imported site. Overrides the Admin importer setting. See `ImportOptions`. */
   hostIntervalMs?: number;
   /** Bedrock region for the decision model. The model id is not read from the environment. */
   region?: string;
@@ -435,7 +435,7 @@ export async function runImport(input: {
           media: downloads,
           ...(renderPage ? { renderPage } : {}),
           ...(renderer?.crawlConcurrency ? { concurrency: renderer.crawlConcurrency } : {}),
-          ...(input.hostIntervalMs === undefined ? {} : { hostIntervalMs: input.hostIntervalMs }),
+          hostIntervalMs: input.hostIntervalMs ?? settings.hostIntervalMs,
           sourceUrl: input.sourceUrl,
           appOrigin: input.appOrigin,
           siteId: input.siteId,

@@ -26,7 +26,8 @@ async function database() {
   for (const file of [
     "0005_importer_settings.sql",
     "0008_import_caps.sql",
-    "0013_import_task_sizing.sql"
+    "0013_import_task_sizing.sql",
+    "0018_import_host_interval.sql"
   ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
     for (const statement of sqlText.split("--> statement-breakpoint")) {

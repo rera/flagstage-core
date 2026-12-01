@@ -91,6 +91,16 @@ test("saving caps and the hand-edit limit persists", async ({ page }) => {
     await expect(page.getByLabel("Max pages")).toHaveValue("4200");
     await expect(page.getByLabel("Max assets")).toHaveValue("18000");
 
+    await expect(page.getByLabel("Pause between requests (ms)")).toHaveValue("200");
+    await page.getByLabel("Pause between requests (ms)").fill("1500");
+    await saveSettings(page, "#hostIntervalMs", "1500");
+    await page.reload();
+    await expect(page.getByLabel("Pause between requests (ms)")).toHaveValue("1500");
+    await page.getByLabel("Pause between requests (ms)").fill("0");
+    await saveSettings(page, "#hostIntervalMs", "0");
+    await page.reload();
+    await expect(page.getByLabel("Pause between requests (ms)")).toHaveValue("0");
+
     await page
       .getByRole("navigation", { name: "Settings" })
       .getByRole("link", { name: "Editor" })
@@ -105,6 +115,7 @@ test("saving caps and the hand-edit limit persists", async ({ page }) => {
     if (await page.getByLabel("Max pages").isVisible()) {
       await page.getByLabel("Max pages").fill("5000");
       await page.getByLabel("Max assets").fill("20000");
+      await page.getByLabel("Pause between requests (ms)").fill("200");
       await saveSettings(page, "#maxPages", "5000");
     }
     await page.goto("/admin/settings/editor");

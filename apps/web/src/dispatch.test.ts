@@ -111,6 +111,14 @@ describe("startImport on ECS", () => {
     });
   });
 
+  it("leaves the pause between requests to the task, which reads it from the settings row", async () => {
+    ecs.reply = { tasks: [{ taskArn: "arn:task" }], failures: [] };
+    settings.value = { ...settings.value, hostIntervalMs: 1500 };
+    await startImport(job);
+    const input = (ecs.sent[0] as { input: { overrides: unknown } }).input;
+    expect(JSON.stringify(input.overrides)).not.toMatch(/HOST_INTERVAL|1500/);
+  });
+
   it("fails when ECS answers without starting a task", async () => {
     ecs.reply = { tasks: [], failures: [{ reason: "RESOURCE:MEMORY" }] };
     await expect(startImport(job)).rejects.toThrow(/RESOURCE:MEMORY/);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_IMPORT_HOST_INTERVAL_MS,
   defaultImporterSettings,
   FARGATE_TASK_SIZES,
   importerSettingsPatchSchema,
@@ -47,6 +48,26 @@ describe("import task size", () => {
     for (const size of FARGATE_TASK_SIZES) {
       expect([...size.memory].sort((a, b) => a - b)).toEqual(size.memory);
     }
+  });
+});
+
+describe("host interval", () => {
+  it("defaults to 200 ms in code", () => {
+    expect(DEFAULT_IMPORT_HOST_INTERVAL_MS).toBe(200);
+    expect(defaultImporterSettings().hostIntervalMs).toBe(200);
+  });
+
+  it("takes a whole number of milliseconds from 0 to 60000", () => {
+    for (const value of [0, 1, 200, 60_000]) expect(valid({ hostIntervalMs: value })).toBe(true);
+    for (const value of [-1, 60_001, 1.5, Number.NaN, null, "200"]) {
+      expect(valid({ hostIntervalMs: value })).toBe(false);
+    }
+  });
+
+  it("is a field a patch can set on its own", () => {
+    expect(importerSettingsPatchSchema.safeParse({ hostIntervalMs: 0 }).success).toBe(true);
+    expect(importerSettingsPatchSchema.safeParse({ hostIntervalMs: 60_001 }).success).toBe(false);
+    expect(importerSettingsPatchSchema.safeParse({ hostIntervalMs: null }).success).toBe(false);
   });
 });
 

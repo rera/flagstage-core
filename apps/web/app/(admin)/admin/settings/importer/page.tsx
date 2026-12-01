@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import {
   DEFAULT_DECISION_MODEL_ID,
   FARGATE_TASK_SIZES,
+  MAX_IMPORT_HOST_INTERVAL_MS,
   MAX_IMPORT_RENDER_CONCURRENCY,
   MAX_IMPORT_RENDER_IDLE_MS,
   MIN_IMPORT_RENDER_IDLE_MS
@@ -70,7 +71,7 @@ export default async function ImporterSettingsPage({
         <p className="text-sm text-destructive">
           {query.error === "size"
             ? "Set the import task CPU and memory together, and pick a pair Fargate supports. Leave both on the default to keep the deployed size."
-            : "Enter whole numbers for the caps, the render concurrency, and the idle wait."}
+            : "Enter whole numbers for the caps, the pause between requests, the render concurrency, and the idle wait."}
         </p>
       ) : null}
       <form action={saveImporterSettingsAction} className="space-y-6">
@@ -182,6 +183,24 @@ export default async function ImporterSettingsPage({
               settings.importRenderIdleMs === null ? "" : settings.importRenderIdleMs / 1000
             }
             hint="How long a page may keep making requests before the importer takes it as it is."
+          />
+        </SettingsSection>
+        <SettingsSection
+          title="Crawl pace"
+          description="Applies to every import, on AWS, locally, and from the CLI."
+        >
+          <Field
+            id="hostIntervalMs"
+            name="hostIntervalMs"
+            label="Pause between requests (ms)"
+            type="number"
+            inputMode="numeric"
+            min={0}
+            max={MAX_IMPORT_HOST_INTERVAL_MS}
+            step={1}
+            required
+            defaultValue={settings.hostIntervalMs}
+            hint="Shared by all render workers. 200 means at most 5 requests a second. 0 turns pacing off, so use it only for a site you run."
           />
         </SettingsSection>
         <div className="flex justify-end">

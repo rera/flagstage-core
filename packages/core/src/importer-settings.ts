@@ -1,4 +1,5 @@
 import {
+  DEFAULT_IMPORT_HOST_INTERVAL_MS,
   defaultImporterSettings,
   formatImporterSettingsIssues,
   importerSettingsPatchSchema,
@@ -26,9 +27,9 @@ export class ImporterSettingsError extends Error {
 
 /**
  * The importer's knobs. A missing row returns the defaults: decision calls on,
- * Claude Haiku 4.5 on Bedrock, confidence threshold 0.6, 5,000 pages, and
- * 20,000 assets. The import task size and render settings are unset, which
- * leaves the deployment's own values.
+ * Claude Haiku 4.5 on Bedrock, confidence threshold 0.6, 5,000 pages, 20,000
+ * assets, and 200 ms between requests to the imported site. The import task
+ * size and render settings are unset, which leaves the deployment's own values.
  */
 export async function getImporterSettings(db: Database): Promise<ImporterSettings> {
   const rows = await db
@@ -45,6 +46,7 @@ export async function getImporterSettings(db: Database): Promise<ImporterSetting
     maxPages: row.maxPages,
     maxAssets: row.maxAssets,
     disabledImporters: row.disabledImporters ?? [],
+    hostIntervalMs: row.hostIntervalMs ?? DEFAULT_IMPORT_HOST_INTERVAL_MS,
     importTaskCpu: row.importTaskCpu,
     importTaskMemory: row.importTaskMemory,
     importRenderConcurrency: row.importRenderConcurrency,
@@ -92,6 +94,7 @@ export async function updateImporterSettings(
     maxPages: patched.maxPages ?? current.maxPages,
     maxAssets: patched.maxAssets ?? current.maxAssets,
     disabledImporters: patched.disabledImporters ?? current.disabledImporters,
+    hostIntervalMs: patched.hostIntervalMs ?? current.hostIntervalMs,
     // null clears a setting back to the deployment's value, so it is not `??`.
     importTaskCpu:
       patched.importTaskCpu === undefined ? current.importTaskCpu : patched.importTaskCpu,
@@ -124,6 +127,7 @@ export async function updateImporterSettings(
       maxPages: next.maxPages,
       maxAssets: next.maxAssets,
       disabledImporters: next.disabledImporters,
+      hostIntervalMs: next.hostIntervalMs,
       importTaskCpu: next.importTaskCpu,
       importTaskMemory: next.importTaskMemory,
       importRenderConcurrency: next.importRenderConcurrency,
@@ -140,6 +144,7 @@ export async function updateImporterSettings(
         maxPages: next.maxPages,
         maxAssets: next.maxAssets,
         disabledImporters: next.disabledImporters,
+        hostIntervalMs: next.hostIntervalMs,
         importTaskCpu: next.importTaskCpu,
         importTaskMemory: next.importTaskMemory,
         importRenderConcurrency: next.importRenderConcurrency,
