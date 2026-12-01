@@ -9,6 +9,16 @@ export function publicUrl(path: string): string {
   return `/${path}`;
 }
 
+/**
+ * A copy of a string that does not point into the string it was cut from. A
+ * long enough slice keeps all of its source in memory, so a fact read out of
+ * a page and kept for the rest of a build keeps the whole page unless it is
+ * copied. The copy goes through JSON, which keeps every UTF-16 unit.
+ */
+export function detached(value: string): string {
+  return JSON.parse(JSON.stringify(value)) as string;
+}
+
 export function isHtmlPath(path: string): boolean {
   const lower = path.toLowerCase();
   return lower.endsWith(".html") || lower.endsWith(".htm");
@@ -27,12 +37,12 @@ export function extractPageFacts(path: string, html: string): PageFacts {
   return {
     path,
     url: publicUrl(path),
-    title,
-    description: ld?.description || meta.description,
-    date: ld?.date || meta.date,
-    section: ld?.section || meta.section,
-    tags: ld && ld.tags.length > 0 ? ld.tags : meta.tags,
-    image: ld?.image || meta.image,
+    title: detached(title),
+    description: detached(ld?.description || meta.description),
+    date: detached(ld?.date || meta.date),
+    section: detached(ld?.section || meta.section),
+    tags: (ld && ld.tags.length > 0 ? ld.tags : meta.tags).map(detached),
+    image: detached(ld?.image || meta.image),
     fields: {}
   };
 }
