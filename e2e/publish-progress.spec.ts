@@ -130,7 +130,9 @@ test("Go live returns at once, shows the running step, and the site turns Live w
   expect(await publishRuns(siteId)).toEqual([{ status: "succeeded", kind: "go-live" }]);
 });
 
-test("a failed publish shows why, and Retry publishes the site", async ({ page }, testInfo) => {
+test("a go-live that failed at the host mapping shows why, and Retry runs only the host mapping", async ({
+  page
+}, testInfo) => {
   test.setTimeout(240_000);
   const stamp = Date.now().toString(36);
   await signIn(page);
@@ -143,6 +145,11 @@ test("a failed publish shows why, and Retry publishes the site", async ({ page }
       "select id from snapshot where site_id = $1 and kind = 'import'",
       [siteId]
     );
+    // A go-live that stops at the host mapping has already switched the site.
+    await client.query("update site set current_snapshot_id = $1, status = 'live' where id = $2", [
+      snapshot.rows[0]?.id,
+      siteId
+    ]);
     await client.query(
       `insert into publish_run (id, site_id, kind, status, step, input, error, finished_at)
        values ($1, $2, 'go-live', 'failed', 'host-map', $3::jsonb, $4, now())`,
@@ -169,5 +176,8 @@ test("a failed publish shows why, and Retry publishes the site", async ({ page }
 
   await expect(page.locator('[data-publish-state="failed"]')).toHaveCount(0, { timeout: 60_000 });
   await expect(page.getByText("Live", { exact: true }).first()).toBeVisible({ timeout: 60_000 });
-  expect((await publishRuns(siteId)).map((run) => run.status)).toEqual(["failed", "succeeded"]);
+  expect(await publishRuns(siteId)).toEqual([
+    { status: "failed", kind: "go-live" },
+    { status: "succeeded", kind: "host-map" }
+  ]);
 });

@@ -8,7 +8,8 @@ import {
   displayedSiteStatus,
   failStalePublishRuns,
   isActivePublish,
-  latestPublishRun
+  latestPublishRun,
+  retryOf
 } from "@flagstage/publish";
 import { changeRequest, importRun, message, site, snapshot, thread } from "@flagstage/db";
 
@@ -262,8 +263,9 @@ export default async function SitePage({
               checksHref={`${base}/edit`}
               canRetry={
                 canPublish &&
-                !(pendingSnapshot && !found.currentSnapshotId && found.status === "preview") &&
-                !(found.draftSnapshotId && found.draftSnapshotId !== found.currentSnapshotId)
+                (retryOf(publishRun)?.kind === "host-map" ||
+                  (!(pendingSnapshot && !found.currentSnapshotId && found.status === "preview") &&
+                    !(found.draftSnapshotId && found.draftSnapshotId !== found.currentSnapshotId)))
               }
               retryNext={`${base}/edit`}
             />
