@@ -1,6 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
+import { detached } from "@flagstage/plugins";
+
 import { SiteBuildError } from "./errors";
 
 /**
@@ -303,12 +305,13 @@ export function articleFrom(rel: string, html: string): Article | null {
   return {
     url: publicUrl(rel),
     time,
-    date: date.trim(),
-    headline: ld?.headline || meta.headline,
-    description: ld?.description || "",
-    image: ld?.image || "",
-    section: ld?.section || meta.section,
-    tags
+    // The facts of every article are kept until the build ends. See `detached`.
+    date: detached(date.trim()),
+    headline: detached(ld?.headline || meta.headline),
+    description: detached(ld?.description || ""),
+    image: detached(ld?.image || ""),
+    section: detached(ld?.section || meta.section),
+    tags: tags.map(detached)
   };
 }
 

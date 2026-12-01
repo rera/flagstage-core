@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 import { cutRange } from "./spans";
 import type { CapturedFile, FidelityItem, FidelityReport, ImportResult } from "./types";
 
@@ -12,6 +14,11 @@ import type { CapturedFile, FidelityItem, FidelityReport, ImportResult } from ".
  *
  * Near-duplicates and drifted copies stay inline and are added to
  * `report.uncertain`. A miss is a missed include. The page still builds.
+ *
+ * Regions are grouped by a SHA-256 of their normalized text, so the text of
+ * every region of every page is not held at once. A page is decoded again
+ * where a region's text is needed: to write an extracted block, to name it,
+ * or to compare a copy left inline with the blocks that were extracted.
  *
  * Head tags are not blocks of their own. The tags that are the same on more
  * than half of the pages are written once, in `_inc/site-head.html`, and each
@@ -111,7 +118,12 @@ interface Region {
   start: number;
   end: number;
   slot: string;
-  exact: string;
+  /**
+   * SHA-256 of the normalized region text. Regions are compared and grouped by
+   * this key, so the text of every region of every page is not kept at once.
+   * The text is read back from the page for the few blocks that need it.
+   */
+  key: string;
   active?: string;
   tag: string;
   classFirst: string;
@@ -131,52 +143,68 @@ interface Edit {
 interface HtmlPage {
   index: number;
   path: string;
-  html: string;
 }
 
 interface NamedBlock {
+  key: string;
+  /** The block's normalized text, which is the body of its include file. */
   exact: string;
   virtual: string;
   path: string;
 }
 
+/** Reads a page's HTML back from its file, keeping the last one read. */
+type ReadHtml = (index: number) => string;
+
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export function extractSharedBlocks(result: ImportResult): ImportResult {
-  const pages = htmlPages(result.pages);
   const prior = result.report.uncertain ?? [];
-  if (pages.length < 2) return finish(result, result.pages, dedupe(prior));
-
+  const pages: HtmlPage[] = [];
   const regions: Region[] = [];
   const headRegions: Region[] = [];
-  for (const page of pages) {
+  const slots = new Map<string, string>();
+  result.pages.forEach((file, index) => {
+    if (!isHtmlPage(file)) return;
+    let html: string;
+    try {
+      html = decoder.decode(file.body);
+    } catch {
+      // Leave a page that is not UTF-8 inline.
+      return;
+    }
+    const page: HtmlPage = { index, path: file.path };
+    pages.push(page);
     let nodes: Node[];
     try {
-      nodes = scan(page.html);
+      nodes = scan(html);
     } catch {
-      continue;
+      return;
     }
     const body = nodes.findIndex((node) => node.tag === "body");
     const head = nodes.findIndex((node) => node.tag === "head");
-    collect(page, nodes, body, "body", regions);
-    collect(page, nodes, head, "head", headRegions);
-  }
+    collect(page, html, nodes, body, "body", regions, slots);
+    collect(page, html, nodes, head, "head", headRegions, slots);
+  });
+  if (pages.length < 2) return finish(result, result.pages, dedupe(prior));
+  const readHtml = htmlReader(result.pages);
 
   const total = pages.length;
-  const pagesByExact = new Map<string, Set<number>>();
+  const pagesByKey = new Map<string, Set<number>>();
   for (const region of regions) {
-    let set = pagesByExact.get(region.exact);
+    let set = pagesByKey.get(region.key);
     if (!set) {
       set = new Set();
-      pagesByExact.set(region.exact, set);
+      pagesByKey.set(region.key, set);
     }
     set.add(region.page);
   }
   const extractable = new Set<string>();
-  for (const [exact, set] of pagesByExact) {
-    if (isMajority(set.size, total)) extractable.add(exact);
+  for (const [key, set] of pagesByKey) {
+    if (isMajority(set.size, total)) extractable.add(key);
   }
+  pagesByKey.clear();
 
   const byPage = new Map<number, Region[]>();
   for (const region of regions) {
@@ -200,32 +228,41 @@ export function extractSharedBlocks(result: ImportResult): ImportResult {
   }
 
   const head = sharedHead(headRegions, total);
-  const names = nameBlocks(kept, new Set([SITE_HEAD]));
-  const rewritten = new Map<number, string>();
+  const textOf = (region: Region): string =>
+    normalizeRegion(readHtml(region.page), region.start, region.end).text;
+  const names = nameBlocks(kept, new Set([SITE_HEAD]), textOf);
+  const headText = head ? firstTexts(headRegions, head.keys, textOf) : new Map<string, string>();
+  const headByPage = byPageOf(headRegions);
+  const sharedHeadKeys = new Set(head?.keys ?? []);
+  const rewritten = new Map<number, Uint8Array>();
   for (const page of pages) {
-    const edits: Edit[] = (byPage.get(page.index) ?? [])
-      .filter((region) => region.kept)
-      .flatMap((region) => {
-        const named = names.get(region.exact);
-        if (!named) return [];
-        if (region.start < 0 || region.end > page.html.length || region.start >= region.end) {
-          return [];
-        }
-        return [
-          {
-            start: region.start,
-            end: region.end,
-            text: includeDirective(named.virtual, region.active)
-          }
-        ];
+    const own = (byPage.get(page.index) ?? []).filter(
+      (region) => region.kept && names.has(region.key)
+    );
+    const headOwn = (headByPage.get(page.index) ?? []).filter((region) =>
+      sharedHeadKeys.has(region.key)
+    );
+    if (own.length === 0 && headOwn.length === 0) continue;
+    const html = readHtml(page.index);
+    const edits: Edit[] = [];
+    for (const region of own) {
+      if (region.start < 0 || region.end > html.length || region.start >= region.end) continue;
+      const named = names.get(region.key);
+      if (!named) continue;
+      edits.push({
+        start: region.start,
+        end: region.end,
+        text: includeDirective(named.virtual, region.active)
       });
-    if (head) edits.push(...headEdits(page.html, headRegions, page.index, head.exacts));
-    if (edits.length === 0) continue;
-    let html = page.html;
-    for (const edit of edits.sort((a, b) => b.start - a.start)) {
-      html = html.slice(0, edit.start) + edit.text + html.slice(edit.end);
     }
-    rewritten.set(page.index, html);
+    edits.push(...headEdits(html, headOwn));
+    if (edits.length === 0) continue;
+    let rewrittenHtml = html;
+    for (const edit of edits.sort((a, b) => b.start - a.start)) {
+      rewrittenHtml =
+        rewrittenHtml.slice(0, edit.start) + edit.text + rewrittenHtml.slice(edit.end);
+    }
+    rewritten.set(page.index, encoder.encode(rewrittenHtml));
   }
 
   const includePaths = new Set<string>();
@@ -243,7 +280,7 @@ export function extractSharedBlocks(result: ImportResult): ImportResult {
     includePaths.add(SITE_HEAD_PATH);
     includes.push({
       path: SITE_HEAD_PATH,
-      body: encoder.encode(head.exacts.join("\n")),
+      body: encoder.encode(head.keys.map((key) => headText.get(key) ?? "").join("\n")),
       contentType: "text/html; charset=utf-8"
     });
   }
@@ -251,12 +288,12 @@ export function extractSharedBlocks(result: ImportResult): ImportResult {
 
   const pageFiles = result.pages.flatMap((file, index) => {
     if (includePaths.has(file.path)) return [];
-    const html = rewritten.get(index);
-    if (html === undefined) return [file];
-    return [{ ...file, body: encoder.encode(html) }];
+    const body = rewritten.get(index);
+    if (body === undefined) return [file];
+    return [{ ...file, body }];
   });
 
-  const uncertain = dedupe([...prior, ...uncertainItems(regions, names, total)]);
+  const uncertain = dedupe([...prior, ...uncertainItems(regions, names, total, textOf)]);
   return finish(result, [...pageFiles, ...includes], uncertain);
 }
 
@@ -269,17 +306,16 @@ function finish(
   return { ...result, pages, report };
 }
 
-function htmlPages(files: CapturedFile[]): HtmlPage[] {
-  const pages: HtmlPage[] = [];
-  files.forEach((file, index) => {
-    if (!isHtmlPage(file)) return;
-    try {
-      pages.push({ index, path: file.path, html: decoder.decode(file.body) });
-    } catch {
-      // Leave a page that is not UTF-8 inline.
+function htmlReader(files: CapturedFile[]): ReadHtml {
+  let last = -1;
+  let html = "";
+  return (index) => {
+    if (index !== last) {
+      html = decoder.decode(files[index]?.body ?? new Uint8Array());
+      last = index;
     }
-  });
-  return pages;
+    return html;
+  };
 }
 
 function isHtmlPage(file: CapturedFile): boolean {
@@ -304,7 +340,7 @@ function contains(outer: Region, inner: Region): boolean {
 }
 
 function chooseKept(list: Region[], extractable: Set<string>): Region[] {
-  const candidates = list.filter((region) => extractable.has(region.exact));
+  const candidates = list.filter((region) => extractable.has(region.key));
   const outer = candidates.filter(
     (region) => !candidates.some((other) => other !== region && contains(other, region))
   );
@@ -319,20 +355,28 @@ function chooseKept(list: Region[], extractable: Set<string>): Region[] {
   return disjoint;
 }
 
-function nameBlocks(kept: Region[], reserved: ReadonlySet<string>): Map<string, NamedBlock> {
-  const groups: Array<Region & { virtual: string; file: string }> = [];
+function nameBlocks(
+  kept: Region[],
+  reserved: ReadonlySet<string>,
+  textOf: (region: Region) => string
+): Map<string, NamedBlock> {
+  const groups: Array<{ region: Region; exact: string }> = [];
   const seen = new Set<string>();
   for (const region of kept) {
-    if (seen.has(region.exact)) continue;
-    seen.add(region.exact);
-    groups.push({ ...region, virtual: "", file: "" });
+    if (seen.has(region.key)) continue;
+    seen.add(region.key);
+    groups.push({ region, exact: textOf(region) });
   }
-  groups.sort((a, b) => a.slot.localeCompare(b.slot) || a.exact.localeCompare(b.exact));
+  groups.sort(
+    (a, b) => a.region.slot.localeCompare(b.region.slot) || a.exact.localeCompare(b.exact)
+  );
   const used = new Set<string>(reserved);
   const names = new Map<string, NamedBlock>();
   let unnamed = 0;
   for (const group of groups) {
-    const base = semanticBase(group) ?? nextSection(used, () => (unnamed += 1));
+    const base =
+      semanticBase({ ...group.region, exact: group.exact }) ??
+      nextSection(used, () => (unnamed += 1));
     let name = base;
     let n = 2;
     while (used.has(name)) {
@@ -341,8 +385,12 @@ function nameBlocks(kept: Region[], reserved: ReadonlySet<string>): Map<string, 
     }
     used.add(name);
     const file = `_inc/${name}.html`;
-    const named = { exact: group.exact, path: file, virtual: `/${file}` };
-    names.set(group.exact, named);
+    names.set(group.region.key, {
+      key: group.region.key,
+      exact: group.exact,
+      path: file,
+      virtual: `/${file}`
+    });
   }
   return names;
 }
@@ -368,7 +416,7 @@ const LANDMARK_ROLE = new Map([
  * Null when it has none, and the caller numbers it.
  */
 function semanticBase(
-  region: Pick<Region, "tag" | "classFirst" | "id" | "role" | "exact">
+  region: Pick<Region, "tag" | "classFirst" | "id" | "role"> & { exact: string }
 ): string | null {
   const cls = region.classFirst.toLowerCase();
   if (LANDMARK_TAG.has(region.tag)) return region.tag;
@@ -424,7 +472,8 @@ function includeDirective(virtual: string, active: string | undefined): string {
 function uncertainItems(
   regions: Region[],
   names: Map<string, NamedBlock>,
-  total: number
+  total: number,
+  textOf: (region: Region) => string
 ): FidelityItem[] {
   const bySlot = new Map<string, Region[]>();
   for (const region of regions) {
@@ -434,68 +483,99 @@ function uncertainItems(
   }
   const items: FidelityItem[] = [];
   const described = new Map<string, { canon: string; tokens: Set<string> }>();
-  const facts = (exact: string) => {
-    let found = described.get(exact);
+  const factsOfText = (exact: string) => ({ canon: canonical(exact), tokens: tokenSet(exact) });
+  // Only the extracted blocks are described once for the whole run. Any other
+  // region is described, compared, and dropped, since most are unique to a page.
+  const keptFacts = (region: Region) => {
+    let found = described.get(region.key);
     if (!found) {
-      found = { canon: canonical(exact), tokens: tokenSet(exact) };
-      described.set(exact, found);
+      found = factsOfText(names.get(region.key)?.exact ?? textOf(region));
+      described.set(region.key, found);
     }
     return found;
   };
 
-  for (const list of bySlot.values()) {
-    const kept = uniqueExact(list.filter((region) => region.kept));
+  // Each slot is planned from the extracted blocks, or from its most common
+  // copy, which takes at most one page read. Reading the text of every other
+  // region comes after, in one pass over the pages in order, so each page is
+  // decoded once however many slots it has. The items are then written slot by
+  // slot, in the order the regions have in their slot.
+  const plans = new Map<string, SlotPlan>();
+  for (const [slot, list] of bySlot) {
+    const kept = uniqueKey(list.filter((region) => region.kept));
     if (kept.length > 0) {
-      const refs = kept.map((region) => {
-        const named = names.get(region.exact);
-        return { ...facts(region.exact), virtual: named?.virtual ?? "" };
+      plans.set(slot, {
+        mode: "close",
+        list,
+        refs: kept.map((region) => {
+          const named = names.get(region.key);
+          return { ...keptFacts(region), virtual: named?.virtual ?? "" };
+        }),
+        keptKeys: new Set(kept.map((region) => region.key)),
+        verdicts: new Map()
       });
-      for (const region of list) {
-        if (region.kept || region.covered || extractableCopy(region, kept)) continue;
-        const info = facts(region.exact);
-        let best = 0;
-        let bestCanon = "";
-        let bestVirtual = "";
-        for (const ref of refs) {
-          const score = jaccard(info.tokens, ref.tokens);
-          if (score > best) {
-            best = score;
-            bestCanon = ref.canon;
-            bestVirtual = ref.virtual;
-          }
-        }
-        if (best < SIMILAR || !bestVirtual) continue;
-        const kind = info.canon === bestCanon ? "near-duplicate" : "drift";
-        items.push(item(region, kind, closeDetail(region.slot, bestVirtual)));
-      }
       continue;
     }
 
     const visible = list.filter((region) => !region.covered);
     const pageSets = new Map<string, Set<number>>();
     for (const region of visible) {
-      let set = pageSets.get(region.exact);
+      let set = pageSets.get(region.key);
       if (!set) {
         set = new Set();
-        pageSets.set(region.exact, set);
+        pageSets.set(region.key, set);
       }
       set.add(region.page);
     }
-    let topExact = "";
+    let topKey = "";
     let topCount = 0;
-    for (const [exact, set] of pageSets) {
+    for (const [key, set] of pageSets) {
       if (set.size > topCount) {
-        topExact = exact;
+        topKey = key;
         topCount = set.size;
       }
     }
-    if (!topExact || isMajority(topCount, total)) continue;
-    const top = facts(topExact);
+    pageSets.clear();
+    if (!topKey || isMajority(topCount, total)) continue;
+    const topRegion = visible.find((region) => region.key === topKey);
+    if (!topRegion) continue;
+    plans.set(slot, {
+      mode: "ambiguous",
+      list: visible,
+      topKey,
+      top: factsOfText(textOf(topRegion)),
+      scores: new Map()
+    });
+  }
+
+  for (const region of regions) {
+    const plan = plans.get(region.slot);
+    if (!plan) continue;
+    if (plan.mode === "close") {
+      if (region.kept || region.covered || plan.keptKeys.has(region.key)) continue;
+      if (plan.verdicts.has(region.key)) continue;
+      plan.verdicts.set(region.key, closeVerdict(factsOfText(textOf(region)), plan.refs));
+    } else {
+      if (region.covered || region.key === plan.topKey || plan.scores.has(region.key)) continue;
+      plan.scores.set(region.key, jaccard(tokenSet(textOf(region)), plan.top.tokens));
+    }
+  }
+
+  for (const plan of plans.values()) {
+    if (plan.mode === "close") {
+      for (const region of plan.list) {
+        if (region.kept || region.covered || plan.keptKeys.has(region.key)) continue;
+        const verdict = plan.verdicts.get(region.key);
+        if (verdict) {
+          items.push(item(region, verdict.kind, closeDetail(region.slot, verdict.virtual)));
+        }
+      }
+      continue;
+    }
     const similar: Region[] = [];
     const similarPages = new Set<number>();
-    for (const region of visible) {
-      const info = facts(region.exact);
-      const score = region.exact === topExact ? 1 : jaccard(info.tokens, top.tokens);
+    for (const region of plan.list) {
+      const score = region.key === plan.topKey ? 1 : (plan.scores.get(region.key) ?? 0);
       if (score < SIMILAR) continue;
       similar.push(region);
       similarPages.add(region.page);
@@ -508,19 +588,57 @@ function uncertainItems(
   return items;
 }
 
-function uniqueExact(list: Region[]): Region[] {
+interface Ref {
+  canon: string;
+  tokens: Set<string>;
+  virtual: string;
+}
+
+type CloseVerdict = { kind: string; virtual: string } | null;
+
+/** What a slot's regions are compared with, and the answers so far, by region key. */
+type SlotPlan =
+  | {
+      mode: "close";
+      list: Region[];
+      refs: Ref[];
+      keptKeys: Set<string>;
+      verdicts: Map<string, CloseVerdict>;
+    }
+  | {
+      mode: "ambiguous";
+      list: Region[];
+      topKey: string;
+      top: { canon: string; tokens: Set<string> };
+      scores: Map<string, number>;
+    };
+
+/** How a copy left inline relates to the nearest extracted block of its slot. */
+function closeVerdict(info: { canon: string; tokens: Set<string> }, refs: Ref[]): CloseVerdict {
+  let best = 0;
+  let bestCanon = "";
+  let bestVirtual = "";
+  for (const ref of refs) {
+    const score = jaccard(info.tokens, ref.tokens);
+    if (score > best) {
+      best = score;
+      bestCanon = ref.canon;
+      bestVirtual = ref.virtual;
+    }
+  }
+  if (best < SIMILAR || !bestVirtual) return null;
+  return { kind: info.canon === bestCanon ? "near-duplicate" : "drift", virtual: bestVirtual };
+}
+
+function uniqueKey(list: Region[]): Region[] {
   const seen = new Set<string>();
   const out: Region[] = [];
   for (const region of list) {
-    if (seen.has(region.exact)) continue;
-    seen.add(region.exact);
+    if (seen.has(region.key)) continue;
+    seen.add(region.key);
     out.push(region);
   }
   return out;
-}
-
-function extractableCopy(region: Region, kept: Region[]): boolean {
-  return kept.some((ref) => ref.exact === region.exact);
 }
 
 function item(region: Region, kind: string, detail: string): FidelityItem {
@@ -555,10 +673,12 @@ function dedupe(items: FidelityItem[]): FidelityItem[] {
 
 function collect(
   page: HtmlPage,
+  html: string,
   nodes: Node[],
   root: number,
   kind: "head" | "body",
-  regions: Region[]
+  regions: Region[],
+  slots: Map<string, string>
 ): void {
   if (root < 0) return;
   for (let index = 0; index < nodes.length; index += 1) {
@@ -571,15 +691,15 @@ function collect(
     const chrome =
       CHROME_TAG.has(node.tag) || (node.classFirst !== "" && CHROME_CLASS.test(node.classFirst));
     if (kind === "body" && node.textLen < MIN_TEXT && node.links < MIN_LINKS && !chrome) continue;
-    const normalized = normalizeRegion(page.html, node.start, node.end);
+    const normalized = normalizeRegion(html, node.start, node.end);
     if (normalized.text.trim() === "" || normalized.text.includes("<!--#include")) continue;
     regions.push({
       page: page.index,
       path: page.path,
       start: node.start,
       end: node.end,
-      slot: slotOf(nodes, index, root),
-      exact: normalized.text,
+      slot: internSlot(slots, slotOf(nodes, index, root)),
+      key: createHash("sha256").update(normalized.text).digest("hex"),
       active: normalized.active,
       tag: node.tag,
       classFirst: node.classFirst,
@@ -590,6 +710,39 @@ function collect(
       covered: false
     });
   }
+}
+
+/** Most regions share a few dozen slots, so one string is kept for each. */
+function internSlot(slots: Map<string, string>, slot: string): string {
+  const known = slots.get(slot);
+  if (known !== undefined) return known;
+  slots.set(slot, slot);
+  return slot;
+}
+
+function byPageOf(regions: Region[]): Map<number, Region[]> {
+  const byPage = new Map<number, Region[]>();
+  for (const region of regions) {
+    const list = byPage.get(region.page);
+    if (list) list.push(region);
+    else byPage.set(region.page, [region]);
+  }
+  return byPage;
+}
+
+/** The text of the first region with each key, for the keys asked for. */
+function firstTexts(
+  regions: Region[],
+  keys: readonly string[],
+  textOf: (region: Region) => string
+): Map<string, string> {
+  const wanted = new Set(keys);
+  const texts = new Map<string, string>();
+  for (const region of regions) {
+    if (!wanted.has(region.key) || texts.has(region.key)) continue;
+    texts.set(region.key, textOf(region));
+  }
+  return texts;
 }
 
 /** A head tag that is one page's own: its title, description, canonical, robots, and matching share tags. */
@@ -612,23 +765,23 @@ function pageOwn(node: Node): boolean {
  * stylesheet that comes after one of the page's own scripts or stylesheets is
  * not shared either, since moving it ahead would change what runs first.
  */
-function sharedHead(regions: Region[], total: number): { exacts: string[] } | null {
-  const pagesByExact = new Map<string, Set<number>>();
+function sharedHead(regions: Region[], total: number): { keys: string[] } | null {
+  const pagesByKey = new Map<string, Set<number>>();
   const formsByMeta = new Map<string, Set<string>>();
   for (const region of regions) {
-    const set = pagesByExact.get(region.exact) ?? new Set<number>();
+    const set = pagesByKey.get(region.key) ?? new Set<number>();
     set.add(region.page);
-    pagesByExact.set(region.exact, set);
+    pagesByKey.set(region.key, set);
     if (region.tag === "meta" && region.meta !== "") {
       const forms = formsByMeta.get(region.meta) ?? new Set<string>();
-      forms.add(region.exact);
+      forms.add(region.key);
       formsByMeta.set(region.meta, forms);
     }
   }
   const shared = new Set<string>();
-  for (const [exact, set] of pagesByExact) if (isMajority(set.size, total)) shared.add(exact);
+  for (const [key, set] of pagesByKey) if (isMajority(set.size, total)) shared.add(key);
   for (const forms of formsByMeta.values()) {
-    if (forms.size > 1) for (const exact of forms) shared.delete(exact);
+    if (forms.size > 1) for (const key of forms) shared.delete(key);
   }
 
   const pageRegions = new Map<number, Region[]>();
@@ -645,9 +798,9 @@ function sharedHead(regions: Region[], total: number): { exacts: string[] } | nu
       let started = false;
       let ownBefore = false;
       for (const region of list) {
-        const isShared = shared.has(region.exact);
+        const isShared = shared.has(region.key);
         if (isShared && ownBefore && runsInOrder(region)) {
-          shared.delete(region.exact);
+          shared.delete(region.key);
           changed = true;
         } else if (isShared) {
           started = true;
@@ -661,18 +814,18 @@ function sharedHead(regions: Region[], total: number): { exacts: string[] } | nu
 
   const byPage = new Map<number, string[]>();
   for (const region of regions) {
-    if (!shared.has(region.exact)) continue;
+    if (!shared.has(region.key)) continue;
     const list = byPage.get(region.page) ?? [];
-    if (!list.includes(region.exact)) list.push(region.exact);
+    if (!list.includes(region.key)) list.push(region.key);
     byPage.set(region.page, list);
   }
   let reference: string[] = [];
   for (const list of byPage.values()) if (list.length > reference.length) reference = list;
-  const exacts = [...reference];
+  const keys = [...reference];
   for (const list of byPage.values()) {
-    for (const exact of list) if (!exacts.includes(exact)) exacts.push(exact);
+    for (const key of list) if (!keys.includes(key)) keys.push(key);
   }
-  return { exacts };
+  return { keys };
 }
 
 /** A head tag whose place among the others changes what the page does. */
@@ -682,15 +835,11 @@ function runsInOrder(region: Region): boolean {
 }
 
 /**
- * The edits for one page's head: the first shared tag becomes the include
- * directive and the other shared tags are cut. A page with no shared tag is
- * left alone.
+ * The edits for one page's head, given its shared tags: the first becomes the
+ * include directive and the others are cut.
  */
-function headEdits(html: string, regions: Region[], page: number, exacts: string[]): Edit[] {
-  const shared = new Set(exacts);
-  const own = regions
-    .filter((region) => region.page === page && shared.has(region.exact))
-    .sort((a, b) => a.start - b.start);
+function headEdits(html: string, shared: Region[]): Edit[] {
+  const own = [...shared].sort((a, b) => a.start - b.start);
   return own.map((region, index) => {
     if (index === 0) {
       return {

@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { findRanges } from "../discover";
-import { decodeEntities, escapeHtml, readAttributes } from "../facts";
+import { decodeEntities, detached, escapeHtml, readAttributes } from "../facts";
 import { registerPlugin } from "../registry";
 import type { Claim, ClientModule, GeneratedFile, PageFacts } from "../types";
 import {
@@ -129,10 +129,10 @@ export function pageText(html: string, limit: number): string {
   const text = decodeEntities(scope.replace(/<[^>]*>/g, " "))
     .replace(/\s+/g, " ")
     .trim();
-  if (text.length <= limit) return text;
+  if (text.length <= limit) return detached(text);
   const cut = text.slice(0, limit);
   const space = cut.lastIndexOf(" ");
-  return (space > limit * 0.6 ? cut.slice(0, space) : cut).trim();
+  return detached((space > limit * 0.6 ? cut.slice(0, space) : cut).trim());
 }
 
 function noindex(html: string): boolean {

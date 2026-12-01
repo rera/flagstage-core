@@ -68,12 +68,22 @@ export type DiscoveryReport = {
   keptManual: string[];
 };
 
+/** One region of a page replaced with new text. */
+export type PageEdit = { start: number; end: number; with: string };
+
 export type DiscoveryResult = {
   report: DiscoveryReport;
   /** The merged config to store as `.flagstage/plugins.json`. */
   config: PluginsFile;
-  /** Page path to new HTML, for every page a claim replaced a region of. */
-  replaced: Map<string, string>;
+  /**
+   * Page path to new HTML, for every page a claim replaced a region of. It is
+   * built from `edits` on first read and holds the whole text of each of
+   * those pages, so a caller with many pages reads `edits` and applies them
+   * with {@link applyPageEdits} to one page at a time.
+   */
+  readonly replaced: Map<string, string>;
+  /** The edits behind `replaced`, by page path. */
+  edits: ReadonlyMap<string, readonly PageEdit[]>;
   claims: Claim[];
 };
 
@@ -237,7 +247,8 @@ export function discoverPlugins(options: DiscoveryOptions): DiscoveryResult {
     });
   }
 
-  const replaced = applyReplacements(kept, byPath);
+  const edits = collectEdits(kept, byPath);
+  let replaced: Map<string, string> | undefined;
   const previous = options.previous?.plugins ?? {};
   const learned = runners
     .filter((plugin) => previous[plugin.id] !== plugin.version)
@@ -258,7 +269,11 @@ export function discoverPlugins(options: DiscoveryOptions): DiscoveryResult {
       keptManual: keptManual.sort()
     },
     config,
-    replaced,
+    get replaced() {
+      replaced ??= applyEdits(edits, byPath);
+      return replaced;
+    },
+    edits,
     claims: kept
   };
 }
@@ -420,26 +435,38 @@ function hintFor(
   }
 }
 
-function applyReplacements(
+function collectEdits(
   claims: readonly Claim[],
   pages: Map<string, DiscoverPage>
-): Map<string, string> {
-  const perPage = new Map<string, Array<{ start: number; end: number; with: string }>>();
+): Map<string, PageEdit[]> {
+  const perPage = new Map<string, PageEdit[]>();
   for (const claim of claims) {
     if (claim.replacement === undefined || claim.region?.kind !== "range") continue;
+    if (!pages.has(claim.page)) continue;
     const list = perPage.get(claim.page) ?? [];
     list.push({ start: claim.region.start, end: claim.region.end, with: claim.replacement });
     perPage.set(claim.page, list);
   }
+  return perPage;
+}
+
+function applyEdits(
+  edits: ReadonlyMap<string, readonly PageEdit[]>,
+  pages: Map<string, DiscoverPage>
+): Map<string, string> {
   const out = new Map<string, string>();
-  for (const [path, edits] of perPage) {
+  for (const [path, list] of edits) {
     const page = pages.get(path);
-    if (!page) continue;
-    let html = page.html;
-    for (const edit of edits.sort((a, b) => b.start - a.start)) {
-      html = `${html.slice(0, edit.start)}${edit.with}${html.slice(edit.end)}`;
-    }
-    out.set(path, html);
+    if (page) out.set(path, applyPageEdits(page.html, list));
+  }
+  return out;
+}
+
+/** `html` with each edit's region replaced. Edits are applied from the end, so their offsets stay valid. */
+export function applyPageEdits(html: string, edits: readonly PageEdit[]): string {
+  let out = html;
+  for (const edit of [...edits].sort((a, b) => b.start - a.start)) {
+    out = `${out.slice(0, edit.start)}${edit.with}${out.slice(edit.end)}`;
   }
   return out;
 }

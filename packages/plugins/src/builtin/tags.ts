@@ -18,7 +18,14 @@ import {
   type Conditions
 } from "./tags-conditions";
 import { googleConsentModeSource } from "./tags-consent";
-import { collectCustomTags, customTagFrom, tagKey, type FoundTag } from "./tags-import";
+import {
+  SCRIPT,
+  collectCustomTags,
+  customTagFrom,
+  tagKey,
+  unlivePlaces,
+  type FoundTag
+} from "./tags-import";
 import {
   MAX_INLINE,
   PLACEMENTS,
@@ -444,23 +451,7 @@ function transformPage(
   return out;
 }
 
-const SCRIPT = /<script\b[^>]*?(?:\/>|>[\s\S]*?<\/script\s*>)/gi;
 const NOSCRIPT = /<noscript\b[^>]*>[\s\S]*?<\/noscript\s*>/gi;
-
-/** Where a script is not live: inside a comment, a `noscript`, or a `template`. */
-function unlivePlaces(html: string): Array<[number, number]> {
-  const places: Array<[number, number]> = [];
-  for (const pattern of [
-    /<!--[\s\S]*?(?:-->|$)/g,
-    /<noscript\b[^>]*>[\s\S]*?(?:<\/noscript\s*>|$)/gi,
-    /<template\b[^>]*>[\s\S]*?(?:<\/template\s*>|$)/gi
-  ]) {
-    for (const match of html.matchAll(pattern)) {
-      places.push([match.index, match.index + match[0].length]);
-    }
-  }
-  return places;
-}
 
 type Found = { key: Platform["key"]; label: string; id: string };
 
@@ -497,7 +488,7 @@ export const tagsPlugin = registerPlugin({
   label: "Tags",
   description:
     "Third-party tags from marketing and social platforms, such as Google Tag Manager, Meta and TikTok pixels, Amplitude, chat widgets, and popups. Each loads after the visitor agrees to its category.",
-  version: "2",
+  version: "3",
   settings: settingsSchema,
   hooks: {
     adminPage: {
@@ -520,7 +511,7 @@ export const tagsPlugin = registerPlugin({
             const tag =
               pattern === SCRIPT &&
               !skip.some(([from, to]) => region.start >= from && region.start < to)
-                ? customTagFrom(match[0], ctx.sourceUrl)
+                ? customTagFrom(match[0], ctx.sourceUrl, page.path)
                 : null;
             if (!tag) continue;
             claims.push({

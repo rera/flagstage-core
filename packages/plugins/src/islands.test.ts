@@ -117,7 +117,7 @@ function runLoader(
   stored: Record<string, boolean> = {},
   idleCallbacks?: Array<() => void>,
   importModule?: (src: string) => Promise<{ default?: () => void }>,
-  page: { hostname?: string; scope?: string } = {}
+  page: { hostname?: string; scope?: string | string[] } = {}
 ) {
   const imported: string[] = [];
   const store: Record<string, string> = Object.keys(stored).length
@@ -146,11 +146,10 @@ function runLoader(
       events.push(event.type);
       return true;
     },
-    querySelectorAll: () => [],
-    querySelector: (selector: string) =>
-      page.scope !== undefined && selector.includes("flagstage:scope")
-        ? { getAttribute: () => page.scope }
-        : null
+    querySelectorAll: (selector: string) =>
+      selector.includes("flagstage:scope")
+        ? [page.scope ?? []].flat().map((content) => ({ getAttribute: () => content }))
+        : []
   };
   const context = vm.createContext({
     window,
@@ -342,6 +341,23 @@ describe("the loader", () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(listed.imported).toEqual(["/_flagstage/m/b.js", "/_flagstage/m/c.js"]);
     expect(unlisted.imported).toEqual(["/_flagstage/m/c.js"]);
+  });
+
+  it("reads every scope meta and combines them, so a second plugin's list does not switch off the first's", async () => {
+    const modules = [
+      mod("a", "necessary", { id: "tags/a", scoped: true }),
+      mod("b", "necessary", { id: "other/b", scoped: true }),
+      mod("c", "necessary", { id: "other/c", scoped: true })
+    ];
+    const both = runLoader(modules, {}, {}, undefined, undefined, {
+      scope: ["tags/a", "other/b  other/other\n"]
+    });
+    const second = runLoader(modules, {}, {}, undefined, undefined, {
+      scope: ["", "other/c"]
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(both.imported).toEqual(["/_flagstage/m/a.js", "/_flagstage/m/b.js"]);
+    expect(second.imported).toEqual(["/_flagstage/m/c.js"]);
   });
 
   it("never lets a visitor switch off necessary", () => {

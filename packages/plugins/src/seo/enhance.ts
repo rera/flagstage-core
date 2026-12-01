@@ -169,7 +169,12 @@ export function enhanceHtml(
   }
 
   const facts = publish ? extractPageFacts(path, html) : null;
-  const image = facts ? facts.image || firstImageSource(region) || settings.defaultImage : "";
+  const image = facts
+    ? facts.image ||
+      (settings.preferDefaultImage ? settings.defaultImage : "") ||
+      firstImageSource(region) ||
+      settings.defaultImage
+    : "";
   const shownImage = absolute(origin, image);
 
   if (publish && settings.metaTags && !seo.noindex) {

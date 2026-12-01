@@ -81,6 +81,7 @@ export {
   DEFAULT_FULL_SCAN_LIMIT,
   DEFAULT_MIN_CONFIDENCE,
   DEFAULT_SAMPLE_SIZE,
+  applyPageEdits,
   discoverPlugins,
   findRanges,
   type ClaimSummary,
@@ -88,9 +89,12 @@ export {
   type DiscoveryReport,
   type DiscoveryResult,
   type DiscoverySampling,
+  type PageEdit,
   type RejectedClaim
 } from "./discover";
 export { AREA_ATTRIBUTE, findAreas, type Area } from "./areas";
+export { detached } from "./facts";
+export { syncThirdPartyScripts, type SyncScript } from "./builtin/tags-import";
 export { pluginClaimedPaths } from "./claimed";
 export { pluginSkillFiles, pluginSkillPath } from "./skills";
 export {

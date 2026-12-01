@@ -1,6 +1,7 @@
 import { request as httpRequest } from "node:http";
 import { mkdirSync } from "node:fs";
 
+import { formHydrated } from "./hydrated";
 import { expect, test, type Page } from "./test";
 
 const source = `http://127.0.0.1:${process.env.E2E_SEO_PORT ?? "4007"}/`;
@@ -148,6 +149,7 @@ test("an imported site gets SEO by default, keeps its own tags, and takes its ro
     await expect(page.getByLabel("Origin")).toBeVisible({ timeout: 5000 });
   }).toPass({ timeout: 30_000 });
   await expect(page.getByLabel("Origin")).toHaveValue(LIVE);
+  await formHydrated(page.getByRole("button", { name: "Save", exact: true }));
   await page
     .getByLabel("Robots", { exact: true })
     .fill("User-agent: *\nDisallow: /private\nUser-agent: BadBot\nDisallow: /");

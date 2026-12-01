@@ -1,6 +1,10 @@
+import { isUtf8 } from "node:buffer";
+
 import {
   DISCOVERY_PATH,
   PLUGINS_PATH,
+  applyPageEdits,
+  detached,
   discoverPlugins,
   REDIRECT_MAP_KIND,
   parsePluginsFile,
@@ -13,6 +17,7 @@ import {
 } from "@flagstage/plugins";
 
 import type { CapturedFile, ImportResult } from "./types";
+import { syncScripts } from "./sync-scripts";
 import { unclaimedAreas } from "./unclaimed";
 
 const encoder = new TextEncoder();
@@ -48,14 +53,19 @@ export function discoverPagesFrom(
   sourceUrl?: string
 ): DiscoverPage[] {
   const pages: DiscoverPage[] = [];
+  // Plugins read pages one after another, so the page last read is the only one kept decoded.
+  let lastFile: CapturedFile | null = null;
+  let lastHtml = "";
+  const read = (file: CapturedFile): string => {
+    if (lastFile !== file) {
+      lastHtml = decoder.decode(file.body);
+      lastFile = file;
+    }
+    return lastHtml;
+  };
   for (const file of files) {
     if (!isPage(file.path)) continue;
-    let html: string;
-    try {
-      html = decoder.decode(file.body);
-    } catch {
-      continue;
-    }
+    if (!isUtf8(file.body)) continue;
     let url: string | undefined;
     if (sourceUrl) {
       try {
@@ -66,7 +76,9 @@ export function discoverPagesFrom(
     }
     pages.push({
       path: file.path,
-      html,
+      get html() {
+        return read(file);
+      },
       ...(url ? { url } : {}),
       ...(file.source ? { source: file.source } : {})
     });
@@ -117,9 +129,12 @@ export function discoverForImport(
     existing: options.existing,
     previous: options.previous
   });
+  const discovered = new Map(discoverPages.map((page) => [page.path, page]));
   const pages = result.pages.map((page) => {
-    const html = found.replaced.get(page.path);
-    return html === undefined ? page : { ...page, body: encoder.encode(html) };
+    const edits = found.edits.get(page.path);
+    const source = discovered.get(page.path);
+    if (!edits || !source) return page;
+    return { ...page, body: encoder.encode(applyPageEdits(source.html, edits)) };
   });
   const extra: CapturedFile[] = [];
   const hasConfig = Object.keys(found.config.plugins).length > 0;
@@ -144,13 +159,14 @@ export function discoverForImport(
         ...result.report,
         plugins: [
           ...result.report.plugins,
-          ...unclaimedAreas(discoverPages, found.claims).slice(0, 200)
+          ...unclaimedAreas(discoverPages, found.claims).slice(0, 200),
+          ...syncScripts(discoverPages, found.claims, options.sourceUrl)
         ],
         pluginClaims: found.report.accepted.slice(0, 200).map((claim) => ({
           plugin: claim.plugin,
           page: claim.page,
-          ...(claim.label ? { label: claim.label } : {}),
-          ...(claim.evidence ? { evidence: claim.evidence } : {})
+          ...(claim.label ? { label: detached(claim.label) } : {}),
+          ...(claim.evidence ? { evidence: detached(claim.evidence) } : {})
         }))
       }
     }
