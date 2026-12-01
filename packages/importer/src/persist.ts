@@ -26,6 +26,7 @@ import {
 } from "@flagstage/storage";
 
 import { legacyFormPosts, type LegacyFormPost } from "./forms";
+import { RunSupersededError } from "./run-progress";
 import type { ImportResult } from "./types";
 
 const TEXT = new TextDecoder();
@@ -109,7 +110,7 @@ export async function storeImport(input: {
       })
       .onConflictDoNothing({ target: [leadForm.siteId, leadForm.formKey] });
   }
-  await input.db
+  const finished = await input.db
     .update(importRun)
     .set({
       status: "preview",
@@ -117,7 +118,10 @@ export async function storeImport(input: {
       fidelityReport: report,
       updatedAt: now
     })
-    .where(eq(importRun.id, input.importRunId));
+    .where(and(eq(importRun.id, input.importRunId), eq(importRun.status, "running")))
+    .returning({ id: importRun.id });
+  // A run that was replaced or deleted does not get to move the site to its own snapshot.
+  if (finished.length === 0) throw new RunSupersededError();
   await input.db
     .update(site)
     .set({ status: "preview", draftSnapshotId: snapshotId })

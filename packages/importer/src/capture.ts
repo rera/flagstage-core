@@ -103,17 +103,60 @@ function parseProgress(
   }
 }
 
-function merge(into: CrawlProgress, delta: ProgressDelta) {
-  const lists = ["pages", "assets", "missingAssets", "cssBackgrounds"] as const;
-  for (const name of lists) {
-    const seen = new Set(into[name]);
-    for (const path of delta[name] ?? []) {
-      if (seen.has(path)) continue;
-      seen.add(path);
-      into[name].push(path);
-    }
+/**
+ * A skip that another attempt would not change: the site answered that the
+ * page is not there or not for us. Anything else (a server error, a timeout,
+ * no response, a request to slow down) may be gone on the next attempt.
+ */
+export function isPermanentSkip(reason: string): boolean {
+  const status = /^HTTP (\d{3})$/.exec(reason)?.[1];
+  if (!status) return false;
+  const code = Number(status);
+  return code >= 400 && code < 500 && code !== 408 && code !== 429;
+}
+
+type Collected = {
+  pages: Set<string>;
+  assets: Set<string>;
+  missing: Set<string>;
+  css: Set<string>;
+  skipped: Map<string, SkippedPage>;
+};
+
+function collect(into: Collected, delta: ProgressDelta) {
+  for (const path of delta.pages ?? []) into.pages.add(path);
+  for (const path of delta.assets ?? []) into.assets.add(path);
+  for (const path of delta.missingAssets ?? []) into.missing.add(path);
+  for (const path of delta.cssBackgrounds ?? []) into.css.add(path);
+  for (const item of delta.skipped ?? []) {
+    into.skipped.delete(item.path);
+    into.skipped.set(item.path, item);
   }
-  into.skipped.push(...(delta.skipped ?? []));
+}
+
+/**
+ * What a resumed crawl treats as finished. A path that was fetched since it
+ * failed is not missing or skipped. A page skipped for a reason that may have
+ * passed is dropped, with the missing-file entry that skip made, so the crawl
+ * fetches it again.
+ */
+function settle(origin: string, collected: Collected): CrawlProgress {
+  const done = (path: string) => collected.pages.has(path) || collected.assets.has(path);
+  const skipped: SkippedPage[] = [];
+  for (const item of collected.skipped.values()) {
+    if (done(item.path)) continue;
+    if (isPermanentSkip(item.reason)) skipped.push(item);
+    else collected.missing.delete(item.path);
+  }
+  return {
+    version: 1,
+    origin,
+    pages: [...collected.pages],
+    assets: [...collected.assets],
+    skipped,
+    missingAssets: [...collected.missing].filter((path) => !done(path)),
+    cssBackgrounds: [...collected.css].filter((path) => !done(path))
+  };
 }
 
 async function readProgress(
@@ -121,9 +164,15 @@ async function readProgress(
   prefix: string,
   origin: string
 ): Promise<{ progress: CrawlProgress; nextSequence: number }> {
-  const progress = emptyProgress(origin);
+  const collected: Collected = {
+    pages: new Set(),
+    assets: new Set(),
+    missing: new Set(),
+    css: new Set(),
+    skipped: new Map()
+  };
   const base = parseProgress(await store.get(progressKey(prefix)), origin);
-  if (base) merge(progress, base);
+  if (base) collect(collected, base);
   let listed: Array<{ key: string; size: number }> = [];
   try {
     listed = await store.list(`${normalizeCapturePrefix(prefix)}${SEGMENT_DIR}`);
@@ -137,9 +186,9 @@ async function readProgress(
   const read = await mapLimited(segments, async (item) =>
     parseProgress(await store.get(item.key), origin)
   );
-  for (const delta of read) if (delta) merge(progress, delta);
+  for (const delta of read) if (delta) collect(collected, delta);
   const last = segments.at(-1);
-  return { progress, nextSequence: last ? last.sequence + 1 : 0 };
+  return { progress: settle(origin, collected), nextSequence: last ? last.sequence + 1 : 0 };
 }
 
 export async function loadProgress(
@@ -211,9 +260,21 @@ export class ProgressJournal {
   }
 
   asset(path: string): Promise<void> {
+    this.forget(path);
     this.progress.assets.push(path);
     this.pending.assets.push(path);
     return this.changed();
+  }
+
+  /** A file that failed on an earlier attempt and was fetched this time is no longer missing. */
+  private forget(path: string): void {
+    for (const [seen, list] of [
+      [this.missingSeen, this.progress.missingAssets],
+      [this.cssSeen, this.progress.cssBackgrounds]
+    ] as const) {
+      if (!seen.delete(path)) continue;
+      list.splice(list.indexOf(path), 1);
+    }
   }
 
   skip(item: SkippedPage): Promise<void> {

@@ -64,6 +64,7 @@ export function trackRunProgress(input: {
     if (superseded) return;
     const progress = dirty ? latest : undefined;
     dirty = false;
+    const skippedSent = progress?.skipped.length ?? skippedWritten;
     const patch = progress && {
       ...(progress.stage ? { stage: progress.stage } : {}),
       pagesFound: progress.pagesFound,
@@ -86,7 +87,7 @@ export function trackRunProgress(input: {
         return;
       }
       if (progress) {
-        skippedWritten = progress.skipped.length;
+        skippedWritten = skippedSent;
         await db.execute(sql`select pg_notify('flagstage_chat', ${siteId})`).catch(() => undefined);
       }
     } catch (error) {

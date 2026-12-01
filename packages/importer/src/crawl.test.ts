@@ -407,7 +407,7 @@ describe("public crawler streaming", () => {
     ]);
   });
 
-  it("keeps a skipped page skipped on resume and counts it once", async () => {
+  it("keeps a permanently skipped page skipped on resume and counts it once", async () => {
     const origin = "https://skips.example";
     const store = memoryStore();
     const prefix = "imports/skips/";
@@ -442,6 +442,118 @@ describe("public crawler streaming", () => {
     expect(again.stats.skipped).toEqual([{ path: "/gone", reason: "HTTP 404" }]);
     expect(again.stats.pagesProcessed).toBe(2);
     expect(again.report.missingAssets).toEqual(["/gone"]);
+  });
+
+  it("fetches a page again on resume when it failed with a server error", async () => {
+    const origin = "https://flaky.example";
+    const store = memoryStore();
+    const prefix = "imports/flaky/";
+    let healthy = false;
+    const fetched: string[] = [];
+    const fetchPage: PageFetch = async (url) => {
+      const path = new URL(url).pathname;
+      fetched.push(path);
+      if (path === "/robots.txt") return text("", "text/plain");
+      if (path === "/sitemap.xml") {
+        return text(
+          `<urlset>${["/a", "/busy", "/slow", "/limited", "/gone"]
+            .map((page) => `<url><loc>${origin}${page}</loc></url>`)
+            .join("")}</urlset>`,
+          "application/xml"
+        );
+      }
+      if (path === "/gone")
+        return { status: 404, body: new Uint8Array(), contentType: "text/html" };
+      if (!healthy && path === "/busy") {
+        return { status: 503, body: new Uint8Array(), contentType: "text/html" };
+      }
+      if (!healthy && path === "/slow") {
+        return { status: 408, body: new Uint8Array(), contentType: "text/html" };
+      }
+      if (!healthy && path === "/limited") {
+        return { status: 429, body: new Uint8Array(), contentType: "text/html" };
+      }
+      return html(`<p>${path}</p>`);
+    };
+    const options = {
+      sourceUrl: origin,
+      seeds: [],
+      store,
+      capturePrefix: prefix,
+      concurrency: 1,
+      caps: { maxPages: 10, maxDepth: 1, maxAssets: 5 },
+      fetchPage
+    };
+    const first = await crawl(options);
+    expect(first.stats.skipped?.map((item) => item.path).sort()).toEqual([
+      "/busy",
+      "/gone",
+      "/limited",
+      "/slow"
+    ]);
+
+    healthy = true;
+    fetched.length = 0;
+    const again = await crawl(options);
+
+    expect(fetched.filter((path) => path.length > 1 && !path.includes("."))).toEqual([
+      "/busy",
+      "/slow",
+      "/limited"
+    ]);
+    expect(again.pages.map((file) => file.path).sort()).toEqual([
+      "a/index.html",
+      "busy/index.html",
+      "limited/index.html",
+      "slow/index.html"
+    ]);
+    expect(again.stats.skipped).toEqual([{ path: "/gone", reason: "HTTP 404" }]);
+    expect(again.stats.pagesProcessed).toBe(5);
+    expect(again.report.missingAssets).toEqual(["/gone"]);
+  });
+
+  it("fetches the stylesheets of pages finished before a failure when the crawl resumes", async () => {
+    const origin = "https://styled.example";
+    const store = memoryStore();
+    const prefix = "imports/styled/";
+    const fetched: string[] = [];
+    const fetchPage =
+      (failOn: string | null): PageFetch =>
+      async (url) => {
+        const path = new URL(url).pathname;
+        fetched.push(path);
+        if (path === failOn) throw new Error("connection reset");
+        if (path === "/robots.txt") return text("", "text/plain");
+        if (path === "/sitemap.xml") {
+          return text(
+            `<urlset>${["/a", "/b", "/c"]
+              .map((page) => `<url><loc>${origin}${page}</loc></url>`)
+              .join("")}</urlset>`,
+            "application/xml"
+          );
+        }
+        if (path.endsWith(".css")) return text("body{}", "text/css");
+        return html(`<link rel="stylesheet" href="${path}.css"><p>${path}</p>`);
+      };
+    const options = {
+      sourceUrl: origin,
+      seeds: [],
+      store,
+      capturePrefix: prefix,
+      concurrency: 1,
+      caps: { maxPages: 10, maxDepth: 1, maxAssets: 10 }
+    };
+    await expect(crawl({ ...options, fetchPage: fetchPage("/c") })).rejects.toThrow(
+      "connection reset"
+    );
+
+    const result = await crawl({ ...options, fetchPage: fetchPage(null) });
+
+    expect(result.assets.map((file) => file.path).sort()).toEqual(["a.css", "b.css", "c.css"]);
+    for (const name of ["a", "b", "c"]) {
+      expect(store.files.has(captureFileKey(prefix, `${name}.css`))).toBe(true);
+    }
+    expect(result.report.missingAssets).toEqual([]);
   });
 
   it("rewrites from the page as served, so resuming after the rewrite step gives the same pages", async () => {

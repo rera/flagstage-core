@@ -11,6 +11,7 @@ import { account, importRun, site, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 import { MemoryBlobStore } from "@flagstage/storage";
 
+import { storeImport } from "./persist";
 import { runImport } from "./run";
 import { RunSupersededError, trackRunProgress } from "./run-progress";
 import type { Fetched, PageFetch } from "./types";
@@ -219,7 +220,82 @@ describe("a replaced run", () => {
   });
 });
 
+describe("storing an import", () => {
+  it("does not move the site to the snapshot of a run that is no longer running", async () => {
+    const { client, db } = await database();
+    try {
+      await addRun(db, "run-late", "failed");
+      const store = new MemoryBlobStore();
+      const stats = { pages: 1, assets: 0 };
+      const result = {
+        pages: [
+          {
+            path: "index.html",
+            body: new TextEncoder().encode("<p>hi</p>"),
+            contentType: "text/html"
+          }
+        ],
+        assets: [],
+        redirects: [],
+        forms: [],
+        report: { forms: [], plugins: [], missingAssets: [], cssBackgrounds: [], uncertain: [] },
+        stats
+      };
+
+      await expect(
+        storeImport({ db, store, siteId: "site", importRunId: "run-late", result })
+      ).rejects.toBeInstanceOf(RunSupersededError);
+
+      const [owner] = await db.select().from(site).where(eq(site.id, "site"));
+      expect(owner).toMatchObject({ status: "importing", draftSnapshotId: null });
+      const [row] = await db.select().from(importRun).where(eq(importRun.id, "run-late"));
+      expect(row?.status).toBe("failed");
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 describe("import progress writes", () => {
+  it("sends a skip recorded while the previous write was in flight", async () => {
+    const { client, db } = await database();
+    try {
+      await addRun(db, "run-late", "running");
+      const progress = trackRunProgress({
+        db,
+        importRunId: "run-late",
+        siteId: "site",
+        intervalMs: 60_000
+      });
+      const skipped = [{ path: "/a", reason: "HTTP 404" }];
+      const query = client.query.bind(client) as (...args: unknown[]) => Promise<unknown>;
+      let added = false;
+      vi.spyOn(client, "query").mockImplementation(((...args: unknown[]) => {
+        if (!added && /update "import_run"/i.test(String(args[0]))) {
+          added = true;
+          skipped.push({ path: "/b", reason: "HTTP 404" });
+        }
+        return query(...args);
+      }) as unknown as typeof client.query);
+
+      await progress.report({ stage: "crawling", pagesFound: 3, pagesDone: 2, skipped });
+      expect(added).toBe(true);
+      await progress.report({ stage: "crawling", pagesFound: 3, pagesDone: 3, skipped });
+      await progress.flush();
+      await progress.stop();
+
+      const [row] = await db.select().from(importRun).where(eq(importRun.id, "run-late"));
+      expect(row?.stats).toMatchObject({
+        skipped: [
+          { path: "/a", reason: "HTTP 404" },
+          { path: "/b", reason: "HTTP 404" }
+        ]
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   it("writes stats a handful of times for a crawl of many pages", async () => {
     const { client, db } = await database();
     try {

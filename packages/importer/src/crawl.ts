@@ -295,10 +295,8 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     claimed.add(path);
     if (skippedPages.has(path) || doneAssets.has(path)) return;
     if (donePages.has(path)) {
-      if (mode === "links") {
-        const stored = await readPage(path);
-        if (stored) rememberLinks(TEXT.decode(stored.body), depth);
-      }
+      const stored = await readPage(path);
+      if (stored) rememberLinks(TEXT.decode(stored.body), depth);
       return;
     }
     if (visited >= maxPages) return;

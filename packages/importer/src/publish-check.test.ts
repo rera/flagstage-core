@@ -235,7 +235,7 @@ describe("publish checks on go-live", () => {
       id: "run-1",
       siteId: "site-1",
       sourceUrl: "https://example.test",
-      status: "queued"
+      status: "running"
     });
     const originals = [page("index.html", "/", `<main><h1>Home</h1><p>${PARAGRAPH}</p></main>`)];
     const result = addBaseline(
@@ -301,7 +301,7 @@ describe("publish checks on go-live", () => {
       id: "run-1",
       siteId: "site-1",
       sourceUrl: "https://example.test",
-      status: "queued"
+      status: "running"
     });
     const home = page(
       "index.html",
@@ -433,7 +433,7 @@ describe("publish checks on go-live", () => {
       id: "run-gate",
       siteId: "site-gate",
       sourceUrl: "https://example.test",
-      status: "queued"
+      status: "running"
     });
     const store = memoryStore();
     const stored = await storeImport({
@@ -481,7 +481,7 @@ describe("publish checks on go-live", () => {
       id: "run-legacy",
       siteId: "site-legacy",
       sourceUrl: "https://www.example.co.uk",
-      status: "queued"
+      status: "running"
     });
     const bad = `<!doctype html><html><body><h1>Grove</h1>
 <form action="https://forms.example.co.uk/join" method="post"><input type="email" name="email"></form>
@@ -561,7 +561,7 @@ describe("publish checks on go-live", () => {
         id: "run-b",
         siteId: "site-b",
         sourceUrl: "https://example.test",
-        status: "queued"
+        status: "running"
       });
       const store = memoryStore();
       const result: ImportResult = {
