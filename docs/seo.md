@@ -5,7 +5,7 @@ SEO is part of Core. Every site gets it, whether it was imported, written in cha
 ## What every site gets
 
 - **Title and description.** A page with no `<title>` gets one from its first `<h1>`, then from its address. A page with no description gets one from its first real paragraph, cut at a word and under 155 characters. Header, navigation, footer, and aside text are never used.
-- **Open Graph and Twitter cards.** `og:title`, `og:description`, `og:type`, `og:url`, `og:site_name`, `og:image`, `twitter:card`, `twitter:title`, `twitter:description`, `twitter:image`, and `twitter:site`. The share image is the page's own `og:image`, then its first content image, then the site's `defaultImage`. The card is `summary_large_image` when there is an image and `summary` when there is not.
+- **Open Graph and Twitter cards.** `og:title`, `og:description`, `og:type`, `og:url`, `og:site_name`, `og:image`, `twitter:card`, `twitter:title`, `twitter:description`, `twitter:image`, and `twitter:site`. The share image is the page's own `og:image`, then its first content image, then the site's `defaultImage`. With `preferDefaultImage` on, `defaultImage` comes before the first content image. The card is `summary_large_image` when there is an image and `summary` when there is not.
 - **Canonical link.** Every indexable page gets `<link rel="canonical">` built from `origin` and the page's address.
 - **Structured data (JSON-LD).** `WebSite` on the home page, `BreadcrumbList` from the address, and `Article`, `NewsArticle`, `BlogPosting`, `Event`, or `Person` where the page's content or a `schemas` rule says so.
 - **sitemap.xml.** Built at every publish from the pages of the build. One file lists every page until the site passes 50,000 URLs or 45 MB. Then `sitemap.xml` becomes an index of files.
@@ -27,7 +27,7 @@ The import runs two steps over every page (see `IMPORT_HTML_STEPS`): images, the
 - The source's titles, descriptions, canonicals, robots tags, and JSON-LD are kept as written.
 - The SEO step fills what the source left out and a person may want to edit: the title, the description, and `og:title`, `og:description`, and `og:type`. They are written into the page.
 - The shared head tags are in `_inc/site-head.html`. The SEO step reads that file as if its tags were in the page, so it adds a tag only when neither has it. A title, description, canonical link, or robots tag is never in the file, so each page still gets its own. A head include the step cannot open leaves the page for the publish.
-- When one `og:site_name`, `twitter:site`, or `og:image` is on most pages, the import sets `siteName`, `twitterSite`, or `defaultImage` from it and removes the tag from the pages that have that value. The publish writes the tags back from the settings. A page with a different value keeps its own. An import leaves these tags in the pages when SEO is off, `metaTags` is off, or a person set a different value.
+- When one `og:site_name`, `twitter:site`, or `og:image` is on most pages, the import sets `siteName`, `twitterSite`, or `defaultImage` from it and removes the tag from the pages that have that value. The publish writes the tags back from the settings. A shared `og:image` also sets `preferDefaultImage`, so a page that had it keeps that image instead of taking its first content image. A person's own `preferDefaultImage` is not changed. A page with a different value keeps its own. An import leaves these tags in the pages when SEO is off, `metaTags` is off, or a person set a different value.
 - It writes nothing that depends on the site's address: no canonical, no `og:url`, no absolute image address, no structured data. The address can change after an import, and a publish adds all of those from `origin`.
 - Discovery sets `origin` from the home page's canonical link (or else the address most canonical links name, or else the address the site was imported from) and `productionHosts` to its host. It is the site's primary domain until someone changes it on the SEO page.
 
@@ -35,23 +35,24 @@ The import runs two steps over every page (see `IMPORT_HTML_STEPS`): images, the
 
 The SEO page edits the `seo` entry of `.flagstage/plugins.json`. A site with no entry has the defaults. `"enabled": false` turns SEO off.
 
-| Setting             | Default | What it does                                                                                                                |
-| ------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `origin`            | empty   | The live address, such as `https://www.example.com`. Canonical links, the sitemap, and absolute addresses need it           |
-| `productionHosts`   | empty   | More hosts that may be indexed. The host of `origin` is always one                                                          |
-| `noindexOtherHosts` | `true`  | Send `X-Robots-Tag: noindex, nofollow` from every other host                                                                |
-| `metaTags`          | `true`  | Fill a missing title, description, and Open Graph and Twitter tags                                                          |
-| `canonical`         | `true`  | Add a canonical link to a page without one                                                                                  |
-| `structuredData`    | `true`  | Add JSON-LD to a page without it for its type                                                                               |
-| `breadcrumbs`       | `true`  | Add a `BreadcrumbList`                                                                                                      |
-| `siteName`          | empty   | The publisher in Article data, `og:site_name`, and the news sitemap's publication                                           |
-| `defaultImage`      | empty   | The share image for a page that has none, such as `/img/share.png`                                                          |
-| `twitterSite`       | empty   | The `twitter:site` handle, such as `@example`                                                                               |
-| `schemas`           | none    | Structured data by address, such as `{ "match": "/events/*", "type": "Event" }`                                             |
-| `groupBy`           | `auto`  | `auto` writes one sitemap until it passes the limit. `path` and `section` always write an index with a file for each group  |
-| `news`              | `true`  | Build `news-sitemap.xml` from NewsArticle pages published in the last `newsMaxAgeDays` (default 2)                          |
-| `disallow`          | none    | Paths `robots.txt` asks crawlers to skip                                                                                    |
-| `robots`            | none    | The lines of `robots.txt`, one per line. They replace the generated file, and a `Sitemap:` line is added when there is none |
+| Setting              | Default | What it does                                                                                                                          |
+| -------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `origin`             | empty   | The live address, such as `https://www.example.com`. Canonical links, the sitemap, and absolute addresses need it                     |
+| `productionHosts`    | empty   | More hosts that may be indexed. The host of `origin` is always one                                                                    |
+| `noindexOtherHosts`  | `true`  | Send `X-Robots-Tag: noindex, nofollow` from every other host                                                                          |
+| `metaTags`           | `true`  | Fill a missing title, description, and Open Graph and Twitter tags                                                                    |
+| `canonical`          | `true`  | Add a canonical link to a page without one                                                                                            |
+| `structuredData`     | `true`  | Add JSON-LD to a page without it for its type                                                                                         |
+| `breadcrumbs`        | `true`  | Add a `BreadcrumbList`                                                                                                                |
+| `siteName`           | empty   | The publisher in Article data, `og:site_name`, and the news sitemap's publication                                                     |
+| `defaultImage`       | empty   | The share image for a page that has none, such as `/img/share.png`                                                                    |
+| `preferDefaultImage` | `false` | Use `defaultImage` before a page's first content image. A page's own `og:image` still wins. An import turns it on with a shared image |
+| `twitterSite`        | empty   | The `twitter:site` handle, such as `@example`                                                                                         |
+| `schemas`            | none    | Structured data by address, such as `{ "match": "/events/*", "type": "Event" }`                                                       |
+| `groupBy`            | `auto`  | `auto` writes one sitemap until it passes the limit. `path` and `section` always write an index with a file for each group            |
+| `news`               | `true`  | Build `news-sitemap.xml` from NewsArticle pages published in the last `newsMaxAgeDays` (default 2)                                    |
+| `disallow`           | none    | Paths `robots.txt` asks crawlers to skip                                                                                              |
+| `robots`             | none    | The lines of `robots.txt`, one per line. They replace the generated file, and a `Sitemap:` line is added when there is none           |
 
 Settings from before SEO moved into Core keep their names and meaning. The one default that changed is `groupBy`: a site that never set it now gets one `sitemap.xml` instead of an index with a file per collection. `"groupBy": "path"` brings the old layout back.
 

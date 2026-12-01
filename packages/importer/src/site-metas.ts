@@ -55,6 +55,8 @@ function isPage(file: CapturedFile): boolean {
  * `twitterSite`, and `defaultImage` when one value is on more than half of the
  * pages. The tag is cut from every page that has that value, and the publish
  * writes it back from the settings. A page with another value keeps its own.
+ * A shared `og:image` also turns on `preferDefaultImage`, so the pages that had
+ * it keep it, and do not take their first content image instead.
  * Settings a person already chose are not overwritten: a different value stays
  * in the pages. Nothing moves when SEO is off or has `metaTags` turned off,
  * because the publish would not write the tags back.
@@ -124,6 +126,9 @@ export function mapSiteMetas(result: ImportResult): ImportResult {
     const current = settings[mapping.setting];
     if (typeof current === "string" && current !== "" && current !== value) continue;
     settings[mapping.setting] = value;
+    if (mapping.setting === "defaultImage" && settings.preferDefaultImage === undefined) {
+      settings.preferDefaultImage = true;
+    }
     let first = "";
     for (const tag of own) {
       if (tag.value !== value) continue;
