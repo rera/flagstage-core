@@ -1,12 +1,15 @@
 import {
   BASELINE_PATH,
   COVERED_PATH,
-  coverBaseline,
+  coverPaths,
+  inventoryHtml,
   inventoryPages,
   isContentPage,
   listingMatcher,
-  serializeBaseline,
-  serializeCovered
+  serializeBaselinePage,
+  serializeBaselineParts,
+  serializeCovered,
+  type SerializedBaselinePage
 } from "@flagstage/sitebuild";
 
 import { PLUGINS_PATH, pluginClaimedPaths } from "@flagstage/plugins";
@@ -32,6 +35,33 @@ export function originalPages(
   return pages;
 }
 
+/** The inventory of the pages as imported, written the way the baseline file holds it. */
+export type OriginalInventory = SerializedBaselinePage[];
+
+/**
+ * The text, links, and images of each page the importer returned, one page at
+ * a time, in the form the baseline file stores them. A caller that keeps this
+ * in place of the pages themselves can let the pages go before the baseline is
+ * written, and holds the baseline's own bytes rather than the text of every
+ * page as strings.
+ */
+export function inventoryOriginals(
+  files: Array<{ path: string; body: Uint8Array }>
+): OriginalInventory {
+  const pages: OriginalInventory = [];
+  for (const file of files) {
+    if (!isContentPage(file.path)) continue;
+    let html: string;
+    try {
+      html = decoder.decode(file.body);
+    } catch {
+      continue;
+    }
+    pages.push(serializeBaselinePage({ path: file.path, ...inventoryHtml(html) }));
+  }
+  return pages.sort((a, b) => a.path.localeCompare(b.path));
+}
+
 /**
  * Record the original text, links, and images, and which pages a generated
  * listing or a 301 is allowed to replace. Publish reads this file.
@@ -40,6 +70,13 @@ export function addBaseline<T extends { pages: CapturedFile[]; redirects: Redire
   result: T,
   originals: Array<{ path: string; html: string }>
 ): T {
+  return addInventoryBaseline(result, inventoryPages(originals).map(serializeBaselinePage));
+}
+
+/** {@link addBaseline} for pages already inventoried by {@link inventoryOriginals}. */
+export function addInventoryBaseline<
+  T extends { pages: CapturedFile[]; redirects: RedirectRule[] }
+>(result: T, inventory: OriginalInventory): T {
   const kept = new Set(result.pages.map((file) => file.path));
   const listings = result.pages.find((file) => file.path === ".flagstage/listings.json");
   let listingsJson: string | null = null;
@@ -69,19 +106,23 @@ export function addBaseline<T extends { pages: CapturedFile[]; redirects: Redire
     }
   };
   const generated = listingMatcher(listingsJson, pluginClaimedPaths(pluginsJson, readSource));
-  const removed = originals
+  const removed = inventory
     .map((page) => page.path)
     .filter((path) => !kept.has(path) || generated(path));
-  const baseline = coverBaseline(inventoryPages(originals), removed, result.redirects);
+  const covered = coverPaths(
+    inventory.map((page) => page.path),
+    removed,
+    result.redirects
+  );
   const files: CapturedFile[] = [
     {
       path: BASELINE_PATH,
-      body: encoder.encode(serializeBaseline(baseline)),
+      body: serializeBaselineParts(inventory, covered),
       contentType: "application/json"
     },
     {
       path: COVERED_PATH,
-      body: encoder.encode(serializeCovered(baseline)),
+      body: encoder.encode(serializeCovered({ version: 1, pages: [], covered })),
       contentType: "application/json"
     }
   ];
@@ -98,5 +139,5 @@ export function withImportBaseline(
   result: ImportResult,
   importedPages: CapturedFile[]
 ): ImportResult {
-  return addBaseline(result, originalPages(importedPages));
+  return addInventoryBaseline(result, inventoryOriginals(importedPages));
 }

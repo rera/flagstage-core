@@ -83,7 +83,7 @@ import {
 
 import { serverCpu } from "./cpus";
 import { rehostAssets } from "../src/assets";
-import { withImportBaseline } from "../src/baseline";
+import { addInventoryBaseline, inventoryOriginals, type OriginalInventory } from "../src/baseline";
 import { deleteCapture, hydrateCaptured } from "../src/capture";
 import { crawlSite } from "../src/crawl";
 import { discoverForImport } from "../src/discovery";
@@ -97,6 +97,7 @@ import { openBrowserFetch } from "../src/browser-fetch";
 import { mapSiteMetas } from "../src/site-metas";
 import { scaffoldSite } from "../src/templates";
 import { runImport } from "../src/run";
+import type { ImportResult } from "../src/types";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MB = 1024 * 1024;
@@ -448,6 +449,8 @@ type StageRecord = {
   heapPeakMb?: number;
   heapEndMb: number;
   externalEndMb: number;
+  /** V8 heap in use plus external memory after a collection at the end of the stage: what the stage leaves alive. */
+  liveEndMb?: number;
   loopDelayMaxMs: number;
   storeOps?: Record<string, number>;
   note?: Record<string, unknown>;
@@ -504,6 +507,11 @@ function startStageRecorder(counting?: CountingBlobStore) {
             : {}),
           ...(note ? { note: note() } : {})
         };
+        emit("GCPAUSE", 1);
+        globalThis.gc?.();
+        emit("GCRESUME", 1);
+        const live = process.memoryUsage();
+        record.liveEndMb = mb(live.heapUsed + live.external);
         stages.push(record);
         emit("STAGE", record);
       }
@@ -629,23 +637,34 @@ async function childImportStages(args: ChildArgs): Promise<void> {
     () => ({ progressWrites })
   );
   const counts = { pages: crawled.pages.length, assets: crawled.assets.length };
-  const hydrated = await recorder.stage(
+  // As in `runImport`, each stage's input is let go once its output exists, so
+  // the peak is the pipeline's and not that of every stage's output at once.
+  let held: ImportResult | undefined = crawled;
+  const take = (): ImportResult => {
+    const value = held as ImportResult;
+    held = undefined;
+    return value;
+  };
+  held = await recorder.stage(
     "hydrate",
-    () => hydrateCaptured(counting, crawled),
+    () => hydrateCaptured(counting, take()),
     () => counts
   );
-  const rehosted = await recorder.stage(
+  let rehosted: Awaited<ReturnType<typeof rehostAssets>> | undefined = await recorder.stage(
     "rehost",
-    () => rehostAssets(hydrated, { ...mediaOptions, media }),
+    () => rehostAssets(take(), { ...mediaOptions, media }),
     () => ({
       downloaded: 0
     })
   );
-  const imported = rehosted.result;
-  const handedOff = await recorder.stage(
+  held = rehosted.result;
+  const assetMap = rehosted.map;
+  rehosted = undefined;
+  let originals: OriginalInventory | undefined = inventoryOriginals(held.pages);
+  held = await recorder.stage(
     "discover",
     async () =>
-      discoverForImport(imported, {
+      discoverForImport(take(), {
         importer: "public",
         sourceUrl: args.origin,
         siteId: SITE_ID,
@@ -653,29 +672,31 @@ async function childImportStages(args: ChildArgs): Promise<void> {
         previous: undefined
       }).result
   );
-  const extracted = await recorder.stage("extract", async () =>
-    extractSharedBlocks(mapSiteMetas(handedOff))
-  );
+  held = await recorder.stage("extract", async () => extractSharedBlocks(mapSiteMetas(take())));
   const canMakeVariants = (await sharpEncoder()) !== null;
-  const rewritten = await recorder.stage("html-steps", async () =>
+  held = await recorder.stage("html-steps", async () =>
     runHtmlSteps(
-      extracted,
-      { sourceUrl: args.origin, assets: rehosted.map, canMakeVariants },
+      take(),
+      { sourceUrl: args.origin, assets: assetMap, canMakeVariants },
       IMPORT_HTML_STEPS
     )
   );
-  const scaffolded = await recorder.stage("scaffold", () =>
-    scaffoldSite(rewritten, {
+  held = await recorder.stage("scaffold", () =>
+    scaffoldSite(take(), {
       decide: async () => null,
       confidenceThreshold: settings.decisionConfidenceThreshold
     })
   );
-  const result = await recorder.stage("explain-baseline", async () =>
-    withImportBaseline(
-      await explainUncertainBlocks(scaffolded, { region: "", settings }),
-      imported.pages
-    )
-  );
+  held = await recorder.stage("explain-baseline", async () => {
+    const inventory = originals as OriginalInventory;
+    originals = undefined;
+    return addInventoryBaseline(
+      await explainUncertainBlocks(take(), { region: "", settings }),
+      inventory
+    );
+  });
+  const final = { pages: held.pages.length, assets: held.assets.length };
+  const finalPrefix = held.capturePrefix;
   const stored = await recorder.stage(
     "store",
     () =>
@@ -684,20 +705,20 @@ async function childImportStages(args: ChildArgs): Promise<void> {
         store: counting,
         siteId: SITE_ID,
         importRunId: runId,
-        result,
+        result: take(),
         appOrigin: "https://app.example.com"
       }),
-    () => ({ pages: result.pages.length, assets: result.assets.length })
+    () => final
   );
-  await recorder.stage("delete-capture", () => deleteCapture(counting, result.capturePrefix));
+  await recorder.stage("delete-capture", () => deleteCapture(counting, finalPrefix));
   emit("DONE", {
     mode: "stages",
     snapshotId: stored.snapshotId,
     runId,
     pages: counts.pages,
     assets: counts.assets,
-    finalPages: result.pages.length,
-    finalAssets: result.assets.length,
+    finalPages: final.pages,
+    finalAssets: final.assets,
     maxRssMb: mb(process.resourceUsage().maxRSS * 1024),
     baseline,
     heapLimitMb: mb(
@@ -1177,6 +1198,7 @@ function stageTable(stages: StageRecord[]): string {
       "heap peak MB",
       "heap MB",
       "external MB",
+      "live after gc MB",
       "loop max ms",
       "store ops (get/put/copy)"
     ],
@@ -1189,6 +1211,7 @@ function stageTable(stages: StageRecord[]): string {
       stage.heapPeakMb ?? "",
       stage.heapEndMb,
       stage.externalEndMb,
+      stage.liveEndMb ?? "",
       stage.loopDelayMaxMs,
       stage.storeOps ? `${stage.storeOps.get}/${stage.storeOps.put}/${stage.storeOps.copy}` : ""
     ])

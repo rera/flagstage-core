@@ -5,15 +5,18 @@ export {
   BASELINE_PATH,
   COVERED_PATH,
   coverBaseline,
+  coverPaths,
   inventoryHtml,
   inventoryPages,
   isContentPage,
   listingMatcher,
   normalizeNav,
   serializeBaseline,
+  serializeBaselinePage,
+  serializeBaselineParts,
   serializeCovered
 } from "./content";
-export type { Baseline, BaselinePage, PageInventory } from "./content";
+export type { Baseline, BaselinePage, PageInventory, SerializedBaselinePage } from "./content";
 export { buildIncremental, isPublicPath } from "./incremental";
 export type { IncrementalOptions, IncrementalResult } from "./incremental";
 export { SiteBuildError } from "./errors";
