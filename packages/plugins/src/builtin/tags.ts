@@ -618,7 +618,9 @@ export const tagsPlugin = registerPlugin({
           "",
           "- Tracking and marketing scripts are managed by the Tags plugin. Do not paste a vendor snippet into a page or an include.",
           "- To add one, use the Tags tool with the platform and its id. Other tags go in the plugin's custom tags, with a consent category.",
-          "- Analytics and marketing tags run only after the visitor agrees. Do not add a tag to the necessary category unless the site owner says it is needed to run the site."
+          "- Analytics and marketing tags run only after the visitor agrees. Do not add a tag to the necessary category unless the site owner says it is needed to run the site.",
+          "- Scripts found when a site was imported are custom tags that start off. Do not turn one on until the site owner has reviewed it.",
+          "- A custom tag can be limited to some pages with conditions, and tags do not run on the editor's previews unless the site opts in."
         ].join("\n")
       }
     ]
