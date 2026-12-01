@@ -8,9 +8,10 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 
-import { account, site, siteSchedule, snapshot, type Database } from "@flagstage/db";
+import { account, publishRun, site, siteSchedule, snapshot, type Database } from "@flagstage/db";
 import * as schema from "@flagstage/db";
 
+import { PUBLISH_STALE_MS } from "./run";
 import { publishScheduled, revertScheduled } from "./schedule";
 
 async function database() {
@@ -22,7 +23,8 @@ async function database() {
     "0002_email_password.sql",
     "0003_builder.sql",
     "0004_schedule.sql",
-    "0006_edit_settings.sql"
+    "0006_edit_settings.sql",
+    "0017_publish_run.sql"
   ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
     for (const statement of sqlText.split("--> statement-breakpoint")) {
@@ -112,5 +114,74 @@ describe("scheduled publish", () => {
       delete from snapshot where id = '${liveId}';
     `);
     expect(await publishScheduled(db, gone, new Date("2026-06-01T15:00:00.000Z"))).toBe("skipped");
+  });
+
+  describe("while the site is publishing", () => {
+    async function scheduled(db: Database, siteId: string, draftId: string) {
+      const id = randomUUID();
+      await db.insert(siteSchedule).values({
+        id,
+        siteId,
+        snapshotId: draftId,
+        publishAt: new Date("2026-06-01T14:00:00.000Z"),
+        revertAt: new Date("2026-06-01T14:30:00.000Z"),
+        status: "scheduled"
+      });
+      return id;
+    }
+
+    async function startRun(db: Database, siteId: string, updatedAt: Date) {
+      await db.insert(publishRun).values({
+        id: randomUUID(),
+        siteId,
+        kind: "draft",
+        status: "running",
+        createdAt: updatedAt,
+        updatedAt
+      });
+    }
+
+    const now = new Date("2026-06-01T15:00:00.000Z");
+
+    it("leaves a scheduled publish for the next try", async () => {
+      const { db } = await database();
+      const { siteId, liveId, draftId } = await fixture(db);
+      const id = await scheduled(db, siteId, draftId);
+      await startRun(db, siteId, now);
+
+      expect(await publishScheduled(db, id, now)).toBe("noop");
+
+      const saved = await db.select().from(siteSchedule).where(eq(siteSchedule.id, id));
+      expect(saved[0]?.status).toBe("scheduled");
+      const current = await db.select().from(site).where(eq(site.id, siteId));
+      expect(current[0]?.currentSnapshotId).toBe(liveId);
+
+      await db.update(publishRun).set({ status: "succeeded" }).where(eq(publishRun.siteId, siteId));
+      expect(await publishScheduled(db, id, now)).toBe("published");
+    });
+
+    it("leaves a scheduled revert for the next try", async () => {
+      const { db } = await database();
+      const { siteId, draftId } = await fixture(db);
+      const id = await scheduled(db, siteId, draftId);
+      expect(await publishScheduled(db, id, now)).toBe("published");
+      await startRun(db, siteId, now);
+
+      expect(await revertScheduled(db, id, now)).toBe("noop");
+
+      const saved = await db.select().from(siteSchedule).where(eq(siteSchedule.id, id));
+      expect(saved[0]?.status).toBe("live");
+      await db.update(publishRun).set({ status: "succeeded" }).where(eq(publishRun.siteId, siteId));
+      expect(await revertScheduled(db, id, now)).toBe("reverted");
+    });
+
+    it("goes ahead when the run died and stopped beating", async () => {
+      const { db } = await database();
+      const { siteId, draftId } = await fixture(db);
+      const id = await scheduled(db, siteId, draftId);
+      await startRun(db, siteId, new Date(now.getTime() - PUBLISH_STALE_MS - 1000));
+
+      expect(await publishScheduled(db, id, now)).toBe("published");
+    });
   });
 });

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { findAreas } from "../areas";
 import { decodeEntities, escapeHtml, extractPageFacts, publicUrl } from "../facts";
+import { findLastEndTag, insertAt, insertIntoHeadOrCreate } from "../head";
 import { registerPlugin } from "../registry";
 import type {
   ClientModule,
@@ -377,11 +378,9 @@ function pagerHtml(model: PagerModel, numbering: Settings["numbering"]): string 
   return `<nav class="pager" aria-label="Pagination">\n${parts.join("\n")}\n</nav>`;
 }
 
-function insertBefore(html: string, closing: RegExp, text: string): string | null {
-  const matches = [...html.matchAll(closing)];
-  const last = matches[matches.length - 1];
-  if (!last || last.index === undefined) return null;
-  return `${html.slice(0, last.index)}${text}\n${html.slice(last.index)}`;
+function insertBeforeEnd(html: string, name: string, text: string): string | null {
+  const at = findLastEndTag(html, name);
+  return at === null ? null : insertAt(html, at, text);
 }
 
 type RenderInput = {
@@ -420,11 +419,11 @@ function render(input: RenderInput): string {
     html = html.replace(/<!--#listing\s+pager\s*-->/g, () => input.pager);
   } else if (!hasPrevNext && input.pager) {
     html =
-      insertBefore(html, /<\/main\s*>/gi, input.pager) ??
-      insertBefore(html, /<\/body\s*>/gi, input.pager) ??
+      insertBeforeEnd(html, "main", input.pager) ??
+      insertBeforeEnd(html, "body", input.pager) ??
       `${html}\n${input.pager}\n`;
   }
-  if (input.head) html = insertBefore(html, /<\/head\s*>/gi, input.head) ?? html;
+  if (input.head) html = insertIntoHeadOrCreate(html, input.head);
   return fill(html, shell);
 }
 

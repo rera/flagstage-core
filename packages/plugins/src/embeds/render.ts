@@ -1,4 +1,5 @@
 import { escapeHtml, readAttributes } from "../facts";
+import { insertIntoHead } from "../head";
 
 import type { ResolvedEmbed } from "./oembed";
 import { playerAddress, providerById, providerForUrl } from "./providers";
@@ -157,8 +158,8 @@ const STYLE_MARKER = "data-flagstage-embed-style";
 export function injectEmbedStyle(html: string): string {
   if (html.includes(STYLE_MARKER)) return html;
   const tag = `<style ${STYLE_MARKER}>${EMBED_STYLE}</style>`;
-  const head = /<\/head\s*>/i.exec(html);
-  if (head) return `${html.slice(0, head.index)}${tag}\n${html.slice(head.index)}`;
+  const inHead = insertIntoHead(html, tag);
+  if (inHead !== null) return inHead;
   const first = html.indexOf('<div class="fs-embed"');
   return first === -1 ? html : `${html.slice(0, first)}${tag}${html.slice(first)}`;
 }

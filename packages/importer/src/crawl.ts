@@ -240,6 +240,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const knownPages = new Set<string>();
   const claimed = new Set<string>();
   const assetCss = new Map<string, boolean>();
+  const rescanned = new Set<string>();
   let assetSlots = progress.assets.length;
   let visited = progress.pages.length + progress.skipped.length;
   const pagesFound = () => (mode === "links" ? knownPages.size : planned.length);
@@ -254,7 +255,14 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   };
 
   const enqueueAsset = (path: string, fromCss: boolean) => {
-    if (!path || !robots.allowed(path) || doneAssets.has(path)) return;
+    if (!path || !robots.allowed(path)) return;
+    if (doneAssets.has(path)) {
+      if (input.media && /\.css$/i.test(path) && !rescanned.has(path)) {
+        rescanned.add(path);
+        jobs.push({ kind: "asset", path });
+      }
+      return;
+    }
     const previous = assetCss.get(path);
     if (previous != null) {
       if (fromCss) assetCss.set(path, true);
@@ -297,7 +305,11 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     if (skippedPages.has(path) || doneAssets.has(path)) return;
     if (donePages.has(path)) {
       const stored = await readPage(path);
-      if (stored) rememberLinks(TEXT.decode(stored.body), depth);
+      if (stored) {
+        const html = TEXT.decode(stored.body);
+        input.media?.scan(html, "html");
+        rememberLinks(html, depth);
+      }
       return;
     }
     if (visited >= maxPages) return;
@@ -364,7 +376,13 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   };
 
   const processAsset = async (path: string) => {
-    if (doneAssets.has(path)) return;
+    if (doneAssets.has(path)) {
+      if (input.media && /\.css$/i.test(path)) {
+        const stored = await store.get(captureFileKey(prefix, storagePath(path)));
+        if (stored) input.media.scan(TEXT.decode(stored.body), "css");
+      }
+      return;
+    }
     await pace();
     const response = await fetchPage(new URL(path, origin).toString());
     if (!response || response.status >= 400) {

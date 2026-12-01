@@ -26,7 +26,15 @@ export type Fetched = {
   rendering?: PageRendering;
 };
 
-export type PageFetch = (url: string) => Promise<Fetched | null>;
+/** What one call to a page fetch may narrow for itself. A fetch that cannot honor it ignores it. */
+export type FetchRequest = {
+  /** The most to read for a response with this content type, applied before the body is read. */
+  maxBytes?: (contentType: string) => number;
+  /** Stops the download, and the read of its body, when it aborts. */
+  signal?: AbortSignal;
+};
+
+export type PageFetch = (url: string, request?: FetchRequest) => Promise<Fetched | null>;
 
 export type ImportCaps = {
   maxPages: number;

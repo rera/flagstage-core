@@ -836,6 +836,50 @@ describe("media in a crawl", () => {
     expect(home).toContain("https://signed.example.org/img/token=w1280");
   });
 
+  it("scans the pages and stylesheets an interrupted crawl already captured", async () => {
+    const store = memoryStore();
+    const prefix = "imports/resumed-media/";
+    await saveProgress(store, prefix, {
+      version: 1,
+      origin,
+      pages: ["/"],
+      assets: ["/css/site.css"],
+      skipped: [],
+      missingAssets: [],
+      cssBackgrounds: []
+    });
+    await store.put(
+      captureFileKey(prefix, "index.html"),
+      new TextEncoder().encode(
+        `<!doctype html><link rel="stylesheet" href="/css/site.css"><img src="https://signed.example.org/a.png">`
+      ),
+      "text/html; charset=utf-8"
+    );
+    await store.put(
+      captureFileKey(prefix, "css/site.css"),
+      new TextEncoder().encode(".a{background:url(https://signed.example.org/bg.png)}"),
+      "text/css"
+    );
+    const scanned: string[] = [];
+    const fetchPage: PageFetch = async (url) => {
+      const path = new URL(url).pathname;
+      if (path === "/robots.txt") return text("User-agent: *\nAllow: /", "text/plain");
+      return { status: 404, body: new Uint8Array(), contentType: "text/html" };
+    };
+    await crawl({
+      sourceUrl: origin,
+      concurrency: 1,
+      store,
+      capturePrefix: prefix,
+      fetchPage,
+      media: { scan: (scannedText, kind) => scanned.push(`${kind}:${scannedText}`) }
+    });
+    expect(scanned.filter((item) => item.startsWith("html:"))).toHaveLength(1);
+    expect(scanned.filter((item) => item.startsWith("css:"))).toEqual([
+      "css:.a{background:url(https://signed.example.org/bg.png)}"
+    ]);
+  });
+
   it("keeps a srcset address that has a comma in it whole", async () => {
     const remote = "https://res.example.org/upload/c_fill,w_200/a.jpg";
     const page = `<!doctype html><title>home</title><img srcset="${remote} 1x,/wide.png 2x">`;

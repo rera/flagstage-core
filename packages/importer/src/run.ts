@@ -303,6 +303,7 @@ export async function runImport(input: {
 }): Promise<{ snapshotId?: string }> {
   const log = input.log ?? failureLogger("import");
   let renderer: Renderer | undefined;
+  let media: MediaDownloads | undefined;
   const started = await input.db
     .update(importRun)
     .set({ status: "running", updatedAt: new Date() })
@@ -387,12 +388,13 @@ export async function runImport(input: {
       maxAssets: caps.maxAssets,
       ...(previous ? { previous } : {})
     };
-    const media = new MediaDownloads(mediaOptions);
+    const downloads = new MediaDownloads(mediaOptions);
+    media = downloads;
     const hydrated = await hydrateCaptured(
       input.store,
       await importer.run({
         fetchPage,
-        media,
+        media: downloads,
         ...(renderPage ? { renderPage } : {}),
         ...(renderer?.crawlConcurrency ? { concurrency: renderer.crawlConcurrency } : {}),
         sourceUrl: input.sourceUrl,
@@ -410,8 +412,9 @@ export async function runImport(input: {
     );
     const { result: imported, map: assetMap } = await rehostAssets(hydrated, {
       ...mediaOptions,
-      media
+      media: downloads
     });
+    downloads.close();
     const discovery = await discoveryOptions(input.db, input.importRunId);
     const handedOff = discoverForImport(imported, {
       importer: sourceName,
@@ -488,6 +491,7 @@ export async function runImport(input: {
   } finally {
     await progress.stop();
     await clearing;
+    media?.close();
     await renderer?.close().catch(() => undefined);
   }
 }
