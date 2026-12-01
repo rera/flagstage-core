@@ -121,6 +121,28 @@ describe("the alerts script", () => {
     expect(injectAlertsScript(once)).toBe(once);
   });
 
+  it("goes before the head's real end, past a </head> in a comment or script", () => {
+    const tag = `<script src="${ALERTS_SCRIPT_URL}" defer></script>`;
+    expect(injectAlertsScript("<head><!-- </head> --></head><body></body>")).toBe(
+      `<head><!-- </head> -->${tag}\n</head><body></body>`
+    );
+    const inline = '<script>var s = "</head>";</script>';
+    expect(injectAlertsScript(`<head>${inline}</head><body></body>`)).toBe(
+      `<head>${inline}${tag}\n</head><body></body>`
+    );
+    expect(injectAlertsScript("<HEAD></HEAD><BODY></BODY>")).toBe(
+      `<HEAD>${tag}\n</HEAD><BODY></BODY>`
+    );
+  });
+
+  it("does not take a </body> in a comment for the body's end when there is no head", () => {
+    const tag = `<script src="${ALERTS_SCRIPT_URL}" defer></script>`;
+    expect(injectAlertsScript("<body><!-- </body> --><p>x</p></body>")).toBe(
+      `<body><!-- </body> --><p>x</p>${tag}\n</body>`
+    );
+    expect(injectAlertsScript("<p><!-- </head> --></p>")).toBe(`<p><!-- </head> --></p>\n${tag}`);
+  });
+
   it("falls back to the end of the body, then the end of the page", () => {
     expect(injectAlertsScript("<body>x</body>")).toBe(
       `<body>x<script src="${ALERTS_SCRIPT_URL}" defer></script>\n</body>`

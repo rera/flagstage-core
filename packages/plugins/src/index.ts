@@ -48,6 +48,16 @@ export {
   type ParsedOrigin
 } from "./edge";
 export {
+  findHead,
+  findHeadOrBodyEnd,
+  findLastEndTag,
+  insertAt,
+  insertIntoDocument,
+  insertIntoHead,
+  insertIntoHeadOrCreate,
+  type HeadSpan
+} from "./head";
+export {
   LOADER_PATH,
   LOADER_SOURCE,
   LOADER_URL,

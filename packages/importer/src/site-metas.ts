@@ -2,6 +2,7 @@ import {
   PLUGINS_PATH,
   SEO_PLUGIN_ID,
   emptyPluginsFile,
+  findHead,
   parsePluginsFile,
   readAttributes,
   serializePluginsFile,
@@ -14,7 +15,6 @@ import type { CapturedFile, ImportResult } from "./types";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const PRIVATE = new Set(["_inc", "_templates", ".flagstage"]);
-const HEAD = /<head\b[^>]*>[\s\S]*?<\/head\s*>/i;
 const META = /<meta\b((?:"[^"]*"|'[^']*'|[^'">])*?)\/?>/gi;
 
 type Mapping = {
@@ -84,13 +84,13 @@ export function mapSiteMetas(result: ImportResult): ImportResult {
 
   const found: Found[] = [];
   for (const [index, html] of pages) {
-    const head = HEAD.exec(html);
+    const head = findHead(html);
     if (!head) continue;
-    for (const match of head[0].matchAll(META)) {
+    for (const match of html.slice(0, head.end).matchAll(META)) {
       const attrs = readAttributes(match[1] ?? "");
       const key = (attrs.get("property") ?? attrs.get("name") ?? "").toLowerCase();
       if (!MAPPINGS.some((mapping) => mapping.key === key)) continue;
-      const start = head.index + match.index;
+      const start = match.index;
       found.push({
         page: index,
         key,

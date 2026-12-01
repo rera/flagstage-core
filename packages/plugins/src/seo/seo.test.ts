@@ -178,6 +178,62 @@ describe("the defaults a page with no SEO fields gets", () => {
   });
 });
 
+describe("the head a page's defaults go in", () => {
+  const body = "<h1>Harbor hours</h1><p>" + PARAGRAPH + "</p>";
+
+  it("is the real head, past a </head> in a comment, script, or string", () => {
+    for (const [open, before, close] of [
+      ["<head>", "<!-- once </head> -->", "</head>"],
+      ["<head>", "<script>var h = '</head>';</script>", "</head>"],
+      ["<head>", '<meta name="note" content="</head>">', "</head>"],
+      ["<HEAD>", "<!-- </HEAD> -->", "</HEAD>"]
+    ] as const) {
+      const out = enhanceHtml(
+        `<!doctype html><html>${open}${before}${close}<body>${body}</body></html>`,
+        "hours.html",
+        settings(),
+        "publish"
+      );
+      const realEnd = out.indexOf("<body>") - close.length;
+      expect(out.slice(realEnd, realEnd + close.length)).toBe(close);
+      const head = out.slice(0, realEnd);
+      expect(head.startsWith(`<!doctype html><html>${open}${before}`)).toBe(true);
+      expect(head).toContain("<title>Harbor hours</title>");
+      expect(head).toContain('<link rel="canonical"');
+      expect(out.indexOf("<title>")).toBeGreaterThan(out.indexOf(before) + before.length - 1);
+    }
+  });
+
+  it("is the head even when it was never closed", () => {
+    const out = enhanceHtml(
+      `<html><head><meta charset="utf-8"><body>${body}</body></html>`,
+      "hours.html",
+      settings(),
+      "publish"
+    );
+    expect(out.indexOf("<title>Harbor hours</title>")).toBeLessThan(out.indexOf("<body>"));
+    expect(out.indexOf("<title>")).toBeGreaterThan(out.indexOf("<head>"));
+  });
+
+  it("is absent from a page with no head, which is left as it is", () => {
+    for (const html of [`<main>${body}</main>`, `<body><!-- <head></head> -->${body}</body>`]) {
+      expect(enhanceHtml(html, "hours.html", settings(), "publish")).toBe(html);
+    }
+  });
+
+  it("leaves a fake </head> in an attribute out of the page's content", () => {
+    const fake =
+      '<meta name="note" content="</head><p>A fake paragraph, long enough to be taken for the page summary.</p>">';
+    const out = enhanceHtml(
+      `<head>${fake}<title>Hours</title></head><body>${body}</body>`,
+      "hours.html",
+      settings(),
+      "publish"
+    );
+    expect(out).toContain(`<meta name="description" content="${PARAGRAPH}">`);
+  });
+});
+
 describe("what a page already says is never changed", () => {
   const own = bare(
     "<h1>Visible heading</h1><p>Body text that would make a perfectly good description of the page.</p>",
@@ -601,6 +657,35 @@ describe("a page's own SEO", () => {
     expect(() => setPageSeo(page, { title: " " })).toThrow(PageSeoError);
     expect(() => setPageSeo(page, { image: "ferry.jpg" })).toThrow(PageSeoError);
     expect(() => setPageSeo("<p>no head</p>", { title: "x" })).toThrow(PageSeoError);
+  });
+
+  it("puts its tags at the head's real end, past a </head> in a comment, script, or string", () => {
+    const body = "<h1>Hours</h1><p>" + PARAGRAPH + "</p>";
+    for (const [open, before, close] of [
+      ["<head>", "<!-- old </head> --><title>Hours</title>", "</head>"],
+      ["<head>", "<script>var h = '</head>';</script><title>Hours</title>", "</head>"],
+      ["<head>", '<meta name="note" content="</head>"><title>Hours</title>', "</head>"],
+      ["<HEAD>", "<TITLE>Hours</TITLE>", "</HEAD>"]
+    ] as const) {
+      const out = setPageSeo(`${open}${before}${close}<body>${body}</body>`, {
+        description: "When the ferries run.",
+        canonical: "/hours/",
+        noindex: true
+      });
+      const end = out.indexOf(close, out.indexOf('<meta name="robots"'));
+      const head = out.slice(0, end);
+      expect(head.startsWith(`${open}${before}`)).toBe(true);
+      expect(head).toContain('<meta name="description" content="When the ferries run.">');
+      expect(head).toContain('<link rel="canonical" href="/hours/">');
+      expect(head).toContain('<meta name="robots" content="noindex">');
+      expect(out.slice(end)).toBe(`${close}<body>${body}</body>`);
+    }
+  });
+
+  it("puts a new title at the head's real end, not in a comment", () => {
+    expect(setPageSeo("<head><!-- </head> --></head><body></body>", { title: "Hours" })).toBe(
+      '<head><!-- </head> --><title>Hours</title>\n<meta property="og:title" content="Hours">\n</head><body></body>'
+    );
   });
 
   it("is read with the defaults filled in", () => {

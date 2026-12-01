@@ -101,3 +101,38 @@ describe("the alerts script in a build", () => {
     }
   });
 });
+
+describe("withAlertsScript, where the head really ends", () => {
+  const place = (html: string): string => withAlertsScript(Buffer.from(html)).toString();
+
+  it("goes past a </head> in a comment, a script, or an attribute", () => {
+    expect(place("<head><!-- </head> --></head><body></body>")).toBe(
+      `<head><!-- </head> -->${TAG}</head><body></body>`
+    );
+    const script = "<script>var h = '</head>';</script>";
+    expect(place(`<head>${script}</head><body></body>`)).toBe(
+      `<head>${script}${TAG}</head><body></body>`
+    );
+    expect(place('<head><meta content="</head>"></head>')).toBe(
+      `<head><meta content="</head>">${TAG}</head>`
+    );
+  });
+
+  it("finds an upper-case head, and keeps the bytes of a page that is not UTF-8", () => {
+    expect(place("<HEAD></HEAD><BODY></BODY>")).toBe(`<HEAD>${TAG}</HEAD><BODY></BODY>`);
+    const page = Buffer.concat([
+      Buffer.from("<head><!-- </head> "),
+      Buffer.from([0xe9, 0xff]),
+      Buffer.from(" --></head><body></body>")
+    ]);
+    const out = withAlertsScript(page);
+    const at = out.indexOf(TAG);
+    expect(at).toBe(page.indexOf("</head><body>"));
+    expect(Buffer.concat([out.subarray(0, at), out.subarray(at + TAG.length)])).toEqual(page);
+  });
+
+  it("falls back to the body's real end, then the end of the page, with no head", () => {
+    expect(place("<body><!-- </body> -->x</body>")).toBe(`<body><!-- </body> -->x${TAG}</body>`);
+    expect(place("<p><!-- </head></body> --></p>")).toBe(`<p><!-- </head></body> --></p>\n${TAG}`);
+  });
+});

@@ -257,6 +257,54 @@ describe("generated pages", () => {
     expect(appended.indexOf('class="pager"')).toBeLessThan(appended.indexOf("</main>"));
   });
 
+  it("puts the head tags at the head's real end, past a </head> in a comment or script", () => {
+    const origin = "https://www.example.com";
+    const heads: Array<[string, string]> = [
+      ["<head><!-- old </head> --><title>{{pageTitle}}</title>", "</head>"],
+      ["<head><script>var h = '</head>';</script><title>{{pageTitle}}</title>", "</head>"],
+      ['<head><meta name="x" content="</head>"><title>{{pageTitle}}</title>', "</head>"],
+      ["<HEAD><TITLE>{{pageTitle}}</TITLE>", "</HEAD>"]
+    ];
+    for (const [open, close] of heads) {
+      const template = `<html>${open}${close}<body><!--#listing item -->{{headline}}<!--#listing /item --><!--#listing pager --></body></html>`;
+      const page2 =
+        build({ pageSize: 4, origin }, days(10), { "_templates/listing.html": template }).get(
+          "news/page/2/index.html"
+        ) ?? "";
+      const start = page2.indexOf('<link rel="canonical"');
+      const end = page2.indexOf(close, start);
+      expect(start).toBeGreaterThan(-1);
+      expect(page2.slice(start - open.replace("{{pageTitle}}", "News, page 2").length, start)).toBe(
+        open.replace("{{pageTitle}}", "News, page 2")
+      );
+      expect(page2.slice(start, end)).toContain('<link rel="next"');
+      expect(page2.slice(end, end + close.length)).toBe(close);
+      expect(page2.slice(end - 1, end)).toBe("\n");
+    }
+  });
+
+  it("makes a head for the tags when the template has none, so they are not dropped", () => {
+    const template = `<html><body><!--#listing item -->{{headline}}<!--#listing /item --><!--#listing pager --></body></html>`;
+    const page2 =
+      build({ pageSize: 4, origin: "https://www.example.com" }, days(10), {
+        "_templates/listing.html": template
+      }).get("news/page/2/index.html") ?? "";
+    expect(page2).toMatch(
+      /^<html>\n<head>\n<link rel="canonical" href="https:\/\/www\.example\.com\/news\/page\/2\/">/
+    );
+    expect(page2.indexOf("</head>")).toBeLessThan(page2.indexOf("<body>"));
+  });
+
+  it("appends the pager before the real </main>, not one in a comment", () => {
+    const template = `<html><head></head><body><main><!--#listing item -->{{headline}}<!--#listing /item --><!-- </main> --></main></body></html>`;
+    const page =
+      build({ pageSize: 5 }, days(8), { "_templates/listing.html": template }).get(
+        "news/index.html"
+      ) ?? "";
+    expect(page.indexOf('class="pager"')).toBeGreaterThan(page.indexOf("<!-- </main> -->"));
+    expect(page.indexOf('class="pager"')).toBeLessThan(page.lastIndexOf("</main>"));
+  });
+
   it("stands down for a site that has the older listing engine's file", () => {
     const out = build({ pageSize: 4 }, days(10), { ".flagstage/listings.json": "{}" });
     expect([...out.keys()]).toEqual([]);

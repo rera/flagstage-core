@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { createRequire } from "node:module";
 
+import { insertIntoDocument } from "./head";
 import type { ClientModule, ConsentCategory, GeneratedFile, Json } from "./types";
 
 export const LOADER_PATH = "_flagstage/islands.js";
@@ -237,9 +238,5 @@ export function loaderFile(
 export function injectLoader(html: string): string {
   if (html.includes(LOADER_URL)) return html;
   const tag = `<script src="${LOADER_URL}" defer></script>`;
-  const head = /<\/head\s*>/i.exec(html);
-  if (head) return `${html.slice(0, head.index)}${tag}\n${html.slice(head.index)}`;
-  const body = /<\/body\s*>/i.exec(html);
-  if (body) return `${html.slice(0, body.index)}${tag}\n${html.slice(body.index)}`;
-  return `${html}\n${tag}`;
+  return insertIntoDocument(html, tag);
 }
