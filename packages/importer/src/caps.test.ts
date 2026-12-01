@@ -77,7 +77,8 @@ describe("readImportCaps", () => {
     const { client, db } = await database([
       "0005_importer_settings.sql",
       "0008_import_caps.sql",
-      "0013_import_task_sizing.sql"
+      "0013_import_task_sizing.sql",
+      "0018_import_host_interval.sql"
     ]);
     expect(await readImportCaps(db, 3)).toEqual({
       maxPages: DEFAULT_IMPORT_MAX_PAGES,
@@ -91,7 +92,8 @@ describe("readImportCaps", () => {
     const { client, db } = await database([
       "0005_importer_settings.sql",
       "0008_import_caps.sql",
-      "0013_import_task_sizing.sql"
+      "0013_import_task_sizing.sql",
+      "0018_import_host_interval.sql"
     ]);
     await updateImporterSettings(db, admin, { maxPages: 12, maxAssets: 34 });
     expect(await readImportCaps(db, 6)).toEqual({ maxPages: 12, maxDepth: 6, maxAssets: 34 });
@@ -102,7 +104,8 @@ describe("readImportCaps", () => {
     const { client, db } = await database([
       "0005_importer_settings.sql",
       "0008_import_caps.sql",
-      "0013_import_task_sizing.sql"
+      "0013_import_task_sizing.sql",
+      "0018_import_host_interval.sql"
     ]);
     await updateImporterSettings(db, admin, { maxPages: 12, maxAssets: 34 });
     expect(await readImportCaps(db, 6, { maxPages: 100_000 })).toEqual({
@@ -126,7 +129,8 @@ describe("readImportCaps", () => {
     const { client, db } = await database([
       "0005_importer_settings.sql",
       "0008_import_caps.sql",
-      "0013_import_task_sizing.sql"
+      "0013_import_task_sizing.sql",
+      "0018_import_host_interval.sql"
     ]);
     for (const maxPages of [0, -5, 1.5, Number.NaN, 1_000_001]) {
       await expect(readImportCaps(db, 6, { maxPages })).rejects.toThrow(
@@ -151,7 +155,8 @@ describe("readImportCaps", () => {
       "0005_importer_settings.sql",
       "0007_snapshot_bytes.sql",
       "0008_import_caps.sql",
-      "0013_import_task_sizing.sql"
+      "0013_import_task_sizing.sql",
+      "0018_import_host_interval.sql"
     ]);
     await updateImporterSettings(db, admin, { maxPages: 1, maxAssets: 5 });
     await db.insert(account).values({ id: "acct-caps", name: "Caps", slug: "caps" });
@@ -220,7 +225,8 @@ describe("runImport cap overrides", () => {
       "0005_importer_settings.sql",
       "0007_snapshot_bytes.sql",
       "0008_import_caps.sql",
-      "0013_import_task_sizing.sql"
+      "0013_import_task_sizing.sql",
+      "0018_import_host_interval.sql"
     ]);
     await updateImporterSettings(db, admin, { maxPages: 1, maxAssets: 5 });
     await db.insert(account).values({ id: "acct-over", name: "Over", slug: "over" });

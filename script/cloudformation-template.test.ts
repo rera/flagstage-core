@@ -358,20 +358,6 @@ describe("CloudFormation template import task sizing", () => {
     expect(actions("TaskRole")).toContain("ecs:RunTask");
   });
 
-  it("sets the pause between import requests from the ImportHostIntervalMs parameter", () => {
-    expect(template.Parameters.ImportHostIntervalMs?.Default).toBe(200);
-    const environment = (resources: Record<string, Node>) =>
-      (
-        resources.ImportTaskDefinition as {
-          ContainerDefinitions: Array<{ Environment: Array<{ Name: string; Value: Node }> }>;
-        }
-      ).ContainerDefinitions[0]?.Environment.find(
-        (entry) => entry.Name === "IMPORT_HOST_INTERVAL_MS"
-      )?.Value;
-    expect(environment(evaluate().resources)).toBe("200");
-    expect(environment(evaluate({ ImportHostIntervalMs: "50" }).resources)).toBe("50");
-  });
-
   it("lets the web task read the state of import tasks in its own cluster only", () => {
     const lookup = statements("TaskRole").find(
       (statement) => statement.Sid === "DescribeImportTasks"

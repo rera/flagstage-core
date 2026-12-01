@@ -26,11 +26,7 @@ export {
   type RenderOptions,
   type Renderer
 } from "./render";
-export {
-  capOverridesFromConfig,
-  hostIntervalFromConfig,
-  renderOptionsFromConfig
-} from "./from-config";
+export { capOverridesFromConfig, renderOptionsFromConfig } from "./from-config";
 export { startGuardProxy, type GuardProxy, type GuardProxyOptions } from "./guard-proxy";
 export { defaultFetch } from "./fetch-page";
 export { isPrivateAddress, publicFetch } from "./public-fetch";

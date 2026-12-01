@@ -2,12 +2,7 @@ import { z } from "zod";
 
 import { ENV_FIELDS, PLACEHOLDER_SECRETS } from "./fields";
 import { ConfigError } from "./errors";
-import {
-  DEFAULT_IMPORT_HOST_INTERVAL_MS,
-  MAX_IMPORT_HOST_INTERVAL_MS,
-  MAX_IMPORT_MAX_ASSETS,
-  MAX_IMPORT_MAX_PAGES
-} from "./importer-settings";
+import { MAX_IMPORT_MAX_ASSETS, MAX_IMPORT_MAX_PAGES } from "./importer-settings";
 import { findConfigFile, loadFileConfig, type FileConfig } from "./file";
 
 function blankToUndefined(value: unknown): unknown {
@@ -76,12 +71,6 @@ const intWithDefault = (fallback: number) =>
     z.coerce.number().int().positive()
   );
 
-const boundedIntWithDefault = (fallback: number, min: number, max: number) =>
-  z.preprocess((value) => {
-    const present = blankToUndefined(value);
-    return present === undefined ? String(fallback) : present;
-  }, z.coerce.number().int().min(min).max(max));
-
 export const envSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
@@ -120,11 +109,6 @@ export const envSchema = z
     IMPORT_MAX_DEPTH: intWithDefault(6),
     IMPORT_MAX_PAGES: optionalInt(MAX_IMPORT_MAX_PAGES),
     IMPORT_MAX_ASSETS: optionalInt(MAX_IMPORT_MAX_ASSETS),
-    IMPORT_HOST_INTERVAL_MS: boundedIntWithDefault(
-      DEFAULT_IMPORT_HOST_INTERVAL_MS,
-      0,
-      MAX_IMPORT_HOST_INTERVAL_MS
-    ),
     IMPORT_RENDER: renderMode,
     IMPORT_RENDER_CONCURRENCY: intWithDefault(4),
     IMPORT_RENDER_TIMEOUT_MS: intWithDefault(10_000),

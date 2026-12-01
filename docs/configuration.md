@@ -30,6 +30,12 @@ the run with `IMPORT_MAX_PAGES` and `IMPORT_MAX_ASSETS`, or with
 variable, and the variable wins over the Admin setting. Link depth stays
 `IMPORT_MAX_DEPTH`.
 
+The pause between two requests to the site an import reads is a platform
+setting too, in the same place. It is a whole number of milliseconds from 0 to
+60000. Blank means the default, 200, which is at most 5 requests a second. 0
+turns the pacing off, so use it only on a site you run. There is no
+environment variable or stack parameter for it.
+
 The size of the AWS import task, how many pages it renders at once, and the
 idle wait are platform settings as well, in Admin under Settings, Importer.
 Only a platform admin can change them. They override the task definition and
@@ -66,7 +72,6 @@ The public crawler renders pages in headless Chromium by default
 | `IMPORT_MAX_DEPTH` | no | `6` | Default link depth for an import. |
 | `IMPORT_MAX_PAGES` | no | `` | Page cap for imports run by this process. Overrides the Admin setting, and the CLI flag --max-pages overrides this. A whole number from 1 to 1,000,000. Unset uses the Admin setting. |
 | `IMPORT_MAX_ASSETS` | no | `` | Asset cap for imports run by this process. Overrides the Admin setting, and the CLI flag --max-assets overrides this. A whole number from 1 to 10,000,000. Unset uses the Admin setting. |
-| `IMPORT_HOST_INTERVAL_MS` | no | `200` | Milliseconds the public crawler waits between two requests to the site it imports, across all of its workers. 200 means at most 5 requests a second, which is 100 minutes for 20,000 pages and 10,000 files. A whole number from 0 to 60000. 0 turns the pacing off, so use it only on a site you run. Applies to imports run by this process. On AWS the ImportHostIntervalMs stack parameter sets it on the import task. |
 | `IMPORT_RENDER` | no | `browser` | How the public crawler reads pages. browser renders each page in headless Chromium, so content a script adds is imported. http reads the HTML the server sends and runs no scripts. The CLI flag --render overrides this. |
 | `IMPORT_RENDER_CONCURRENCY` | no | `4` | Pages one import renders at the same time in browser mode. Clamped to 1-16. Each page costs memory, so raise it only with more memory on the import task. |
 | `IMPORT_RENDER_TIMEOUT_MS` | no | `10000` | How long browser mode waits for a page to stop making requests before it takes the page as it is, in milliseconds. |

@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_DECISION_MODEL_ID } from "@flagstage/config";
+import { DEFAULT_DECISION_MODEL_ID, effectiveHostIntervalMs } from "@flagstage/config";
 import type { Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 
@@ -30,7 +30,8 @@ async function database() {
   for (const file of [
     "0005_importer_settings.sql",
     "0008_import_caps.sql",
-    "0013_import_task_sizing.sql"
+    "0013_import_task_sizing.sql",
+    "0018_import_host_interval.sql"
   ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
     for (const statement of sqlText.split("--> statement-breakpoint")) {
@@ -49,6 +50,7 @@ const defaults = {
   maxPages: 5000,
   maxAssets: 20000,
   disabledImporters: [] as string[],
+  hostIntervalMs: null,
   importTaskCpu: null,
   importTaskMemory: null,
   importRenderConcurrency: null,
@@ -86,6 +88,7 @@ describe("importer settings", () => {
         maxPages: 5000,
         maxAssets: 20000,
         disabledImporters: [],
+        hostIntervalMs: null,
         importTaskCpu: null,
         importTaskMemory: null,
         importRenderConcurrency: null,
@@ -142,6 +145,90 @@ describe("importer settings", () => {
         /maxAssets/
       );
       expect((await getImporterSettings(db)).maxPages).toBe(12);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("stores the pause between import requests, including 0, and keeps it through other updates", async () => {
+    const { db, client } = await database();
+    try {
+      const slow = await updateImporterSettings(db, admin, { hostIntervalMs: 1500 });
+      expect(slow.hostIntervalMs).toBe(1500);
+      expect(await getImporterSettings(db)).toEqual(slow);
+
+      const unrelated = await updateImporterSettings(db, admin, { maxPages: 99 });
+      expect(unrelated.hostIntervalMs).toBe(1500);
+
+      const off = await updateImporterSettings(db, admin, { hostIntervalMs: 0 });
+      expect(off.hostIntervalMs).toBe(0);
+      expect((await getImporterSettings(db)).hostIntervalMs).toBe(0);
+
+      const max = await updateImporterSettings(db, admin, { hostIntervalMs: 60_000 });
+      expect(max.hostIntervalMs).toBe(60_000);
+
+      const cleared = await updateImporterSettings(db, admin, { hostIntervalMs: null });
+      expect(cleared.hostIntervalMs).toBeNull();
+      expect(await getImporterSettings(db)).toEqual(cleared);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("stores NULL until an admin types a value, whatever else is saved", async () => {
+    const { db, client } = await database();
+    try {
+      const stored = async () =>
+        (
+          await client.query<{ host_interval_ms: number | null }>(
+            "SELECT host_interval_ms FROM importer_settings WHERE id = 'platform'"
+          )
+        ).rows[0]?.host_interval_ms;
+      await updateImporterSettings(db, admin, { maxPages: 99 });
+      expect(await stored()).toBeNull();
+      await updateImporterSettings(db, admin, { disabledImporters: ["public-site"] });
+      expect(await stored()).toBeNull();
+      const blank = await getImporterSettings(db);
+      expect(blank.hostIntervalMs).toBeNull();
+      expect(effectiveHostIntervalMs(blank)).toBe(200);
+
+      await updateImporterSettings(db, admin, { hostIntervalMs: 0 });
+      expect(await stored()).toBe(0);
+      await updateImporterSettings(db, admin, { maxAssets: 5 });
+      expect(await stored()).toBe(0);
+      await updateImporterSettings(db, admin, { hostIntervalMs: null });
+      expect(await stored()).toBeNull();
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("reads a row saved before the setting existed as 200 ms", async () => {
+    const { db, client } = await database();
+    try {
+      await client.exec(
+        `INSERT INTO importer_settings (id, decision_model, decision_enabled, decision_confidence_threshold, max_pages, max_assets) VALUES ('platform', '{"provider":"bedrock","modelId":"m"}'::jsonb, true, 0.6, 10, 20)`
+      );
+      const legacy = await getImporterSettings(db);
+      expect(legacy.hostIntervalMs).toBeNull();
+      expect(effectiveHostIntervalMs(legacy)).toBe(200);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("refuses a pause outside 0 to 60000 or not a whole number, and a non-admin", async () => {
+    const { db, client } = await database();
+    try {
+      for (const bad of [-1, 60_001, 1.5, Number.NaN]) {
+        await expect(updateImporterSettings(db, admin, { hostIntervalMs: bad })).rejects.toThrow(
+          /hostIntervalMs/
+        );
+      }
+      await expect(
+        updateImporterSettings(db, accountAdmin, { hostIntervalMs: 0 })
+      ).rejects.toBeInstanceOf(ImporterSettingsError);
+      expect(await getImporterSettings(db)).toEqual(defaults);
     } finally {
       await client.close();
     }

@@ -1,7 +1,7 @@
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { bedrockListingDecide } from "@flagstage/ai";
-import { emitFailure, failureLogger } from "@flagstage/config";
+import { effectiveHostIntervalMs, emitFailure, failureLogger } from "@flagstage/config";
 import { getImporterSettings } from "@flagstage/core";
 import type { Database } from "@flagstage/db";
 import { importRun, site, snapshot } from "@flagstage/db";
@@ -333,7 +333,7 @@ export async function runImport(input: {
    */
   existingPlugins?: PluginsFile | string | null;
   fetchPage?: PageFetch;
-  /** Milliseconds between two requests to the imported site. Defaults to 200. See `ImportOptions`. */
+  /** Milliseconds between two requests to the imported site. Overrides the Admin importer setting. See `ImportOptions`. */
   hostIntervalMs?: number;
   /** Bedrock region for the decision model. The model id is not read from the environment. */
   region?: string;
@@ -366,12 +366,15 @@ export async function runImport(input: {
     const settings = await getImporterSettings(input.db);
     const fetchPage = input.fetchPage ?? defaultFetch;
     const caps = await readImportCaps(input.db, input.caps.maxDepth, input.capOverrides);
+    const hostIntervalMs = input.hostIntervalMs ?? effectiveHostIntervalMs(settings);
     log.info(
       {
         importRunId: input.importRunId,
         maxPages: caps.maxPages,
         maxAssets: caps.maxAssets,
         maxDepth: caps.maxDepth,
+        hostIntervalMs,
+        hostIntervalFrom: input.hostIntervalMs === undefined ? "settings" : "override",
         capsFrom: {
           maxPages: input.capOverrides?.maxPages === undefined ? "settings" : "override",
           maxAssets: input.capOverrides?.maxAssets === undefined ? "settings" : "override"
@@ -435,7 +438,7 @@ export async function runImport(input: {
           media: downloads,
           ...(renderPage ? { renderPage } : {}),
           ...(renderer?.crawlConcurrency ? { concurrency: renderer.crawlConcurrency } : {}),
-          ...(input.hostIntervalMs === undefined ? {} : { hostIntervalMs: input.hostIntervalMs }),
+          hostIntervalMs,
           sourceUrl: input.sourceUrl,
           appOrigin: input.appOrigin,
           siteId: input.siteId,

@@ -39,6 +39,12 @@ the run with \`IMPORT_MAX_PAGES\` and \`IMPORT_MAX_ASSETS\`, or with
 variable, and the variable wins over the Admin setting. Link depth stays
 \`IMPORT_MAX_DEPTH\`.
 
+The pause between two requests to the site an import reads is a platform
+setting too, in the same place. It is a whole number of milliseconds from 0 to
+60000. Blank means the default, 200, which is at most 5 requests a second. 0
+turns the pacing off, so use it only on a site you run. There is no
+environment variable or stack parameter for it.
+
 The size of the AWS import task, how many pages it renders at once, and the
 idle wait are platform settings as well, in Admin under Settings, Importer.
 Only a platform admin can change them. They override the task definition and
