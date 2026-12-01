@@ -237,7 +237,7 @@ const URL_MARK = "\u0000page-url\u0000";
 const PATH_MARK = "\u0000page-path\u0000";
 /** The page's path in the form the build gives it: `/x`, `/x/`, and `/x/index.html` are all `/x/`. */
 const PAGE_PATH =
-  'window.location.pathname.replace(/\\/index\\.html?$/i,"/").replace(/\\/([^/.]+)$/,"/$1/")';
+  'window.location.pathname.replace(/\\/index\\.html$/,"/").replace(/\\/([^/.]+)$/,"/$1/")';
 /** What each mark becomes once snippets are collapsed: the page's address as the visitor's browser has it. */
 const MARK_CODE: Array<[string, string]> = [
   [URL_MARK, `(window.location.origin+${PAGE_PATH})`],
@@ -275,6 +275,8 @@ function pageTemplate(
   origin: string
 ): { path: string; template: string } | null {
   const publicPath = publicUrl(pagePath);
+  // A path the browser would report differently (non-ASCII, a space) cannot match. A `%` already in the path is an escape the browser keeps.
+  if (encodeURI(publicPath).replace(/%25/g, "%") !== publicPath) return null;
   const page = normalizePath(publicPath);
   if (page === "/") return null;
   let out = "";
@@ -349,7 +351,13 @@ function unreadableLoaderAddress(code: string, base: string): string | undefined
     return host !== undefined && thirdParty(host, base);
   });
   if (resolved) return resolved;
-  if (sources !== null) return undefined;
+  const calls = (code.match(/createElement\s*\(/g) ?? []).length;
+  const bound = [
+    ...code.matchAll(
+      /[A-Za-z_$][\w$]*\s*=\s*(?:[\w$]+\s*\.\s*)*createElement\(\s*['"]script['"]\s*\)/g
+    )
+  ].length;
+  if (sources !== null && calls === bound) return undefined;
   for (const match of code.matchAll(QUOTED_ADDRESS)) {
     const host = ADDRESS_HOST.exec(match[0])?.[1]?.toLowerCase();
     if (host && thirdParty(host, base)) return match[0];

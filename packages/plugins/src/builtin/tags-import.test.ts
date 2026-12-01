@@ -205,6 +205,26 @@ describe("per-page snippets", () => {
     expect(tagsOf(find([decodedForm(1), decodedForm(2)]))).toHaveLength(2);
   });
 
+  it("do not collapse a path the browser would not report as written", () => {
+    const accented = (n: number) => ({
+      path: `café-${n}/index.html`,
+      html: `<body>${widget(`/café-${n}/`)}</body>`
+    });
+    expect(tagsOf(find([accented(1), accented(2)]))).toHaveLength(2);
+  });
+
+  it("leave /index.htm as it is at run time, since only /index.html is the directory page", () => {
+    const custom = tagsOf(find([post(1, "/blog/post-1/"), post(2, "/blog/post-2/")]));
+    const window: { location: object; comments_config?: { page: string } } = {
+      location: { origin: "https://new.example.org", pathname: "/blog/post-2/index.htm" }
+    };
+    vm.runInNewContext(String(custom[0]?.inline), {
+      window,
+      document: { createElement: () => ({}), body: { appendChild: () => undefined } }
+    });
+    expect(window.comments_config?.page).toBe("/blog/post-2/index.htm");
+  });
+
   it("never throw on an id that a collapsed tag shares with a plain one", () => {
     const post = (n: number) => ({
       path: `blog/post-${n}/index.html`,

@@ -29,6 +29,18 @@ describe("syncScripts", () => {
     expect(rows[0]?.detail).toContain("as it does on 2 more pages");
   });
 
+  it("flags a script that loads a first-party file and also holds a loader the import cannot read", () => {
+    const mixed =
+      "<script>var s=document.createElement('script');s.src='/js/own.js';document.head.appendChild(s);!function(e,t,n){n=e.createElement(t);n.async=1;n.src=u+'px.js';e.head.appendChild(n)}(document,'script','https://px.vendor.example/');</script>";
+    const rows = syncScripts([page("a.html", mixed)], [], SOURCE);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ page: "a.html", kind: "sync-script" });
+    expect(rows[0]?.detail).toContain("px.vendor.example");
+    const own =
+      "<script>var s=document.createElement('script');s.src='/js/own.js';document.head.appendChild(s);var docs='https://docs.vendor.example/guide/';</script>";
+    expect(syncScripts([page("a.html", own)], [], SOURCE)).toEqual([]);
+  });
+
   it("leaves out a script another plugin took, and a script that does not run before consent", () => {
     const html = page("a.html", SYNC).html;
     const start = html.indexOf(SYNC);
