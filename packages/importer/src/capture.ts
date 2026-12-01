@@ -1,6 +1,7 @@
 import type { BlobStore } from "@flagstage/storage";
 
-import type { CapturedFile, ImportResult, SkippedPage } from "./types";
+import { addRendering, emptyRenderTally, readRenderTally, type RenderTally } from "./render-report";
+import type { CapturedFile, ImportResult, PageRendering, SkippedPage } from "./types";
 
 const TEXT = new TextDecoder();
 
@@ -12,6 +13,8 @@ export type CrawlProgress = {
   skipped: SkippedPage[];
   missingAssets: string[];
   cssBackgrounds: string[];
+  /** How pages were read, when a browser rendered them. Bounded, so the frequent rewrites stay small. */
+  render?: RenderTally;
 };
 
 export function normalizeCapturePrefix(prefix: string): string {
@@ -96,7 +99,8 @@ function parseProgress(
       assets: stringList(parsed.assets),
       skipped: skippedList(parsed.skipped),
       missingAssets: stringList(parsed.missingAssets),
-      cssBackgrounds: stringList(parsed.cssBackgrounds)
+      cssBackgrounds: stringList(parsed.cssBackgrounds),
+      ...(parsed.render ? { render: readRenderTally(parsed.render) } : {})
     };
   } catch {
     return undefined;
@@ -121,6 +125,7 @@ type Collected = {
   missing: Set<string>;
   css: Set<string>;
   skipped: Map<string, SkippedPage>;
+  render?: RenderTally;
 };
 
 function collect(into: Collected, delta: ProgressDelta) {
@@ -132,6 +137,7 @@ function collect(into: Collected, delta: ProgressDelta) {
     into.skipped.delete(item.path);
     into.skipped.set(item.path, item);
   }
+  if (delta.render) into.render = delta.render;
 }
 
 /**
@@ -155,7 +161,8 @@ function settle(origin: string, collected: Collected): CrawlProgress {
     assets: [...collected.assets],
     skipped,
     missingAssets: [...collected.missing].filter((path) => !done(path)),
-    cssBackgrounds: [...collected.css].filter((path) => !done(path))
+    cssBackgrounds: [...collected.css].filter((path) => !done(path)),
+    ...(collected.render ? { render: collected.render } : {})
   };
 }
 
@@ -221,13 +228,14 @@ export class ProgressJournal {
   readonly progress: CrawlProgress;
   private readonly missingSeen: Set<string>;
   private readonly cssSeen: Set<string>;
-  private pending: Required<ProgressDelta> = {
+  private pending: Required<Omit<ProgressDelta, "render">> = {
     pages: [],
     assets: [],
     skipped: [],
     missingAssets: [],
     cssBackgrounds: []
   };
+  private renderUnsaved = false;
   private unsaved = 0;
   private sequence: number;
   private writing: Promise<void> = Promise.resolve();
@@ -264,6 +272,15 @@ export class ProgressJournal {
     this.progress.assets.push(path);
     this.pending.assets.push(path);
     return this.changed();
+  }
+
+  /**
+   * Adds how one page was read. The tally is bounded, so each segment that
+   * follows a change carries all of it and the latest one is the answer.
+   */
+  rendering(path: string, rendering: PageRendering): void {
+    addRendering((this.progress.render ??= emptyRenderTally()), path, rendering);
+    this.renderUnsaved = true;
   }
 
   /** A file that failed on an earlier attempt and was fetched this time is no longer missing. */
@@ -309,8 +326,10 @@ export class ProgressJournal {
   flush(): Promise<void> {
     this.unsaved = 0;
     const delta = this.pending;
-    const empty = Object.values(delta).every((list) => list.length === 0);
+    const empty = !this.renderUnsaved && Object.values(delta).every((list) => list.length === 0);
     if (!empty) {
+      const render = this.renderUnsaved ? structuredClone(this.progress.render) : undefined;
+      this.renderUnsaved = false;
       this.pending = {
         pages: [],
         assets: [],
@@ -321,7 +340,12 @@ export class ProgressJournal {
       const key = progressSegmentKey(this.prefix, this.sequence);
       this.sequence += 1;
       const body = new TextEncoder().encode(
-        JSON.stringify({ version: 1, origin: this.progress.origin, ...delta })
+        JSON.stringify({
+          version: 1,
+          origin: this.progress.origin,
+          ...delta,
+          ...(render ? { render } : {})
+        })
       );
       this.writing = this.writing.then(() => this.store.put(key, body, "application/json"));
     }

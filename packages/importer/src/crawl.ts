@@ -1,6 +1,7 @@
 import type { BlobStore, StoredObject } from "@flagstage/storage";
 
 import { captureFileKey, normalizeCapturePrefix, ProgressJournal, rawPageKey } from "./capture";
+import { renderReport } from "./render-report";
 import {
   allowAll,
   collectSitemapPages,
@@ -330,6 +331,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       "text/html; charset=utf-8"
     );
     donePages.add(path);
+    if (response.rendering) journal.rendering(path, response.rendering);
     await journal.page(path);
     const html = TEXT.decode(response.body);
     input.media?.scan(html, "html");
@@ -434,6 +436,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const pages = await filesFor(store, prefix, progress.pages, external, "text/html; charset=utf-8");
   const assets = await assetFiles(store, prefix, progress.assets, external);
   const pagesProcessed = progress.pages.length + progress.skipped.length;
+  const render = progress.render ? renderReport(progress.render) : undefined;
   return {
     pages,
     assets,
@@ -443,7 +446,19 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       plugins,
       missingAssets: progress.missingAssets,
       cssBackgrounds: progress.cssBackgrounds,
-      uncertain: []
+      uncertain: [],
+      ...(render
+        ? {
+            unrendered: {
+              total: render.unrendered,
+              pages: render.unrenderedPages.map((item): FidelityItem => ({
+                page: item.path,
+                kind: "unrendered",
+                detail: `Read without running its scripts: ${item.reason}`
+              }))
+            }
+          }
+        : {})
     },
     forms: mapped,
     stats: {
@@ -453,7 +468,8 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       pagesFound: pagesFound(),
       pagesDone: pagesProcessed,
       pagesProcessed,
-      skipped: progress.skipped
+      skipped: progress.skipped,
+      ...(render ? { render } : {})
     },
     ...(external ? { capturePrefix: prefix } : {})
   };

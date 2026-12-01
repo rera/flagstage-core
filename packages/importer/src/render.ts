@@ -20,7 +20,7 @@ export const DEFAULT_RENDER_MODE: RenderMode = "browser";
 
 export type RenderOptions = Pick<
   BrowserFetchOptions,
-  "concurrency" | "idleTimeoutMs" | "noSandbox" | "guard" | "executablePath"
+  "concurrency" | "idleTimeoutMs" | "noSandbox" | "guard" | "executablePath" | "recycleAfterPages"
 > & {
   mode: RenderMode;
   log?: BrowserFetchLog;
