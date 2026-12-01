@@ -17,6 +17,18 @@ export type SwitcherAccount = {
   sites: SwitcherSite[];
 };
 
+/**
+ * The line under the account name: the site, or All sites where this person can open that page.
+ * It is empty for someone who has no All sites page and is not on a site.
+ */
+export function scopeLabel(
+  account: Pick<SwitcherAccount, "canRead"> | undefined,
+  site: Pick<SwitcherSite, "name"> | undefined
+) {
+  if (site) return site.name;
+  return account?.canRead ? "All sites" : "";
+}
+
 export function statusLabel(status: string) {
   if (status === "live") return "Live";
   if (status === "importing") return "Importing";
@@ -93,9 +105,18 @@ export function ContextSwitcher({
   );
 
   const accountLabel = current?.name ?? "Choose an account";
-  const siteLabel = currentSite?.name ?? (current ? "All sites" : "");
+  const siteLabel = scopeLabel(current, currentSite);
   return (
-    <div ref={root} className="relative">
+    <div
+      ref={root}
+      className="relative"
+      onBlur={(event) => {
+        // Focus that moves to another control outside the switcher, such as on Tab, closes it so it
+        // never sits over content that now has focus. A null target is a click or a window change.
+        const next = event.relatedTarget;
+        if (open && next instanceof Node && !root.current?.contains(next)) setOpen(false);
+      }}
+    >
       <button
         ref={button}
         type="button"
@@ -149,12 +170,12 @@ export function ContextSwitcher({
                 aria-labelledby={`${panelId}-${account.id}`}
                 className={cn("px-1.5 py-1", index > 0 && "border-t border-border")}
               >
-                <h3
+                <p
                   id={`${panelId}-${account.id}`}
                   className="truncate px-2.5 pt-1.5 pb-1 text-xs font-semibold text-muted-foreground"
                 >
                   {account.name}
-                </h3>
+                </p>
                 {account.id === accountId && accountLinks && accountLinks.length > 0 ? (
                   <nav aria-label="Account" className="pb-1">
                     <ul>

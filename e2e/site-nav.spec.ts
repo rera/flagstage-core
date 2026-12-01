@@ -69,7 +69,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
   await expect(
     page
       .getByRole("group", { name: "Accounts and sites" })
-      .getByRole("heading", { name: "Acme Events", level: 3 })
+      .getByText("Acme Events", { exact: true })
   ).toBeVisible();
   await expect(account.getByRole("link")).toHaveText(["All sites", "People", "Skills", "Usage"]);
   await account.getByRole("link", { name: "People", exact: true }).click();

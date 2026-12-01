@@ -346,6 +346,18 @@ for (const slug of ["pier", "studio-hall"]) {
   if (row) await ensureSiteRole(row.id, quinnId, "viewer");
 }
 
+// Site roles on two sites of one account and no account membership: there is no account page to
+// land on, so the home page has to pick one of the sites.
+const danaId = await ensureUser({
+  email: "dana.ortiz@example.com",
+  name: "Dana Ortiz",
+  orgRole: "none"
+});
+for (const slug of ["pier", "waterfront"]) {
+  const [row] = await db.select({ id: site.id }).from(site).where(eq(site.slug, slug)).limit(1);
+  if (row) await ensureSiteRole(row.id, danaId, "viewer");
+}
+
 async function ensureAccountSkill(input: {
   slug: string;
   name: string;

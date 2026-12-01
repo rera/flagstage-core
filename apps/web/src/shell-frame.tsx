@@ -101,7 +101,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
       }
       if (admin) {
         const backAccount = visible.find((item) => item.slug === lastSlug) ?? visible[0];
-        if (backAccount) backHref = await accountHome(backAccount);
+        if (backAccount) backHref = await accountHome(principal, backAccount);
       }
     } catch {
       admin = false;
