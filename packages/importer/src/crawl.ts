@@ -7,6 +7,7 @@ import {
   saveProgress,
   type CrawlProgress
 } from "./capture";
+import { addRendering, emptyRenderTally, renderReport } from "./render-report";
 import {
   allowAll,
   collectSitemapPages,
@@ -260,7 +261,8 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       assets: [...progress.assets],
       skipped: progress.skipped.map((item) => ({ ...item })),
       missingAssets: [...progress.missingAssets],
-      cssBackgrounds: [...progress.cssBackgrounds]
+      cssBackgrounds: [...progress.cssBackgrounds],
+      ...(progress.render ? { render: structuredClone(progress.render) } : {})
     };
     writing = writing.then(() => saveProgress(store, prefix, copy));
     return writing;
@@ -348,6 +350,9 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     );
     progress.pages.push(path);
     donePages.add(path);
+    if (response.rendering) {
+      addRendering((progress.render ??= emptyRenderTally()), path, response.rendering);
+    }
     await persist();
     const html = TEXT.decode(response.body);
     input.media?.scan(html, "html");
@@ -450,6 +455,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const pages = await filesFor(store, prefix, progress.pages, external, "text/html; charset=utf-8");
   const assets = await assetFiles(store, prefix, progress.assets, external);
   const pagesProcessed = progress.pages.length + progress.skipped.length;
+  const render = progress.render ? renderReport(progress.render) : undefined;
   return {
     pages,
     assets,
@@ -459,7 +465,19 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       plugins,
       missingAssets: progress.missingAssets,
       cssBackgrounds: progress.cssBackgrounds,
-      uncertain: []
+      uncertain: [],
+      ...(render
+        ? {
+            unrendered: {
+              total: render.unrendered,
+              pages: render.unrenderedPages.map((item): FidelityItem => ({
+                page: item.path,
+                kind: "unrendered",
+                detail: `Read without running its scripts: ${item.reason}`
+              }))
+            }
+          }
+        : {})
     },
     forms: mapped,
     stats: {
@@ -469,7 +487,8 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       pagesFound: pagesFound(),
       pagesDone: pagesProcessed,
       pagesProcessed,
-      skipped: progress.skipped
+      skipped: progress.skipped,
+      ...(render ? { render } : {})
     },
     ...(external ? { capturePrefix: prefix } : {})
   };

@@ -1,5 +1,6 @@
 import type { BlobStore } from "@flagstage/storage";
 
+import { readRenderTally, type RenderTally } from "./render-report";
 import type { CapturedFile, ImportResult, SkippedPage } from "./types";
 
 const TEXT = new TextDecoder();
@@ -12,6 +13,8 @@ export type CrawlProgress = {
   skipped: SkippedPage[];
   missingAssets: string[];
   cssBackgrounds: string[];
+  /** How pages were read, when a browser rendered them. Bounded, so the frequent rewrites stay small. */
+  render?: RenderTally;
 };
 
 export function normalizeCapturePrefix(prefix: string): string {
@@ -75,7 +78,8 @@ export async function loadProgress(
       assets: stringList(parsed.assets),
       skipped: skippedList(parsed.skipped),
       missingAssets: stringList(parsed.missingAssets),
-      cssBackgrounds: stringList(parsed.cssBackgrounds)
+      cssBackgrounds: stringList(parsed.cssBackgrounds),
+      ...(parsed.render ? { render: readRenderTally(parsed.render) } : {})
     };
   } catch {
     return emptyProgress(origin);

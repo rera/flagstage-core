@@ -1,7 +1,29 @@
+/**
+ * A request a page made to its own origin while it rendered, other than the
+ * page itself. `via` is why it counts: the browser's own label (`fetch`,
+ * `xhr`), a JSON response, or an API-looking path. The path has no query, which
+ * can carry tokens.
+ */
+export type RuntimeRequest = {
+  method: string;
+  path: string;
+  via: "fetch" | "xhr" | "json" | "api-path";
+};
+
+/**
+ * How one page was read. `rendered: false` is a page read without running its
+ * scripts because the browser could not render it; `reason` says why.
+ */
+export type PageRendering =
+  | { rendered: true; requests: RuntimeRequest[]; requestsOmitted?: number }
+  | { rendered: false; reason: string };
+
 export type Fetched = {
   status: number;
   body: Uint8Array;
   contentType: string;
+  /** Set by a fetch that renders pages. Absent when the page was read as the server sent it. */
+  rendering?: PageRendering;
 };
 
 export type PageFetch = (url: string) => Promise<Fetched | null>;
@@ -24,7 +46,41 @@ export type FidelityItem = {
   explanation?: string;
 };
 
+/** A request path from the import's pages, listed once however many pages made it. */
+export type RuntimeRequestSummary = RuntimeRequest & {
+  /** Pages that made this request. */
+  pages: number;
+  /** A few of those pages, to look at. */
+  samplePages: string[];
+};
+
+/**
+ * How pages were read, when a browser rendered them. Absent when none was
+ * asked to. Reporting only: the data these requests return is not captured.
+ * Every list is bounded, because this is stored whole on the import row; the
+ * counts stay exact.
+ */
+export type RenderReport = {
+  /** Pages the browser rendered with their scripts. */
+  rendered: number;
+  /** Pages read without scripts because rendering failed. Exact; `unrenderedPages` may list fewer. */
+  unrendered: number;
+  unrenderedPages: Array<{ path: string; reason: string }>;
+  /** Pages that asked their own origin for data at runtime, so they depend on live data. */
+  pagesWithRuntimeRequests: number;
+  /** Each distinct request, with how many pages made it. Limited to the most common first-seen paths. */
+  runtimeRequests: RuntimeRequestSummary[];
+  /** Requests left out of `runtimeRequests` because the list was full or a page made too many, counted once per page. */
+  runtimeRequestsOmitted?: number;
+};
+
 export type FidelityReport = {
+  /**
+   * Pages read without running their scripts because the browser could not
+   * render them, so content a script adds is missing. Absent unless a browser
+   * was used. `total` counts every such page.
+   */
+  unrendered?: { total: number; pages: FidelityItem[] };
   forms: FidelityItem[];
   plugins: FidelityItem[];
   missingAssets: string[];
@@ -96,6 +152,7 @@ export type ImportStats = {
   pagesDone?: number;
   pagesProcessed?: number;
   skipped?: SkippedPage[];
+  render?: RenderReport;
 };
 
 export type ImportResult = {
