@@ -29,6 +29,12 @@ export const MAX_IMPORT_MAX_PAGES = 1_000_000;
 /** Largest asset cap an import may use, from Admin settings, the environment, or the CLI. */
 export const MAX_IMPORT_MAX_ASSETS = 10_000_000;
 
+/** Milliseconds the public crawler leaves between two requests to the site it imports. */
+export const DEFAULT_IMPORT_HOST_INTERVAL_MS = 200;
+
+/** Longest interval `IMPORT_HOST_INTERVAL_MS` accepts. Zero turns the pacing off. */
+export const MAX_IMPORT_HOST_INTERVAL_MS = 60_000;
+
 /** Largest render concurrency the importer honors. Matches the browser renderer's own clamp. */
 export const MAX_IMPORT_RENDER_CONCURRENCY = 16;
 

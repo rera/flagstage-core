@@ -28,6 +28,7 @@ export type { PublishChecks } from "@flagstage/sitebuild";
 export { LIVE_SYNC_CONCURRENCY, readLiveState, syncLive, syncSiteLive } from "./live";
 export type { LiveState, LiveSync } from "./live";
 export {
+  ensureFinishedOutput,
   ensureOutput,
   ensureSourceLayout,
   materializeOutput,

@@ -298,6 +298,8 @@ export async function runImport(input: {
    */
   existingPlugins?: PluginsFile | string | null;
   fetchPage?: PageFetch;
+  /** Milliseconds between two requests to the imported site. Defaults to 200. See `ImportOptions`. */
+  hostIntervalMs?: number;
   /** Bedrock region for the decision model. The model id is not read from the environment. */
   region?: string;
 }): Promise<{ snapshotId?: string }> {
@@ -397,6 +399,7 @@ export async function runImport(input: {
         media: downloads,
         ...(renderPage ? { renderPage } : {}),
         ...(renderer?.crawlConcurrency ? { concurrency: renderer.crawlConcurrency } : {}),
+        ...(input.hostIntervalMs === undefined ? {} : { hostIntervalMs: input.hostIntervalMs }),
         sourceUrl: input.sourceUrl,
         appOrigin: input.appOrigin,
         siteId: input.siteId,

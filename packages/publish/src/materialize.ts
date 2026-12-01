@@ -234,6 +234,8 @@ export async function materializeOutput(input: {
       embedPages = stage.pending();
       await stage.finish();
     }
+    // A full build has read every page, so an empty map is a record that none is left.
+    embedPages ??= {};
     const uploads = new Map<string, string>();
     for (const [key, hash] of Object.entries(manifest.files)) {
       if (!stored.has(hash) && !uploads.has(hash)) uploads.set(hash, key);
@@ -270,7 +272,11 @@ type StoredIndex = {
   built: string;
   source: string | null;
   index: BuildIndex;
-  /** The pages of this build that still hold an embed link, so the next build from it can finish them. */
+  /**
+   * The pages of this build that still hold an embed link, so the next build
+   * from it can finish them. A build that read every page records it even when
+   * no page does. An index without it did not record what was left.
+   */
   embedPages?: Record<string, string[]>;
 };
 
@@ -356,7 +362,7 @@ async function storeBuild(
     built: fingerprint(manifest.files),
     source: sourceFingerprint(source),
     index,
-    ...(embedPages && Object.keys(embedPages).length > 0 ? { embedPages } : {})
+    ...(embedPages ? { embedPages } : {})
   };
   await store.put(
     buildIndexKey(storagePrefix),
@@ -433,6 +439,29 @@ async function incrementalBuild(input: {
     plugins: { site: { siteId: input.siteId, appOrigin: process.env.APP_URL } }
   });
   return built && { ...built, embedPages: stored.embedPages };
+}
+
+/**
+ * Whether the stored build of this snapshot is known to have left no embed as
+ * a link: its record of the pages that still hold one exists, describes the
+ * output that is stored now, and is empty.
+ */
+async function leftNoEmbedLinks(
+  store: BlobStore,
+  storagePrefix: string,
+  output: OutputManifest
+): Promise<boolean> {
+  const object = await store.get(buildIndexKey(storagePrefix));
+  if (!object) return false;
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(object.body)) as Partial<StoredIndex>;
+    if (parsed.built !== fingerprint(output.files)) return false;
+    const pages = parsed.embedPages;
+    if (!pages || typeof pages !== "object" || Array.isArray(pages)) return false;
+    return Object.values(pages).every((urls) => Array.isArray(urls) && urls.length === 0);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -651,4 +680,27 @@ async function downloadOutput(
       writeFileSync(abs, object.body);
     }
   );
+}
+
+/**
+ * Like {@link ensureOutput}, for a snapshot about to go live for the first
+ * time: an existing build is kept only when it left no embed as a link. One
+ * that did, or that did not record what it left, is built again, which asks
+ * the services about those addresses once more. Embeds are the only thing a
+ * second build of the same source can change.
+ */
+export async function ensureFinishedOutput(input: {
+  store: BlobStore;
+  siteId: string;
+  storagePrefix: string;
+  previousStoragePrefix?: string | null;
+}): Promise<OutputManifest> {
+  const existing = await readOutputManifest(input.store, input.storagePrefix);
+  if (existing && (await leftNoEmbedLinks(input.store, input.storagePrefix, existing))) {
+    return existing;
+  }
+  await materializeOutput(input);
+  const built = await readOutputManifest(input.store, input.storagePrefix);
+  if (!built) throw new Error("The snapshot could not be built.");
+  return built;
 }

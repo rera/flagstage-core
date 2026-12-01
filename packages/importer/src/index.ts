@@ -12,6 +12,7 @@ export {
   MAX_RENDER_CONCURRENCY,
   openBrowserFetch,
   resolveRenderConcurrency,
+  resolveRenderIdleTimeout,
   type BrowserFetch,
   type BrowserFetchOptions,
   type BrowserFetchStats
@@ -25,7 +26,11 @@ export {
   type RenderOptions,
   type Renderer
 } from "./render";
-export { capOverridesFromConfig, renderOptionsFromConfig } from "./from-config";
+export {
+  capOverridesFromConfig,
+  hostIntervalFromConfig,
+  renderOptionsFromConfig
+} from "./from-config";
 export { startGuardProxy, type GuardProxy, type GuardProxyOptions } from "./guard-proxy";
 export { defaultFetch } from "./fetch-page";
 export { isPrivateAddress, publicFetch } from "./public-fetch";

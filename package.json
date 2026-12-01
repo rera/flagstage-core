@@ -27,6 +27,7 @@
     "typecheck": "pnpm -r --if-present run typecheck",
     "test": "vitest run",
     "test:watch": "vitest",
+    "bench:import-scale": "tsx packages/importer/bench/import-scale.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "db:migrate": "pnpm --filter @flagstage/db migrate",
