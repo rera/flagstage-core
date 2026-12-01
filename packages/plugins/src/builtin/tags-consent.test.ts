@@ -38,7 +38,12 @@ function visit(input: {
   hostname?: string;
   stored?: Record<string, boolean>;
   globals?: Record<string, unknown>;
+  /** Hold what the browser would run when idle, or after a timeout, until `flush` is called. */
+  idle?: "callback" | "timer";
+  /** Make the imports of modules whose file name has this text finish after a turn of the event loop, as a slow fetch does. */
+  slowImports?: string;
 }) {
+  const waiting: Array<() => void> = [];
   const listeners = new Map<string, Listener[]>();
   const added: string[] = [];
   const store: Record<string, string> = input.stored
@@ -64,6 +69,9 @@ function visit(input: {
     ...target,
     location: { hostname: input.hostname ?? "www.example.com" },
     console,
+    ...(input.idle === "callback"
+      ? { requestIdleCallback: (fn: () => void) => void waiting.push(fn) }
+      : {}),
     ...input.globals
   };
   window.document = {
@@ -93,7 +101,8 @@ function visit(input: {
       setItem: (key: string, value: string) => void (store[key] = value)
     },
     encodeURIComponent,
-    setTimeout: (fn: () => void) => fn()
+    requestIdleCallback: window.requestIdleCallback,
+    setTimeout: (fn: () => void) => (input.idle === "timer" ? void waiting.push(fn) : fn())
   });
   (context as Record<string, unknown>).__import = (src: string) => {
     const body = input.files.get(src.slice(1));
@@ -101,7 +110,10 @@ function visit(input: {
     const run = vm.runInContext(`(${body.replace("export default", "")})`, context) as (
       ...args: unknown[]
     ) => void;
-    return Promise.resolve({ default: run });
+    const loaded = { default: run };
+    return input.slowImports && src.includes(input.slowImports)
+      ? new Promise((resolve) => setImmediate(() => resolve(loaded)))
+      : Promise.resolve(loaded);
   };
   for (const script of input.out.matchAll(
     /<script data-flagstage-tags="[^"]*">([\s\S]*?)<\/script>/g
@@ -124,7 +136,8 @@ function visit(input: {
         flagstage: { consent: { set(choices: object): void; get(): Record<string, boolean> } };
       }
     ).flagstage.consent;
-  return { window, added, dataLayer, settle, consent, store, fire: target.dispatchEvent };
+  const flush = () => waiting.splice(0).forEach((fn) => fn());
+  return { window, added, dataLayer, settle, consent, store, flush, fire: target.dispatchEvent };
 }
 
 const SIGNALS = (analytics: string, ad: string) => ({
@@ -303,6 +316,48 @@ describe("a consent platform", () => {
   });
 });
 
+describe("an idle tag", () => {
+  const settings = {
+    consentMode: "opt-out",
+    consentPlatform: "onetrust",
+    customTags: [{ id: "chat", src: "https://chat.example.com/w.js", when: "idle" }]
+  };
+
+  for (const idle of ["callback", "timer"] as const) {
+    it(`waits for the consent platform's decline when it is started by the ${idle}`, async () => {
+      const { page, files } = build(settings);
+      const view = visit({
+        out: page("index.html", PAGE),
+        files: files(),
+        globals: { OnetrustActiveGroups: ",C0001," },
+        idle,
+        slowImports: "consent-platform"
+      });
+      view.flush();
+      await view.settle();
+      view.flush();
+      await view.settle();
+      expect(view.added).toEqual([]);
+    });
+
+    it(`runs once the platform has applied a grant, started by the ${idle}`, async () => {
+      const { page, files } = build(settings);
+      const view = visit({
+        out: page("index.html", PAGE),
+        files: files(),
+        globals: { OnetrustActiveGroups: ",C0001,C0004," },
+        idle,
+        slowImports: "consent-platform"
+      });
+      view.flush();
+      await view.settle();
+      view.flush();
+      await view.settle();
+      expect(view.added).toEqual(["head:https://chat.example.com/w.js"]);
+    });
+  }
+});
+
 describe("no tag runs on a host it is not for", () => {
   const settings = { ga4MeasurementId: "G-ABC1234567", consentMode: "opt-out" };
   const visitAt = async (hostname: string, extra: Record<string, unknown> = {}) => {
@@ -315,15 +370,15 @@ describe("no tag runs on a host it is not for", () => {
   it("skips the editor's preview host, even when consent is granted by default", async () => {
     expect(await visitAt("www.example.com")).toHaveLength(1);
     expect(await visitAt("app.example.net")).toEqual([]);
+    expect(await visitAt("app.example.net.")).toEqual([]);
     expect(await visitAt("docs.localhost")).toHaveLength(1);
-    expect(await visitAt("app.example.net", { runOnPreview: true })).toHaveLength(1);
   });
 
   it("runs only on the live hosts when they are named", async () => {
     const live = { liveHosts: ["www.example.com"] };
     expect(await visitAt("www.example.com", live)).toHaveLength(1);
+    expect(await visitAt("www.example.com.", live)).toHaveLength(1);
     expect(await visitAt("d111.cdn.example.org", live)).toEqual([]);
-    expect(await visitAt("app.example.net", { ...live, runOnPreview: true })).toHaveLength(1);
   });
 });
 

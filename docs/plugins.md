@@ -598,10 +598,7 @@ The build decides path, type, and collection while it writes each page. A tag th
 
 #### Environments
 
-Preview traffic should not reach production analytics, so tags do not run on the host that serves the editor's previews and drafts (the host of the app's address). Two settings change that:
-
-- `liveHosts` lists the hosts where tags run, one per line, such as `www.example.com`. When it is set, tags run on those hosts only. `www.example.com` and `example.com` are different hosts, so list both when the site answers on both. Leave it empty to run on every host except the ones above. Discovery does not set it, because the address a site was imported from is not always where it goes live.
-- `runOnPreview` lets tags run on the editor's previews and drafts, so a tag can be tried before the site is live. With `liveHosts` set, the live hosts and the preview host are allowed.
+Preview traffic should not reach production analytics, so tags do not run on the host that serves the editor's previews and drafts (the host of the app's address). The `liveHosts` setting limits them further. It lists the hosts where tags run, one per line, such as `www.example.com`. When it is set, tags run on those hosts only. `www.example.com` and `example.com` are different hosts, so list both when the site answers on both. Leave it empty to run on every host except the ones above. Discovery does not set it, because the address a site was imported from is not always where it goes live.
 
 The loader checks the host, so the same snapshot is right on every host it is served from.
 

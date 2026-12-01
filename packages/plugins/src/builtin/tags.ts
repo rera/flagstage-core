@@ -153,12 +153,6 @@ const settingsSchema = z
       .default([])
       .describe(
         "Hosts where tags run, one per line, such as www.example.com. Leave it empty to run on every host except the editor's previews and drafts."
-      ),
-    runOnPreview: z
-      .boolean()
-      .default(false)
-      .describe(
-        "Run tags on the editor's previews and drafts, so they can be tried before the site is live. Off keeps preview visits out of your analytics."
       )
   })
   .superRefine((value, ctx) => {
@@ -358,15 +352,12 @@ function hostOf(origin: string | undefined): string | null {
 
 /**
  * Where tags may run at all. The app's own host serves the editor's previews
- * and drafts, so it is left out unless the site opts in. `liveHosts` limits
+ * and drafts, so it is left out. `liveHosts` limits
  * tags to the hosts it names.
  */
 function environmentRule(settings: Settings, site: SiteInfo): HostRule | null {
   const app = hostOf(site.appOrigin);
   const live = settings.liveHosts.map((host) => host.toLowerCase());
-  if (settings.runOnPreview) {
-    return live.length > 0 ? { in: app ? [...live, app] : live } : null;
-  }
   if (!app && live.length === 0) return null;
   return { ...(app ? { out: [app] } : {}), ...(live.length > 0 ? { in: live } : {}) };
 }
@@ -620,7 +611,7 @@ export const tagsPlugin = registerPlugin({
           "- To add one, use the Tags tool with the platform and its id. Other tags go in the plugin's custom tags, with a consent category.",
           "- Analytics and marketing tags run only after the visitor agrees. Do not add a tag to the necessary category unless the site owner says it is needed to run the site.",
           "- Scripts found when a site was imported are custom tags that start off. Do not turn one on until the site owner has reviewed it.",
-          "- A custom tag can be limited to some pages with conditions, and tags do not run on the editor's previews unless the site opts in."
+          "- A custom tag can be limited to some pages with conditions, and tags do not run on the editor's previews."
         ].join("\n")
       }
     ]

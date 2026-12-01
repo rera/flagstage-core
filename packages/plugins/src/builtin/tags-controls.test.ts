@@ -47,7 +47,6 @@ describe("settings written before these controls existed", () => {
       googleConsentMode: false,
       consentPlatform: "",
       liveHosts: [],
-      runOnPreview: false,
       platformConditions: {}
     });
     expect(old.customTags[0]).toMatchObject({
@@ -256,13 +255,6 @@ describe("environments", () => {
         out: ["app.example.net"],
         in: ["www.example.com", "example.com"]
       }
-    ]);
-  });
-
-  it("opts in to previews, which opens every host unless live hosts are named", () => {
-    expect(rules({ runOnPreview: true })).toBeUndefined();
-    expect(rules({ runOnPreview: true, liveHosts: ["www.example.com"] })).toEqual([
-      { in: ["www.example.com", "app.example.net"] }
     ]);
   });
 

@@ -42,7 +42,7 @@ export const LOADER_SOURCE = `(function () {
   var stored = {};
   try { stored = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { stored = {}; }
   var started = {};
-  var host = String(window.location && window.location.hostname || "").toLowerCase();
+  var host = String(window.location && window.location.hostname || "").toLowerCase().replace(/\\.$/, "");
   var scope = null;
   function glob(pattern, text) {
     var parts = pattern.toLowerCase().split("*");
@@ -147,8 +147,8 @@ export const LOADER_SOURCE = `(function () {
       if (started[entry.id] || !granted(entry.consent) || !eligible(entry)) return;
       if (entry.when === "visible") whenVisible(entry);
       else if (entry.when === "idle") {
-        if (window.requestIdleCallback) requestIdleCallback(function () { run(entry); });
-        else setTimeout(function () { run(entry); }, 200);
+        if (window.requestIdleCallback) requestIdleCallback(function () { queue(entry); });
+        else setTimeout(function () { queue(entry); }, 200);
       } else queue(entry);
     });
   }
