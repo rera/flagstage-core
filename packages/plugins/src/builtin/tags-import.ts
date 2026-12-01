@@ -1,4 +1,4 @@
-import { readAttributes } from "../facts";
+import { publicUrl, readAttributes } from "../facts";
 import type { Claim } from "../types";
 import { normalizePath } from "./tags-conditions";
 import { PATH_PATTERN } from "./tags-rules";
@@ -219,7 +219,10 @@ export function customTagFrom(
   const host = inlineHost(inline, base);
   if (!host) return null;
   const tag = { inline, ...withAttrs };
-  const perPage = pagePath === undefined ? null : pageTemplate(inline, pagePath, base);
+  const perPage =
+    pagePath === undefined
+      ? null
+      : pageTemplate(inline, pagePath, new URL(sourceUrl as string).origin);
   return {
     id: tagId(host, tag),
     name: host,
@@ -232,46 +235,32 @@ export function customTagFrom(
 
 const URL_MARK = "\u0000page-url\u0000";
 const PATH_MARK = "\u0000page-path\u0000";
+/** The page's path in the form the build gives it: `/x`, `/x/`, and `/x/index.html` are all `/x/`. */
+const PAGE_PATH =
+  'window.location.pathname.replace(/\\/index\\.html?$/i,"/").replace(/\\/([^/.]+)$/,"/$1/")';
 /** What each mark becomes once snippets are collapsed: the page's address as the visitor's browser has it. */
 const MARK_CODE: Array<[string, string]> = [
-  [URL_MARK, "(window.location.origin+window.location.pathname)"],
-  [PATH_MARK, "window.location.pathname"]
+  [URL_MARK, `(window.location.origin+${PAGE_PATH})`],
+  [PATH_MARK, `(${PAGE_PATH})`]
 ];
 
-function decoded(path: string): string {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
+/**
+ * Whether a string is the page's own address, written exactly as the source
+ * site serves it: its public path, or its public path on the site's own
+ * origin. Anything else is not the page's own, such as a query, a fragment,
+ * another host, another spelling of the path, or the home page (which every
+ * page links to).
+ */
+function ownAddress(value: string, publicPath: string, origin: string): "url" | "path" | null {
+  if (normalizePath(publicPath) === "/") return null;
+  if (value === publicPath) return "path";
+  return value === origin + publicPath ? "url" : null;
 }
 
-/**
- * Whether a string is the page's own address, as a full address on the site's
- * own host or as a path. It has to name this page and nothing more: a query,
- * a fragment, another page, another host, or the home page (which every page
- * links to) is not the page's own.
- */
-function ownAddress(value: string, page: string, base: string): "url" | "path" | null {
-  if (value === "" || /[\s?#\\]/.test(value)) return null;
-  let kind: "url" | "path";
-  let url: URL;
-  try {
-    if (/^\/(?!\/)/.test(value)) {
-      kind = "path";
-      url = new URL(value, "https://page.invalid");
-    } else if (/^(?:https?:)?\/\//i.test(value)) {
-      kind = "url";
-      url = new URL(value.startsWith("//") ? `https:${value}` : value);
-      if (!ownHost(url.hostname.toLowerCase(), base)) return null;
-    } else {
-      return null;
-    }
-  } catch {
-    return null;
-  }
-  const path = normalizePath(decoded(url.pathname));
-  return path !== "/" && path === page ? kind : null;
+/** A string that names a property, as in `{ "/x/": 1 }`, is not a value. */
+function isObjectKey(code: string, start: number, end: number): boolean {
+  const before = code.slice(0, start).trimEnd().slice(-1);
+  return (before === "{" || before === ",") && code.slice(end).trimStart().startsWith(":");
 }
 
 /**
@@ -283,9 +272,10 @@ function ownAddress(value: string, page: string, base: string): "url" | "path" |
 function pageTemplate(
   code: string,
   pagePath: string,
-  base: string
+  origin: string
 ): { path: string; template: string } | null {
-  const page = normalizePath(decoded(`/${pagePath}`));
+  const publicPath = publicUrl(pagePath);
+  const page = normalizePath(publicPath);
   if (page === "/") return null;
   let out = "";
   let from = 0;
@@ -308,7 +298,9 @@ function pageTemplate(
         end += code[end] === "\\" ? 2 : 1;
       }
       if (end >= code.length) return null;
-      const kind = ownAddress(code.slice(at + 1, end), page, base);
+      const kind = isObjectKey(code, at, end + 1)
+        ? null
+        : ownAddress(code.slice(at + 1, end), publicPath, origin);
       if (kind) {
         out += code.slice(from, at) + (kind === "url" ? URL_MARK : PATH_MARK);
         from = end + 1;
@@ -337,6 +329,32 @@ export function unlivePlaces(html: string): Array<[number, number]> {
     }
   }
   return places;
+}
+
+const QUOTED_ADDRESS =
+  /(?<=['"])(?:https?:)?\/\/[a-z0-9][a-z0-9.-]*\.[a-z]{2,}(?::\d+)?[^'"\s\\)]*/gi;
+
+/**
+ * The third-party address a loader snippet that was not made a tag works
+ * from, or undefined when it loads only first-party files. The snippet builds
+ * the script's `src` in a way the import cannot read, such as joining an
+ * address passed in as an argument, so the first third-party address in its
+ * code is the best answer for a person to review.
+ */
+function unreadableLoaderAddress(code: string, base: string): string | undefined {
+  const sources = assignedSources(code);
+  const places = sources ?? [];
+  const resolved = places.find((source) => {
+    const host = ADDRESS_HOST.exec(source)?.[1]?.toLowerCase();
+    return host !== undefined && thirdParty(host, base);
+  });
+  if (resolved) return resolved;
+  if (sources !== null) return undefined;
+  for (const match of code.matchAll(QUOTED_ADDRESS)) {
+    const host = ADDRESS_HOST.exec(match[0])?.[1]?.toLowerCase();
+    if (host && thirdParty(host, base)) return match[0];
+  }
+  return undefined;
 }
 
 export type SyncScript = { host: string; src: string; start: number; end: number };
@@ -371,8 +389,13 @@ export function syncThirdPartyScripts(html: string, sourceUrl: string | undefine
       address = src;
     } else {
       const code = element.slice(open[0].length).replace(SCRIPT_CLOSE, "");
-      if (!WRITES_DOCUMENT.test(code)) continue;
-      address = /<script\b[^>]*?\ssrc\s*=\s*\\?["']?((?:https?:)?\/\/[^"'\\\s>]+)/i.exec(code)?.[1];
+      if (WRITES_DOCUMENT.test(code)) {
+        address = /<script\b[^>]*?\ssrc\s*=\s*\\?["']?((?:https?:)?\/\/[^"'\\\s>]+)/i.exec(
+          code
+        )?.[1];
+      } else if (LOADS_SCRIPT.test(code) && inlineHost(code, base) === null) {
+        address = unreadableLoaderAddress(code, base);
+      }
     }
     const host = address ? ADDRESS_HOST.exec(address)?.[1]?.toLowerCase() : undefined;
     if (!address || !host || !thirdParty(host, base)) continue;
@@ -428,10 +451,16 @@ export function collectCustomTags(claims: readonly Claim[]): FoundTag[] {
     group.paths.add(tag.perPage.path);
     groups.set(key, group);
   }
+  const plainKeys = new Set(
+    lists
+      .flat()
+      .filter((tag) => !tag.perPage)
+      .map((tag) => tagKey(tag))
+  );
   const collapsed = new Map<string, FoundTag>();
   for (const [key, { first, paths }] of groups) {
     const merged = collapse(first, [...paths].sort());
-    if (merged) collapsed.set(key, merged);
+    if (merged && !plainKeys.has(tagKey(merged))) collapsed.set(key, merged);
   }
 
   const seen = new Set<string>();

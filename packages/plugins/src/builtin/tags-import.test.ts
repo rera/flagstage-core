@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { PluginBuild } from "../build";
 import { discoverPlugins } from "../discover";
+import { getPlugin } from "../registry";
 import "../index";
 import { customTagFrom, syncThirdPartyScripts } from "./tags-import";
 
@@ -108,7 +109,9 @@ describe("per-page snippets", () => {
       order: 0,
       conditions: { include: { paths: ["/blog/post-1", "/blog/post-2", "/blog/post-3"] } }
     });
-    expect(custom[0]?.inline).toContain("page:(window.location.origin+window.location.pathname)");
+    expect(custom[0]?.inline).toContain(
+      "page:(window.location.origin+window.location.pathname.replace("
+    );
     expect(custom[0]?.inline).not.toContain("post-1");
     for (const path of ["blog/post-1/index.html", "blog/post-3/index.html"]) {
       expect(result.replaced.get(path)).not.toContain("comments.vendor.example");
@@ -118,11 +121,11 @@ describe("per-page snippets", () => {
   it("parameterize a path as the page's path, and give the same id on every run", () => {
     const pages = [1, 2].map((n) => ({
       path: `blog/post-${n}.html`,
-      html: `<body>${widget(`/blog/post-${n}`)}</body>`
+      html: `<body>${widget(`/blog/post-${n}.html`)}</body>`
     }));
     const first = tagsOf(find(pages));
     expect(first).toHaveLength(1);
-    expect(first[0]?.inline).toContain("page:window.location.pathname");
+    expect(first[0]?.inline).toContain("page:(window.location.pathname.replace(");
     expect(first[0]?.conditions.include.paths).toEqual(["/blog/post-1", "/blog/post-2"]);
     expect(tagsOf(find([...pages].reverse()))[0]?.id).toBe(first[0]?.id);
   });
@@ -155,6 +158,85 @@ describe("per-page snippets", () => {
       document: { createElement: () => ({}), body: { appendChild: () => undefined } }
     });
     expect(window.comments_config?.page).toBe("https://new.example.org/blog/post-2/");
+  });
+
+  it("do not collapse on another subdomain of the site's domain, or another spelling of the path", () => {
+    for (const url of [
+      (n: number) => `https://static.example.com/blog/post-${n}/`,
+      (n: number) => `http://www.example.com/blog/post-${n}/`,
+      (n: number) => `/blog/post-${n}`,
+      (n: number) => `/blog/post-${n}/index.html`
+    ]) {
+      expect(tagsOf(find([post(1, url(1)), post(2, url(2))]))).toHaveLength(2);
+    }
+  });
+
+  it("read /x, /x/, and /x/index.html as the same page at run time", () => {
+    const custom = tagsOf(find([post(1, "/blog/post-1/"), post(2, "/blog/post-2/")]));
+    const code = String(custom[0]?.inline);
+    const read = (pathname: string) => {
+      const window: { location: object; comments_config?: { page: string } } = {
+        location: { origin: "https://new.example.org", pathname }
+      };
+      vm.runInNewContext(code, {
+        window,
+        document: { createElement: () => ({}), body: { appendChild: () => undefined } }
+      });
+      return window.comments_config?.page;
+    };
+    const expected = "/blog/post-2/";
+    for (const pathname of ["/blog/post-2", "/blog/post-2/", "/blog/post-2/index.html"]) {
+      expect(read(pathname)).toBe(expected);
+    }
+  });
+
+  it("match a percent-encoded path as the build writes it", () => {
+    const encoded = (n: number) => ({
+      path: `caf%C3%A9-${n}/index.html`,
+      html: `<body>${widget(`/caf%C3%A9-${n}/`)}</body>`
+    });
+    const custom = tagsOf(find([encoded(1), encoded(2)]));
+    expect(custom).toHaveLength(1);
+    expect(custom[0]?.conditions.include.paths).toEqual(["/caf%C3%A9-1", "/caf%C3%A9-2"]);
+    const decodedForm = (n: number) => ({
+      path: `caf%C3%A9-${n}/index.html`,
+      html: `<body>${widget(`/café-${n}/`)}</body>`
+    });
+    expect(tagsOf(find([decodedForm(1), decodedForm(2)]))).toHaveLength(2);
+  });
+
+  it("never throw on an id that a collapsed tag shares with a plain one", () => {
+    const post = (n: number) => ({
+      path: `blog/post-${n}/index.html`,
+      html: `<body>${widget(`/blog/post-${n}/`)}</body>`
+    });
+    const result = find([post(1), post(2)]);
+    const [collapsed] = tagsOf(result);
+    const plain = {
+      path: "plain.html",
+      html: `<body><script>${collapsed?.inline}</script></body>`
+    };
+    const again = find([post(1), post(2), plain]);
+    const custom = tagsOf(again);
+    expect(custom).toHaveLength(3);
+    expect(new Set(custom.map((tag) => tag.id)).size).toBe(custom.length);
+    expect(custom.every((tag) => tag.conditions === undefined)).toBe(true);
+    expect(() =>
+      getPlugin("tags")!.settings.parse(again.config.plugins.tags?.settings ?? {})
+    ).not.toThrow();
+  });
+
+  it("leave a string that is an object key alone", () => {
+    const keyed = (n: number) => ({
+      path: `blog/post-${n}/index.html`,
+      html: `<body><script>window.cfg={'/blog/post-${n}/':1,other:'/blog/post-${n}/'};(function(){var s=document.createElement('script');s.src='https://comments.vendor.example/embed.js';document.body.appendChild(s)})()</script></body>`
+    });
+    expect(tagsOf(find([keyed(1), keyed(2)]))).toHaveLength(2);
+    const loose = (n: number) => ({
+      path: `blog/post-${n}/index.html`,
+      html: `<body><script>window.cfg={other:'/blog/post-${n}/'};(function(){var s=document.createElement('script');s.src='https://comments.vendor.example/embed.js';document.body.appendChild(s)})()</script></body>`
+    });
+    expect(tagsOf(find([loose(1), loose(2)]))).toHaveLength(1);
   });
 
   it("stay separate tags when anything but the page's own address differs", () => {
@@ -272,6 +354,21 @@ describe("scripts that load in place from a third party", () => {
         `<script>document.write('<script src="https://ads.vendor.example/a.js"><\\/script>');</script>`
       )
     ).toEqual(["https://ads.vendor.example/a.js"]);
+  });
+
+  it("lists a loader snippet whose script address is passed in as an argument", () => {
+    const hotjar =
+      "<script>(function(h,o,t,j,a,r){h.hj=h.hj||function(){(h.hj.q=h.hj.q||[]).push(arguments)};a=o.getElementsByTagName('head')[0];r=o.createElement('script');r.async=1;r.src=t+h.id+j;a.appendChild(r);})(window,document,'https://static.vendor.example/c/hot-','.js?sv=6');</script>";
+    expect(found(hotjar)).toEqual(["https://static.vendor.example/c/hot-"]);
+    expect(customTagFrom(hotjar, SOURCE)).toBeNull();
+  });
+
+  it("leaves out a loader snippet that loads a first-party file and only mentions another address", () => {
+    expect(
+      found(
+        "<script>var s=document.createElement('script');s.src='/js/widget.js';document.head.appendChild(s);var docs='https://docs.vendor.example/guide/';</script>"
+      )
+    ).toEqual([]);
   });
 
   it("leaves out what is first-party, async, deferred, a module, a library, a consent manager, or not live", () => {
