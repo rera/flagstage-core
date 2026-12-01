@@ -6,7 +6,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { describe, expect, it } from "vitest";
 
-import { DEFAULT_DECISION_MODEL_ID } from "@flagstage/config";
+import { DEFAULT_DECISION_MODEL_ID, effectiveHostIntervalMs } from "@flagstage/config";
 import type { Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
 
@@ -50,7 +50,7 @@ const defaults = {
   maxPages: 5000,
   maxAssets: 20000,
   disabledImporters: [] as string[],
-  hostIntervalMs: 200,
+  hostIntervalMs: null,
   importTaskCpu: null,
   importTaskMemory: null,
   importRenderConcurrency: null,
@@ -88,7 +88,7 @@ describe("importer settings", () => {
         maxPages: 5000,
         maxAssets: 20000,
         disabledImporters: [],
-        hostIntervalMs: 200,
+        hostIntervalMs: null,
         importTaskCpu: null,
         importTaskMemory: null,
         importRenderConcurrency: null,
@@ -166,6 +166,38 @@ describe("importer settings", () => {
 
       const max = await updateImporterSettings(db, admin, { hostIntervalMs: 60_000 });
       expect(max.hostIntervalMs).toBe(60_000);
+
+      const cleared = await updateImporterSettings(db, admin, { hostIntervalMs: null });
+      expect(cleared.hostIntervalMs).toBeNull();
+      expect(await getImporterSettings(db)).toEqual(cleared);
+    } finally {
+      await client.close();
+    }
+  });
+
+  it("stores NULL until an admin types a value, whatever else is saved", async () => {
+    const { db, client } = await database();
+    try {
+      const stored = async () =>
+        (
+          await client.query<{ host_interval_ms: number | null }>(
+            "SELECT host_interval_ms FROM importer_settings WHERE id = 'platform'"
+          )
+        ).rows[0]?.host_interval_ms;
+      await updateImporterSettings(db, admin, { maxPages: 99 });
+      expect(await stored()).toBeNull();
+      await updateImporterSettings(db, admin, { disabledImporters: ["public-site"] });
+      expect(await stored()).toBeNull();
+      const blank = await getImporterSettings(db);
+      expect(blank.hostIntervalMs).toBeNull();
+      expect(effectiveHostIntervalMs(blank)).toBe(200);
+
+      await updateImporterSettings(db, admin, { hostIntervalMs: 0 });
+      expect(await stored()).toBe(0);
+      await updateImporterSettings(db, admin, { maxAssets: 5 });
+      expect(await stored()).toBe(0);
+      await updateImporterSettings(db, admin, { hostIntervalMs: null });
+      expect(await stored()).toBeNull();
     } finally {
       await client.close();
     }
@@ -177,7 +209,9 @@ describe("importer settings", () => {
       await client.exec(
         `INSERT INTO importer_settings (id, decision_model, decision_enabled, decision_confidence_threshold, max_pages, max_assets) VALUES ('platform', '{"provider":"bedrock","modelId":"m"}'::jsonb, true, 0.6, 10, 20)`
       );
-      expect((await getImporterSettings(db)).hostIntervalMs).toBe(200);
+      const legacy = await getImporterSettings(db);
+      expect(legacy.hostIntervalMs).toBeNull();
+      expect(effectiveHostIntervalMs(legacy)).toBe(200);
     } finally {
       await client.close();
     }

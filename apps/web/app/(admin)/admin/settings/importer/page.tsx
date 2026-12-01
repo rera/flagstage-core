@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 
 import {
   DEFAULT_DECISION_MODEL_ID,
+  DEFAULT_IMPORT_HOST_INTERVAL_MS,
   FARGATE_TASK_SIZES,
   MAX_IMPORT_HOST_INTERVAL_MS,
   MAX_IMPORT_RENDER_CONCURRENCY,
@@ -198,9 +199,9 @@ export default async function ImporterSettingsPage({
             min={0}
             max={MAX_IMPORT_HOST_INTERVAL_MS}
             step={1}
-            required
-            defaultValue={settings.hostIntervalMs}
-            hint="Shared by all render workers. 200 means at most 5 requests a second. 0 turns pacing off, so use it only for a site you run."
+            placeholder={String(DEFAULT_IMPORT_HOST_INTERVAL_MS)}
+            defaultValue={settings.hostIntervalMs ?? ""}
+            hint="Shared by all render workers. Leave blank for the default, 200, which is at most 5 requests a second. 0 turns pacing off, so use it only for a site you run."
           />
         </SettingsSection>
         <div className="flex justify-end">

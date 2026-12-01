@@ -128,14 +128,17 @@ describe("saving importer settings, including the import task size", () => {
     }
   });
 
-  it("sends a blank pause as a non-number so settings validation refuses it, never as 0", async () => {
+  it("sends a blank pause as null, which stores the default, never as 0", async () => {
     mocks.principal = { id: "admin", orgRole: "admin", memberships: [] };
     mocks.update.mockResolvedValue({});
     for (const blank of ["", "   "]) {
       mocks.update.mockClear();
-      await outcome(submitted({ hostIntervalMs: blank }));
-      const sent = mocks.update.mock.calls[0]?.[2] as { hostIntervalMs: number };
-      expect(Number.isNaN(sent.hostIntervalMs)).toBe(true);
+      expect(await outcome(submitted({ hostIntervalMs: blank }))).toBe("/admin/settings/importer");
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.anything(),
+        mocks.principal,
+        expect.objectContaining({ hostIntervalMs: null })
+      );
     }
   });
 

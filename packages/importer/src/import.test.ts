@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { failureLogger } from "@flagstage/config";
 import { updateImporterSettings, type Principal } from "@flagstage/core";
 import { account, importRun, leadForm, site, siteRedirect, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
@@ -852,6 +853,8 @@ describe("site import", () => {
     await applyMigrations(client);
     const db = drizzle(client, { schema: fullSchema }) as unknown as Database;
     const seen: Array<number | undefined> = [];
+    const log = failureLogger("import-test");
+    const logged = vi.spyOn(log, "info");
     const store = memoryStore();
     registerImporter({
       id: "interval-probe",
@@ -911,11 +914,22 @@ describe("site import", () => {
         appOrigin: "[REDACTED]",
         caps: { maxDepth: 4 },
         source: "interval-probe",
+        log,
         ...(hostIntervalMs === undefined ? {} : { hostIntervalMs })
       });
       expect(finished.snapshotId).toBeTruthy();
     }
     expect(seen).toEqual([200, 750, 0, 0, 1500]);
+    const capsLines = logged.mock.calls
+      .filter(([, message]) => message === "import caps")
+      .map(([fields]) => fields as { hostIntervalMs: number; hostIntervalFrom: string });
+    expect(capsLines.map((line) => [line.hostIntervalMs, line.hostIntervalFrom])).toEqual([
+      [200, "settings"],
+      [750, "settings"],
+      [0, "settings"],
+      [0, "override"],
+      [1500, "override"]
+    ]);
     await client.close();
   });
 });
