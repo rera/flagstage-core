@@ -28,6 +28,7 @@ export type { PublishChecks } from "@flagstage/sitebuild";
 export { LIVE_SYNC_CONCURRENCY, readLiveState, syncLive, syncSiteLive } from "./live";
 export type { LiveState, LiveSync } from "./live";
 export {
+  ensureFinishedOutput,
   ensureOutput,
   ensureSourceLayout,
   materializeOutput,
@@ -40,14 +41,20 @@ export {
   PUBLISH_KINDS,
   PUBLISH_PLAN,
   PUBLISH_STALE_MS,
+  PublishAborted,
   PublishFailure,
+  activePublishRun,
   createStepRunner,
+  displayedSiteStatus,
   enqueuePublish,
   executePublishRun,
   failStalePublishRuns,
   finishPublishRun,
   isActivePublish,
+  isStaleGoLive,
   latestPublishRun,
+  readActivePublishRun,
+  retryOf,
   untimedSteps
 } from "./run";
 export type {

@@ -65,7 +65,7 @@ pnpm test
 pnpm build
 ```
 
-Unit tests do not call AWS. Adapters take a mocked client. Integration tests that need Postgres use PGlite or the compose database when `DATABASE_URL` is set.
+Unit tests do not call AWS. Adapters take a mocked client. Integration tests that need Postgres use PGlite or the compose database when `DATABASE_URL` is set. A test that needs two real connections, such as the lock order of a publish and a site delete, runs only when `TEST_DATABASE_URL` points at a server where the role may create databases. The test makes and drops its own database, and CI does not set the variable.
 
 ## CI
 
@@ -80,7 +80,7 @@ pnpm e2e
 
 `pnpm format:check` is not in that workflow. It currently fails on `main`.
 
-`pnpm e2e` is the browser suite. With Docker, and with `DATABASE_URL` unset, it starts Postgres on port 54329. Point `DATABASE_URL` at a Postgres you already have to skip that. The suite uses Chromium.
+`pnpm e2e` is the browser suite. With Docker, and with `DATABASE_URL` unset, it starts Postgres on port 54329. Point `DATABASE_URL` at a Postgres you already have to skip that. The suite uses Chromium. The suite runs the web app in development mode, hides Next's development overlay, and stops the app and its helper servers when the runner exits, including when the runner is killed.
 
 ## Names in the repository
 

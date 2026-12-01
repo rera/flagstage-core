@@ -85,6 +85,11 @@ export default async function SiteSettingsPage({
               An import is still running. Delete the site after it finishes.
             </p>
           ) : null}
+          {query.delete === "publishing" ? (
+            <p className="text-sm text-destructive">
+              A publish is still running. Delete the site after it finishes.
+            </p>
+          ) : null}
           <DeleteSiteForm siteId={found.id} siteName={found.name} />
         </SettingsSection>
       ) : null}

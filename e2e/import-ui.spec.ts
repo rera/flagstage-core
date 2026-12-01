@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 const wordpress = `http://127.0.0.1:${process.env.E2E_WP_PORT ?? "4001"}/`;
 

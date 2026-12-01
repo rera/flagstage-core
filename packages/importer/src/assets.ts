@@ -96,6 +96,8 @@ function describe(file: CapturedFile): AssetFile {
 function mediaKindOf(path: string): MediaKind | null {
   if (/\.html?$/i.test(path)) return "html";
   if (/\.css$/i.test(path)) return "css";
+  if (/\.(?:xml|rss|atom)$/i.test(path)) return "xml";
+  if (/\.webmanifest$/i.test(path)) return "manifest";
   return null;
 }
 
@@ -167,6 +169,7 @@ export async function rehostAssets(
   await mapLimited(keys, async (key) => {
     outcomes.set(key, await media.request(key));
   });
+  if (!options.media) media.close();
 
   let room = Math.max(0, options.maxAssets - result.assets.length);
   let downloaded = 0;
@@ -218,7 +221,9 @@ export async function rehostAssets(
     const text = texts.get(file.path);
     if (text === undefined) return file;
     const kind = mediaKindOf(file.path);
-    const next = rewriteNamed(kind ? mapMediaRefs(text, kind, rewriteRef) : text);
+    const next = rewriteNamed(
+      kind ? mapMediaRefs(text, kind, rewriteRef, { links: kind === "html" }) : text
+    );
     return next === text ? file : { ...file, body: encoder.encode(next) };
   };
 

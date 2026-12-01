@@ -31,7 +31,7 @@ export type ImportOptions = {
   urls?: readonly string[];
   /** Stream each captured file here instead of keeping every body on the result. */
   store?: BlobStore;
-  /** Key prefix for streamed files and `progress.json`. Resume reads this prefix. */
+  /** Key prefix for streamed files and progress segments. Resume reads this prefix. */
   capturePrefix?: string;
   fetchPage?: PageFetch;
   /**
@@ -42,6 +42,12 @@ export type ImportOptions = {
   renderPage?: PageFetch;
   /** Workers for one crawl. Clamped to 1–20. Defaults to 6. */
   concurrency?: number;
+  /**
+   * Milliseconds between two requests to the imported site, across all of the
+   * crawl's workers. Defaults to 200, so a crawl makes at most 5 requests a
+   * second however many workers it has. Zero turns the pacing off.
+   */
+  hostIntervalMs?: number;
   /**
    * Gets each page and stylesheet the crawl captures, right after it is read.
    * Media on other hosts is downloaded then, while a signed address is still

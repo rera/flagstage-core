@@ -4,6 +4,7 @@ import { contentTypeForKey } from "@flagstage/storage";
 
 import { isActiveContent } from "./asset-download";
 import { MediaDownloads, hostedPath, mediaClass, type MediaOptions } from "./media";
+import { PublicFetchTooLarge } from "./public-fetch";
 import type { Fetched } from "./types";
 
 function png(width: number, height: number, tag = 0, size = 34): Uint8Array {
@@ -216,15 +217,33 @@ describe("downloads", () => {
 
   it.each([
     ["text/html; charset=utf-8", "<p>hi</p>"],
-    ["image/svg+xml", "<svg/>"],
     ["application/pdf", "%PDF"],
     ["application/javascript", "alert(1)"],
-    ["application/octet-stream", "xx"],
     ["", "xx"]
   ])("refuses a response whose type is %s, and reports it", async (type, body) => {
     const { media } = session({ [A]: { body: new TextEncoder().encode(body), type } });
     const out = await media.request(A);
     expect(out).toMatchObject({ ok: false, report: true });
+  });
+
+  it.each([
+    ["image/svg+xml", "<svg/>"],
+    ["application/octet-stream", "xx"],
+    ["binary/octet-stream", "xx"]
+  ])(
+    "refuses a response whose type is %s without reporting it, because it still loads from its host",
+    async (type, body) => {
+      const { media } = session({ [A]: { body: new TextEncoder().encode(body), type } });
+      expect(await media.request(A)).toMatchObject({ ok: false, report: false });
+    }
+  );
+
+  it("keeps a font served as application/octet-stream from a host the site names", async () => {
+    const { media } = session(
+      { [A]: { body: new Uint8Array([1, 2]), type: "application/octet-stream" } },
+      { hosts: ["img.example.org"] }
+    );
+    expect(await media.request(A)).toMatchObject({ ok: true });
   });
 
   it("goes by the type the server sent, not the name in the address", async () => {
@@ -355,5 +374,70 @@ describe("limits", () => {
       reason: expect.stringMatching(/limit/)
     });
     expect(net.requests).toEqual([url("a"), url("b")]);
+  });
+});
+
+describe("limits and cancelling", () => {
+  const A = "https://img.example.org/a";
+  const B = "https://img.example.org/b";
+
+  it("hands the fetch a limit for each response type, before the body is read", async () => {
+    let limit: ((contentType: string) => number) | undefined;
+    const media = new MediaDownloads({
+      fetchPage: async (_url, request) => {
+        limit = request?.maxBytes;
+        return null;
+      },
+      maxAssets: 5,
+      maxFileBytes: 100,
+      maxMediaBytes: 1000
+    });
+    await media.request(A);
+    expect(limit?.("image/png")).toBe(100);
+    expect(limit?.("font/woff2")).toBe(100);
+    expect(limit?.("text/html")).toBe(100);
+    expect(limit?.("video/mp4")).toBe(1000);
+    expect(limit?.("audio/mpeg")).toBe(1000);
+  });
+
+  it("names the limit when the fetch refuses a body for its size", async () => {
+    const media = new MediaDownloads({
+      fetchPage: async () => {
+        throw new PublicFetchTooLarge(32 * 1024 * 1024);
+      },
+      maxAssets: 5
+    });
+    expect(await media.request(A)).toEqual({
+      ok: false,
+      reason: "The file is larger than the 32 MB limit.",
+      report: true
+    });
+  });
+
+  it("aborts what is in flight and starts nothing more once closed", async () => {
+    const started: string[] = [];
+    const signals: AbortSignal[] = [];
+    const media = new MediaDownloads({
+      concurrency: 1,
+      maxAssets: 5,
+      fetchPage: (url, request) => {
+        started.push(url);
+        if (request?.signal) signals.push(request.signal);
+        return new Promise((_resolve, reject) => {
+          request?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        });
+      }
+    });
+    const first = media.request(A);
+    const second = media.request(B);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(started).toEqual([A]);
+    media.close();
+    expect(signals[0]?.aborted).toBe(true);
+    expect(await first).toMatchObject({ ok: false });
+    expect(await second).toMatchObject({ ok: false });
+    expect(started).toEqual([A]);
+    expect(await media.request("https://img.example.org/c")).toMatchObject({ ok: false });
+    expect(started).toEqual([A]);
   });
 });

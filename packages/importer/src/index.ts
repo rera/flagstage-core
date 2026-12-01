@@ -12,6 +12,7 @@ export {
   MAX_RENDER_CONCURRENCY,
   openBrowserFetch,
   resolveRenderConcurrency,
+  resolveRenderIdleTimeout,
   type BrowserFetch,
   type BrowserFetchOptions,
   type BrowserFetchStats
@@ -25,7 +26,11 @@ export {
   type RenderOptions,
   type Renderer
 } from "./render";
-export { capOverridesFromConfig, renderOptionsFromConfig } from "./from-config";
+export {
+  capOverridesFromConfig,
+  hostIntervalFromConfig,
+  renderOptionsFromConfig
+} from "./from-config";
 export { startGuardProxy, type GuardProxy, type GuardProxyOptions } from "./guard-proxy";
 export { defaultFetch } from "./fetch-page";
 export { isPrivateAddress, publicFetch } from "./public-fetch";
@@ -78,6 +83,7 @@ export type {
 export { approveImport, storeImport } from "./persist";
 export { detectImporter, getImporter, listImporters, registerImporter } from "./registry";
 export { runImport } from "./run";
+export { RUN_PROGRESS_INTERVAL_MS, RUN_STALE_MS } from "./run-progress";
 export { isSealed, openSecret, sealSecret } from "./secrets";
 export type {
   CapturedFile,
@@ -88,7 +94,11 @@ export type {
   ImportStats,
   MappedForm,
   PageFetch,
+  PageRendering,
   RedirectRule,
+  RenderReport,
+  RuntimeRequest,
+  RuntimeRequestSummary,
   SkippedPage,
   SourceData
 } from "./types";

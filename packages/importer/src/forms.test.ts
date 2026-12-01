@@ -659,11 +659,17 @@ describe("form persist", () => {
       importRunId: "run-forms",
       result: crawled
     });
+    await db.insert(importRun).values({
+      id: "run-forms-again",
+      siteId: "site-forms",
+      sourceUrl: origin.origin,
+      status: "running"
+    });
     await storeImport({
       db,
       store,
       siteId: "site-forms",
-      importRunId: "run-forms",
+      importRunId: "run-forms-again",
       result: again
     });
     const rows = await db.select().from(leadForm).where(eq(leadForm.siteId, "site-forms"));

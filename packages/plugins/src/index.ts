@@ -48,6 +48,28 @@ export {
   type ParsedOrigin
 } from "./edge";
 export {
+  findBodyStart,
+  findHead,
+  findHeadOrBodyEnd,
+  findHeadStart,
+  headReadEnd,
+  findLastEndTag,
+  insertAt,
+  insertAtBodyStart,
+  insertAtHeadStart,
+  insertIntoDocument,
+  insertIntoHead,
+  insertIntoHeadOrCreate,
+  type HeadSpan
+} from "./head";
+export {
+  adapterModuleSource,
+  getConsentAdapter,
+  listConsentAdapters,
+  registerConsentAdapter,
+  type ConsentAdapter
+} from "./consent-adapters";
+export {
   LOADER_PATH,
   LOADER_SOURCE,
   LOADER_URL,

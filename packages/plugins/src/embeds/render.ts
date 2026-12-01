@@ -1,7 +1,8 @@
 import { escapeHtml, readAttributes } from "../facts";
+import { insertIntoHead } from "../head";
 
 import type { ResolvedEmbed } from "./oembed";
-import { playerAddress, providerById, providerForUrl } from "./providers";
+import { playerAddress, providerById, providerForUrl, visibleEmbedAddress } from "./providers";
 
 /** Marks the embed a build wrote before publish resolved it. */
 export const PENDING_ATTRIBUTE = 'data-embed="link"';
@@ -24,7 +25,7 @@ function linkText(url: string, title: string): string {
 
 /** A plain link, for an address the site did not allow to embed. */
 export function renderPlainLink(url: string, title: string): string {
-  return `<a class="fs-embed-link" href="${escapeHtml(url)}">${escapeHtml(linkText(url, title))}</a>`;
+  return `<a class="fs-embed-link" href="${escapeHtml(visibleEmbedAddress(url))}">${escapeHtml(linkText(url, title))}</a>`;
 }
 
 /**
@@ -93,7 +94,7 @@ export function renderResolved(
   const title = request.title || embed.title;
   const label = title || hostOf(request.url);
   const card =
-    `<a class="fs-embed-link" href="${escapeHtml(request.url)}">${thumbMarkup(thumbnail)}` +
+    `<a class="fs-embed-link" href="${escapeHtml(visibleEmbedAddress(request.url))}">${thumbMarkup(thumbnail)}` +
     `<span class="fs-embed-title">${escapeHtml(label)}</span>` +
     `<span class="fs-embed-provider">${escapeHtml(embed.provider.name)}</span></a>`;
   const player = embed.player;
@@ -157,8 +158,8 @@ const STYLE_MARKER = "data-flagstage-embed-style";
 export function injectEmbedStyle(html: string): string {
   if (html.includes(STYLE_MARKER)) return html;
   const tag = `<style ${STYLE_MARKER}>${EMBED_STYLE}</style>`;
-  const head = /<\/head\s*>/i.exec(html);
-  if (head) return `${html.slice(0, head.index)}${tag}\n${html.slice(head.index)}`;
+  const inHead = insertIntoHead(html, tag);
+  if (inHead !== null) return inHead;
   const first = html.indexOf('<div class="fs-embed"');
   return first === -1 ? html : `${html.slice(0, first)}${tag}${html.slice(first)}`;
 }

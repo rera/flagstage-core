@@ -6,6 +6,7 @@ import { analyticsStamp, withAnalytics } from "@flagstage/analytics";
 import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
 import {
+  ensureFinishedOutput,
   materializeOutput,
   notePublishChecks,
   reviewStoredPublish,
@@ -26,6 +27,7 @@ import {
 } from "@flagstage/storage";
 
 import { legacyFormPosts, type LegacyFormPost } from "./forms";
+import { RunSupersededError } from "./run-progress";
 import type { ImportResult } from "./types";
 
 const TEXT = new TextDecoder();
@@ -109,7 +111,7 @@ export async function storeImport(input: {
       })
       .onConflictDoNothing({ target: [leadForm.siteId, leadForm.formKey] });
   }
-  await input.db
+  const finished = await input.db
     .update(importRun)
     .set({
       status: "preview",
@@ -117,7 +119,10 @@ export async function storeImport(input: {
       fidelityReport: report,
       updatedAt: now
     })
-    .where(eq(importRun.id, input.importRunId));
+    .where(and(eq(importRun.id, input.importRunId), eq(importRun.status, "running")))
+    .returning({ id: importRun.id });
+  // A run that was replaced or deleted does not get to move the site to its own snapshot.
+  if (finished.length === 0) throw new RunSupersededError();
   await input.db
     .update(site)
     .set({ status: "preview", draftSnapshotId: snapshotId })
@@ -154,8 +159,12 @@ export async function approveImport(input: {
   const previous = previousId
     ? await input.db.select().from(snapshot).where(eq(snapshot.id, previousId)).limit(1)
     : [];
+  // The import already built this snapshot's output. Building it again reads
+  // and stitches every page a second time, which is minutes of CPU and over a
+  // gigabyte of heap on a site of 20,000 pages. It is built again only when
+  // that build left an embed as a link, so go live asks about it once more.
   await step("build-output", () =>
-    materializeOutput({
+    ensureFinishedOutput({
       store: input.store,
       siteId: input.siteId,
       storagePrefix,

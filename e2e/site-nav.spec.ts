@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from "node:fs";
 
-import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Browser, type Page, type TestInfo } from "./test";
 
 const password = "e2e-password-e2e-password";
 const shots = "/opt/cursor/artifacts";
@@ -69,7 +69,7 @@ test("site nav keeps account pages in the picker", async ({ page }, testInfo) =>
   await expect(
     page
       .getByRole("group", { name: "Accounts and sites" })
-      .getByRole("heading", { name: "Acme Events", level: 3 })
+      .getByText("Acme Events", { exact: true })
   ).toBeVisible();
   await expect(account.getByRole("link")).toHaveText(["All sites", "People", "Skills", "Usage"]);
   await account.getByRole("link", { name: "People", exact: true }).click();

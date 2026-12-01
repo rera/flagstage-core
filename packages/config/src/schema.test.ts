@@ -19,6 +19,7 @@ describe("loadConfig", () => {
     expect(config.IMPORT_MAX_DEPTH).toBe(6);
     expect(config.IMPORT_MAX_PAGES).toBeUndefined();
     expect(config.IMPORT_MAX_ASSETS).toBeUndefined();
+    expect(config.IMPORT_HOST_INTERVAL_MS).toBe(200);
     expect(config.IMPORT_RENDER).toBe("browser");
     expect(config.IMPORT_RENDER_CONCURRENCY).toBe(4);
     expect(config.IMPORT_RENDER_TIMEOUT_MS).toBe(10_000);
@@ -44,6 +45,27 @@ describe("loadConfig", () => {
     expect(config.IMPORT_RENDER_NO_SANDBOX).toBe(true);
     expect(loadConfig({ ...valid, IMPORT_MAX_PAGES: "" }).IMPORT_MAX_PAGES).toBeUndefined();
     expect(loadConfig({ ...valid, IMPORT_RENDER: "" }).IMPORT_RENDER).toBe("browser");
+  });
+
+  it("reads the pause between import requests, and refuses one outside 0 to 60000", () => {
+    expect(loadConfig({ ...valid, IMPORT_HOST_INTERVAL_MS: "50" }).IMPORT_HOST_INTERVAL_MS).toBe(
+      50
+    );
+    expect(loadConfig({ ...valid, IMPORT_HOST_INTERVAL_MS: "0" }).IMPORT_HOST_INTERVAL_MS).toBe(0);
+    expect(loadConfig({ ...valid, IMPORT_HOST_INTERVAL_MS: "" }).IMPORT_HOST_INTERVAL_MS).toBe(200);
+    expect(loadConfig({ ...valid, IMPORT_HOST_INTERVAL_MS: "60000" }).IMPORT_HOST_INTERVAL_MS).toBe(
+      60_000
+    );
+    for (const blank of [" ", "\t", "  \n"]) {
+      expect(loadConfig({ ...valid, IMPORT_HOST_INTERVAL_MS: blank }).IMPORT_HOST_INTERVAL_MS).toBe(
+        200
+      );
+    }
+    for (const bad of ["-1", "1.5", "abc", "60001"]) {
+      expect(() => loadConfig({ ...valid, IMPORT_HOST_INTERVAL_MS: bad })).toThrow(
+        /IMPORT_HOST_INTERVAL_MS/
+      );
+    }
   });
 
   it("refuses import caps outside the platform bounds and an unknown render mode", () => {

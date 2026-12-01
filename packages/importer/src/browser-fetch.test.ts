@@ -6,6 +6,7 @@ import { startGuardProxy } from "./guard-proxy";
 import {
   openBrowserFetch,
   resolveRenderConcurrency,
+  resolveRenderIdleTimeout,
   type BrowserFetch,
   type BrowserFetchOptions
 } from "./browser-fetch";
@@ -149,6 +150,21 @@ describe.skipIf(!available)("browser fetch", () => {
     expect(html).toContain('src="/img/hero.png"');
   });
 
+  it("records the data a page asks its own origin for, and not the page, scripts, or images", async () => {
+    const rendered = await browser.fetch(fixture.origin);
+    expect(rendered?.rendering).toEqual({
+      rendered: true,
+      requests: [{ method: "GET", path: "/api/items", via: "fetch" }]
+    });
+  });
+
+  it("lists a repeated request once", async () => {
+    const result = await browser.fetch(`${fixture.origin}/busy`);
+    expect(result?.rendering?.rendered && result.rendering.requests).toEqual([
+      { method: "GET", path: "/ping", via: "fetch" }
+    ]);
+  });
+
   it("sends the crawler user agent", async () => {
     await browser.fetch(`${fixture.origin}/p/one`);
     const agents = new Set(fixture.pageAgents);
@@ -229,9 +245,11 @@ describe.skipIf(!available)("browser fetch", () => {
       const result = await spinning.fetch(`${fixture.origin}/spin`);
       expect(TEXT.decode(result?.body)).toContain("Spins after load");
       expect(Date.now() - started).toBeLessThan(15_000);
-      expect(spinning.stats().fellBack).toBe(1);
+      expect(result?.rendering).toMatchObject({ rendered: false });
+      expect(spinning.stats()).toMatchObject({ fellBack: 1, recycled: 1 });
       const next = await spinning.fetch(`${fixture.origin}/p/one`);
       expect(TEXT.decode(next?.body)).toContain("Client rendered detail one");
+      expect(next?.rendering?.rendered).toBe(true);
     } finally {
       await spinning.close();
     }
@@ -290,6 +308,7 @@ describe.skipIf(!available)("browser fetch", () => {
       expect(html).toContain('data-own="loaded"');
       expect(html).toContain('data-internal="blocked"');
       expect(html).not.toContain('data-internal="loaded"');
+      expect(page?.rendering).toEqual({ rendered: true, requests: [] });
       const refusedAfterScript = guarded.stats().refused;
       expect(refusedAfterScript).toBeGreaterThanOrEqual(1);
 
@@ -303,9 +322,34 @@ describe.skipIf(!available)("browser fetch", () => {
     }
   });
 
+  it("renders on after it replaces a context", async () => {
+    const short = await openBrowserFetch({ ...options, recycleAfterPages: 2 });
+    try {
+      for (const name of ["one", "two", "one", "two", "one"]) {
+        const result = await short.fetch(`${fixture.origin}/p/${name}`);
+        expect(TEXT.decode(result?.body)).toContain(`Client rendered detail ${name}`);
+      }
+      expect(short.stats()).toMatchObject({ rendered: 5, fellBack: 0, recycled: 2 });
+    } finally {
+      await short.close();
+    }
+  });
+
   it("says how to turn rendering off when Chromium cannot start", async () => {
     await expect(
       openBrowserFetch({ ...options, executablePath: "/nonexistent/chromium" })
     ).rejects.toThrow(/IMPORT_RENDER=http/);
+  });
+});
+
+describe("resolveRenderIdleTimeout", () => {
+  it("defaults to 10 seconds and never waits longer than a minute", () => {
+    expect(resolveRenderIdleTimeout(undefined)).toBe(10_000);
+    expect(resolveRenderIdleTimeout(Number.NaN)).toBe(10_000);
+    expect(resolveRenderIdleTimeout(2_500)).toBe(2_500);
+    expect(resolveRenderIdleTimeout(60_000)).toBe(60_000);
+    expect(resolveRenderIdleTimeout(600_000)).toBe(60_000);
+    expect(resolveRenderIdleTimeout(0)).toBe(1);
+    expect(resolveRenderIdleTimeout(-5)).toBe(1);
   });
 });

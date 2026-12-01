@@ -1,4 +1,9 @@
-import { ALERTS_SCRIPT_PATH, ALERTS_SCRIPT_SOURCE, ALERTS_SCRIPT_URL } from "@flagstage/plugins";
+import {
+  ALERTS_SCRIPT_PATH,
+  ALERTS_SCRIPT_SOURCE,
+  ALERTS_SCRIPT_URL,
+  findHeadOrBodyEnd
+} from "@flagstage/plugins";
 
 import { sha256 } from "./manifest";
 
@@ -22,10 +27,11 @@ const HAS_MARKUP = /<[a-z!]/i;
  * such as a search engine's verification file, whose bytes are checked.
  */
 export function withAlertsScript(body: Buffer): Buffer {
-  const text = body.toString("latin1");
+  // A BOM is three bytes of latin1 text that would read as content before the head.
+  const text = body.toString("latin1").replace(/^\xEF\xBB\xBF/, "   ");
   if (text.includes(ALERTS_SCRIPT_URL) || !HAS_MARKUP.test(text)) return body;
-  const at = /<\/head\s*>/i.exec(text)?.index ?? /<\/body\s*>/i.exec(text)?.index ?? undefined;
-  if (at === undefined) {
+  const at = findHeadOrBodyEnd(text);
+  if (at === null) {
     return Buffer.concat([body, Buffer.from("\n", "latin1"), TAG]);
   }
   return Buffer.concat([body.subarray(0, at), TAG, body.subarray(at)]);

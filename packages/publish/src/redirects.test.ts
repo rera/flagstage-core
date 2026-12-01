@@ -45,7 +45,8 @@ async function database() {
     "0004_schedule.sql",
     "0005_importer_settings.sql",
     "0006_edit_settings.sql",
-    "0007_snapshot_bytes.sql"
+    "0007_snapshot_bytes.sql",
+    "0017_publish_run.sql"
   ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
     for (const statement of sqlText.split("--> statement-breakpoint")) {

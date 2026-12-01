@@ -9,6 +9,7 @@ import type { Database } from "@flagstage/db";
 import { account, authAccount, importRun, membership, site, snapshot, user } from "@flagstage/db";
 import {
   capOverridesFromConfig,
+  hostIntervalFromConfig,
   mergeCapOverrides,
   parseRenderMode,
   renderOptionsFromConfig,
@@ -71,20 +72,22 @@ function capFlag(args: string[], name: string, max: number): number | undefined 
 }
 
 /**
- * Page and asset caps and the render mode for one `flagstage import`. A flag
+ * Page and asset caps, the render mode, and the pause between requests for
+ * one `flagstage import`. A flag
  * wins over its environment variable, and an environment variable wins over
  * the Admin settings, which the importer reads when neither is set.
  */
 export function importRunSettings(
   parsed: Pick<Extract<Parsed, { kind: "import" }>, "maxPages" | "maxAssets" | "render">,
   config: Parameters<typeof renderOptionsFromConfig>[0]
-): { capOverrides: CapOverrides; render: RenderOptions } {
+): { capOverrides: CapOverrides; render: RenderOptions; hostIntervalMs: number } {
   return {
     capOverrides: mergeCapOverrides(
       { maxPages: parsed.maxPages, maxAssets: parsed.maxAssets },
       capOverridesFromConfig(config)
     ),
-    render: renderOptionsFromConfig(config, parsed.render)
+    render: renderOptionsFromConfig(config, parsed.render),
+    hostIntervalMs: hostIntervalFromConfig(config)
   };
 }
 
@@ -234,6 +237,8 @@ export async function importAccountSite(input: {
   capOverrides?: CapOverrides;
   /** How pages are read. Without it, pages are read without running their scripts. */
   render?: RenderOptions;
+  /** Milliseconds between two requests to the imported site. Defaults to 200. */
+  hostIntervalMs?: number;
   log?: ReturnType<typeof createLogger>;
   region?: string;
   /** Importer id, such as `contentful`. Absent detects one from the address. */
@@ -299,6 +304,7 @@ export async function importAccountSite(input: {
     caps: input.caps,
     capOverrides: input.capOverrides,
     render: input.render,
+    hostIntervalMs: input.hostIntervalMs,
     log: input.log,
     source: input.source,
     config: input.config,

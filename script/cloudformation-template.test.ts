@@ -10,7 +10,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 type Node = unknown;
 type Template = {
-  Parameters: Record<string, { Default?: string; AllowedPattern?: string }>;
+  Parameters: Record<string, { Default?: string | number; AllowedPattern?: string }>;
   Conditions: Record<string, Node>;
   Resources: Record<
     string,
@@ -61,7 +61,7 @@ function condition(name: string, params: Record<string, string>): boolean {
 function parameterValues(overrides: Record<string, string>): Record<string, string> {
   const values: Record<string, string> = {};
   for (const [name, spec] of Object.entries(template.Parameters)) {
-    values[name] = overrides[name] ?? spec.Default ?? "";
+    values[name] = String(overrides[name] ?? spec.Default ?? "");
   }
   return values;
 }
@@ -356,6 +356,20 @@ describe("CloudFormation template import task sizing", () => {
       expect(container, "container-level reservations").not.toHaveProperty("MemoryReservation");
     }
     expect(actions("TaskRole")).toContain("ecs:RunTask");
+  });
+
+  it("sets the pause between import requests from the ImportHostIntervalMs parameter", () => {
+    expect(template.Parameters.ImportHostIntervalMs?.Default).toBe(200);
+    const environment = (resources: Record<string, Node>) =>
+      (
+        resources.ImportTaskDefinition as {
+          ContainerDefinitions: Array<{ Environment: Array<{ Name: string; Value: Node }> }>;
+        }
+      ).ContainerDefinitions[0]?.Environment.find(
+        (entry) => entry.Name === "IMPORT_HOST_INTERVAL_MS"
+      )?.Value;
+    expect(environment(evaluate().resources)).toBe("200");
+    expect(environment(evaluate({ ImportHostIntervalMs: "50" }).resources)).toBe("50");
   });
 
   it("lets the web task read the state of import tasks in its own cluster only", () => {

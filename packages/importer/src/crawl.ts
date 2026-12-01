@@ -1,12 +1,7 @@
 import type { BlobStore, StoredObject } from "@flagstage/storage";
 
-import {
-  captureFileKey,
-  loadProgress,
-  normalizeCapturePrefix,
-  saveProgress,
-  type CrawlProgress
-} from "./capture";
+import { captureFileKey, normalizeCapturePrefix, ProgressJournal, rawPageKey } from "./capture";
+import { renderReport } from "./render-report";
 import {
   allowAll,
   collectSitemapPages,
@@ -41,7 +36,7 @@ const TEXT = new TextDecoder();
 
 /** In-flight fetches for one host. The crawl uses this many workers unless a caller overrides it. */
 export const DEFAULT_CRAWL_CONCURRENCY = 6;
-/** Minimum spacing between fetches to one host. */
+/** Minimum spacing between fetches to one host. `ImportOptions.hostIntervalMs` overrides it. */
 export const DEFAULT_HOST_INTERVAL_MS = 200;
 const MAX_CRAWL_CONCURRENCY = 20;
 
@@ -54,8 +49,6 @@ export type CrawlOptions = ImportOptions & {
   redirects?: readonly RedirectRule[];
   /** Extra fidelity notes and form mappings for one HTML page. */
   annotatePage?: (html: string, page: string) => PageAnnotation | null | undefined;
-  /** Milliseconds between fetches to one host. Defaults to {@link DEFAULT_HOST_INTERVAL_MS}. */
-  hostIntervalMs?: number;
 };
 
 type Mode = "list" | "sitemap" | "links";
@@ -150,7 +143,7 @@ function mergePages(
  * the crawl follows same-origin links from the seeds.
  *
  * Each captured file is written to `store` as it is fetched. Pass `store` and
- * `capturePrefix` to stream and to resume from `progress.json` under that prefix.
+ * `capturePrefix` to stream and to resume from the progress segments under that prefix.
  * Without a store, the result still carries the bytes.
  *
  * Links to imported pages and assets are root-relative. Links to pages that
@@ -175,9 +168,11 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const maxPages = input.caps.maxPages;
   const maxAssets = input.caps.maxAssets;
   const maxDepth = input.caps.maxDepth;
-  const progress = await loadProgress(store, prefix, origin.origin);
+  const journal = await ProgressJournal.open(store, prefix, origin.origin);
+  const progress = journal.progress;
   const donePages = new Set(progress.pages);
   const doneAssets = new Set(progress.assets);
+  const skippedPages = new Set(progress.skipped.map((item) => item.path));
   const redirects: RedirectRule[] = [...(input.redirects ?? [])];
   const forms: FidelityItem[] = [];
   const plugins: FidelityItem[] = [];
@@ -188,7 +183,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     const pagesProcessed = progress.pages.length + progress.skipped.length;
     const body: ImportProgress = {
       stage,
-      pagesFound,
+      pagesFound: Math.max(pagesFound, pagesProcessed),
       pagesDone: pagesProcessed,
       pagesProcessed,
       skipped: progress.skipped
@@ -243,28 +238,10 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const knownPages = new Set<string>();
   const claimed = new Set<string>();
   const assetCss = new Map<string, boolean>();
+  const rescanned = new Set<string>();
   let assetSlots = progress.assets.length;
   let visited = progress.pages.length + progress.skipped.length;
-  let writing = Promise.resolve();
-  let unsaved = 0;
   const pagesFound = () => (mode === "links" ? knownPages.size : planned.length);
-
-  const persist = (force = false) => {
-    unsaved += 1;
-    if (!force && unsaved < 25) return Promise.resolve();
-    unsaved = 0;
-    const copy: CrawlProgress = {
-      version: 1,
-      origin: progress.origin,
-      pages: [...progress.pages],
-      assets: [...progress.assets],
-      skipped: progress.skipped.map((item) => ({ ...item })),
-      missingAssets: [...progress.missingAssets],
-      cssBackgrounds: [...progress.cssBackgrounds]
-    };
-    writing = writing.then(() => saveProgress(store, prefix, copy));
-    return writing;
-  };
 
   await report("crawling", planned.length);
 
@@ -276,7 +253,14 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   };
 
   const enqueueAsset = (path: string, fromCss: boolean) => {
-    if (!path || !robots.allowed(path) || doneAssets.has(path)) return;
+    if (!path || !robots.allowed(path)) return;
+    if (doneAssets.has(path)) {
+      if (input.media && /\.css$/i.test(path) && !rescanned.has(path)) {
+        rescanned.add(path);
+        jobs.push({ kind: "asset", path });
+      }
+      return;
+    }
     const previous = assetCss.get(path);
     if (previous != null) {
       if (fromCss) assetCss.set(path, true);
@@ -305,13 +289,24 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     }
   };
 
+  const readPage = async (path: string) => {
+    const stored = storagePath(path);
+    return (
+      (await store.get(rawPageKey(prefix, stored))) ??
+      (await store.get(captureFileKey(prefix, stored)))
+    );
+  };
+
   const processPage = async (path: string, depth: number) => {
     if (claimed.has(path)) return;
     claimed.add(path);
+    if (skippedPages.has(path) || doneAssets.has(path)) return;
     if (donePages.has(path)) {
-      if (mode === "links") {
-        const stored = await store.get(captureFileKey(prefix, storagePath(path)));
-        if (stored) rememberLinks(TEXT.decode(stored.body), depth);
+      const stored = await readPage(path);
+      if (stored) {
+        const html = TEXT.decode(stored.body);
+        input.media?.scan(html, "html");
+        rememberLinks(html, depth);
       }
       return;
     }
@@ -327,12 +322,11 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       response = await renderPage(new URL(path, origin).toString());
     }
     if (!response || response.status >= 400) {
-      progress.skipped.push({
+      await journal.skip({
         path,
         reason: response ? `HTTP ${response.status}` : "No response"
       });
-      pushUnique(progress.missingAssets, path);
-      await persist();
+      await journal.missing(path);
       await report("crawling", pagesFound());
       return;
     }
@@ -342,13 +336,13 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       return;
     }
     await store.put(
-      captureFileKey(prefix, storagePath(path)),
+      rawPageKey(prefix, storagePath(path)),
       response.body,
       "text/html; charset=utf-8"
     );
-    progress.pages.push(path);
     donePages.add(path);
-    await persist();
+    if (response.rendering) journal.rendering(path, response.rendering);
+    await journal.page(path);
     const html = TEXT.decode(response.body);
     input.media?.scan(html, "html");
     rememberLinks(html, depth);
@@ -374,21 +368,25 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       response.body,
       response.contentType || "application/octet-stream"
     );
-    progress.assets.push(path);
     doneAssets.add(path);
     scanStylesheet(path, response);
-    await persist();
+    await journal.asset(path);
   };
 
   const processAsset = async (path: string) => {
-    if (doneAssets.has(path)) return;
+    if (doneAssets.has(path)) {
+      if (input.media && /\.css$/i.test(path)) {
+        const stored = await store.get(captureFileKey(prefix, storagePath(path)));
+        if (stored) input.media.scan(TEXT.decode(stored.body), "css");
+      }
+      return;
+    }
     await pace();
     const response = await fetchPage(new URL(path, origin).toString());
     if (!response || response.status >= 400) {
-      if (assetCss.get(path)) pushUnique(progress.cssBackgrounds, path);
-      pushUnique(progress.missingAssets, path);
+      if (assetCss.get(path)) await journal.cssBackground(path);
+      await journal.missing(path);
       assetSlots -= 1;
-      await persist();
       return;
     }
     if (!assetCss.has(path)) {
@@ -400,28 +398,35 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       response.body,
       response.contentType || "application/octet-stream"
     );
-    progress.assets.push(path);
     doneAssets.add(path);
     scanStylesheet(path, response);
-    await persist();
+    await journal.asset(path);
   };
 
   for (const path of planned) {
     knownPages.add(path);
     jobs.push({ kind: "page", path, depth: 0 });
   }
-  await runJobs(jobs, concurrency, async (job) => {
-    if (job.kind === "page") await processPage(job.path, job.depth);
-    else await processAsset(job.path);
-  });
+  try {
+    await runJobs(jobs, concurrency, async (job) => {
+      if (job.kind === "page") await processPage(job.path, job.depth);
+      else await processAsset(job.path);
+    });
+  } catch (error) {
+    // A replaced run's next segment number belongs to the run that replaced it.
+    if (!(error instanceof Error && error.name === "RunSupersededError")) {
+      await journal.flush().catch(() => undefined);
+    }
+    throw error;
+  }
 
-  await persist(true);
+  await journal.flush();
   const imported = new Set<string>([...progress.pages, ...progress.assets]);
   await report("rewriting", pagesFound());
   const pagePaths = [...progress.pages];
   await runJobs(pagePaths, concurrency, async (path) => {
     const key = captureFileKey(prefix, storagePath(path));
-    const object = await store.get(key);
+    const object = await readPage(path);
     if (!object) return;
     const html = TEXT.decode(object.body);
     const extra = input.annotatePage?.(html, path);
@@ -445,11 +450,12 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     );
     await store.put(key, new TextEncoder().encode(rewritten), "text/html; charset=utf-8");
   });
-  await persist(true);
+  await journal.flush();
 
   const pages = await filesFor(store, prefix, progress.pages, external, "text/html; charset=utf-8");
   const assets = await assetFiles(store, prefix, progress.assets, external);
   const pagesProcessed = progress.pages.length + progress.skipped.length;
+  const render = progress.render ? renderReport(progress.render) : undefined;
   return {
     pages,
     assets,
@@ -459,7 +465,19 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       plugins,
       missingAssets: progress.missingAssets,
       cssBackgrounds: progress.cssBackgrounds,
-      uncertain: []
+      uncertain: [],
+      ...(render
+        ? {
+            unrendered: {
+              total: render.unrendered,
+              pages: render.unrenderedPages.map((item): FidelityItem => ({
+                page: item.path,
+                kind: "unrendered",
+                detail: `Read without running its scripts: ${item.reason}`
+              }))
+            }
+          }
+        : {})
     },
     forms: mapped,
     stats: {
@@ -469,7 +487,8 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       pagesFound: pagesFound(),
       pagesDone: pagesProcessed,
       pagesProcessed,
-      skipped: progress.skipped
+      skipped: progress.skipped,
+      ...(render ? { render } : {})
     },
     ...(external ? { capturePrefix: prefix } : {})
   };
@@ -502,10 +521,6 @@ function linksIn(html: string): Array<{ raw: string; fromCss: boolean }> {
   }
   for (const raw of cssUrls(html)) found.push({ raw, fromCss: true });
   return found;
-}
-
-function pushUnique(list: string[], value: string) {
-  if (!list.includes(value)) list.push(value);
 }
 
 async function filesFor(

@@ -1,4 +1,5 @@
 import { readAttributes } from "../facts";
+import { findHead } from "../head";
 import { plainText, textOf } from "./html";
 
 export const MAX_DESCRIPTION = 155;
@@ -8,13 +9,12 @@ const NOISE =
 const CHROME = /<(header|nav|footer|aside)\b[\s\S]*?<\/\1\s*>/gi;
 
 /**
- * The part of the page that says what it is about: what follows `</head>`,
+ * The part of the page that says what it is about: what follows the head,
  * narrowed to `<main>` or the first `<article>` when there is one, without
  * scripts and without header, navigation, footer, and aside blocks.
  */
 export function contentRegion(html: string): string {
-  const head = /<\/head\s*>/i.exec(html);
-  const rest = html.slice(head ? head.index + head[0].length : 0).replace(NOISE, " ");
+  const rest = html.slice(findHead(html)?.after ?? 0).replace(NOISE, " ");
   const main =
     /<main\b[^>]*>([\s\S]*?)<\/main\s*>/i.exec(rest) ??
     /<article\b[\s\S]*?<\/article\s*>/i.exec(rest);

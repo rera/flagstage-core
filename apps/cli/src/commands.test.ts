@@ -152,6 +152,10 @@ describe("flagstage commands", () => {
     };
     const bare = loadConfig(env);
     expect(importRunSettings({}, bare).capOverrides).toEqual({});
+    expect(importRunSettings({}, bare).hostIntervalMs).toBe(200);
+    expect(
+      importRunSettings({}, loadConfig({ ...env, IMPORT_HOST_INTERVAL_MS: "0" })).hostIntervalMs
+    ).toBe(0);
     expect(importRunSettings({}, bare).render).toMatchObject({
       mode: "browser",
       concurrency: 4,
