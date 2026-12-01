@@ -1,5 +1,6 @@
 import { Badge, EmptyState, PageHeader, Panel } from "@flagstage/ui";
 import { account, site } from "@flagstage/db";
+import { failStalePublishRuns } from "@flagstage/publish";
 
 import { database } from "../../../../src/guard";
 import { Page } from "../../../../src/page";
@@ -15,6 +16,7 @@ function statusLabel(status: string) {
 
 export default async function AdminSitesPage() {
   const db = database();
+  await failStalePublishRuns(db);
   const sites = await db.select().from(site);
   const accounts = await db.select().from(account);
   const byId = new Map(accounts.map((row) => [row.id, row]));

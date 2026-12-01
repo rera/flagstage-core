@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { avatarVersion } from "@flagstage/auth";
 import { can, loadGrants } from "@flagstage/core";
 import { site, user as userTable } from "@flagstage/db";
+import { failStalePublishRuns } from "@flagstage/publish";
 import { eq, inArray } from "drizzle-orm";
 
 import { ACCOUNT_COOKIE, SIDEBAR_COOKIE } from "./account-cookie";
@@ -55,6 +56,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
           left.name.localeCompare(right.name)
         );
       }
+      if (visible.length > 0) await failStalePublishRuns(database()).catch(() => 0);
       const owned =
         visible.length === 0
           ? []

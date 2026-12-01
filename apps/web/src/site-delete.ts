@@ -3,7 +3,12 @@ import { eq } from "drizzle-orm";
 import { failureLogger } from "@flagstage/config";
 import { importRun, site, siteDomain, snapshot, type Database } from "@flagstage/db";
 import { normalizeHostname } from "@flagstage/domains";
-import { EDGE_KEY_PREFIX, type LiveSync, type RedirectEdge } from "@flagstage/publish";
+import {
+  EDGE_KEY_PREFIX,
+  activePublishRun,
+  type LiveSync,
+  type RedirectEdge
+} from "@flagstage/publish";
 import {
   blobPrefix,
   embedCacheKey,
@@ -21,7 +26,8 @@ import {
 import { hasLiveRun } from "./import-retry";
 
 export type DeleteOutcome =
-  { ok: true; cleanupFailures: number } | { ok: false; reason: "missing" | "importing" };
+  | { ok: true; cleanupFailures: number }
+  | { ok: false; reason: "missing" | "importing" | "publishing" };
 
 const DELETE_CONCURRENCY = 8;
 
@@ -43,7 +49,8 @@ function servesHost(key: string, hosts: string[]): boolean {
  *
  * A site with an import that may still finish is refused rather than having
  * its task stopped: the task keeps writing to the site's storage and rows, and
- * a person can delete the site once the import ends or is reported dead.
+ * a person can delete the site once the import ends or is reported dead. A
+ * site with a publish that is still beating is refused for the same reason.
  *
  * Stored files are removed after the rows, one prefix at a time, and a failure
  * is counted and logged instead of undoing the delete. The live tree is
@@ -65,7 +72,11 @@ export async function deleteSite(input: {
     const found = rows[0];
     if (!found) return "missing" as const;
     const runs = await tx.select().from(importRun).where(eq(importRun.siteId, siteId));
-    if (hasLiveRun(runs, input.now ?? Date.now())) return "importing" as const;
+    const now = input.now ?? Date.now();
+    if (hasLiveRun(runs, now)) return "importing" as const;
+    if (await activePublishRun(tx as unknown as Database, siteId, now)) {
+      return "publishing" as const;
+    }
     const snapshots = await tx
       .select({ storagePrefix: snapshot.storagePrefix })
       .from(snapshot)
@@ -87,7 +98,7 @@ export async function deleteSite(input: {
         .map(directory)
     };
   });
-  if (removed === "missing" || removed === "importing") return { ok: false, reason: removed };
+  if (typeof removed === "string") return { ok: false, reason: removed };
 
   const log = failureLogger("web");
   let cleanupFailures = 0;

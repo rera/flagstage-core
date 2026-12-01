@@ -289,14 +289,26 @@ describe("a restore publish", () => {
 
 describe("a publish naming another site's version or change", () => {
   it("fails without publishing it", async () => {
-    const { db, accountId, siteId } = await testDatabase({ status: "live" });
+    const { db, accountId, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
     const live = await importSnapshot(siteId);
-    await db.update(site).set({ currentSnapshotId: live }).where(eq(site.id, siteId));
     const other = await otherSite(accountId);
 
+    await requestPublish({
+      siteId,
+      kind: "go-live",
+      input: { snapshotId: other.snapshotId },
+      actorUserId: "user-1"
+    });
+    expect((await settled(siteId)).find((row) => row.kind === "go-live")).toMatchObject({
+      status: "failed"
+    });
+
+    await db
+      .update(site)
+      .set({ status: "live", currentSnapshotId: live })
+      .where(eq(site.id, siteId));
     for (const [kind, input] of [
-      ["go-live", { snapshotId: other.snapshotId }],
       ["restore", { snapshotId: other.snapshotId }],
       ["change", { changeRequestId: other.changeRequestId }]
     ] as const) {

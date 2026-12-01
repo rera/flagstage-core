@@ -385,6 +385,7 @@ async function redirectAfterPublish(
   outcome: EnqueueOutcome
 ): Promise<never> {
   if (!outcome.ok && outcome.reason === "missing") redirect("/no-access");
+  if (!outcome.ok && outcome.reason === "live") redirect(await siteHref(siteId));
   if (!outcome.ok) redirect(`${await siteHref(siteId)}?publish=busy`);
   redirect(nextPath(formData, await siteHref(siteId)));
 }
@@ -618,6 +619,7 @@ export async function deleteSiteAction(formData: FormData) {
     edge: redirectEdge(config)
   });
   if (!outcome.ok && outcome.reason === "importing") redirect(`${settings}?delete=importing`);
+  if (!outcome.ok && outcome.reason === "publishing") redirect(`${settings}?delete=publishing`);
   redirect(slug ? `/a/${slug}/sites` : "/");
 }
 

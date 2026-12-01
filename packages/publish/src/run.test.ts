@@ -15,6 +15,7 @@ import {
   PUBLISH_INTERRUPTED,
   PUBLISH_STALE_MS,
   PublishFailure,
+  activePublishRun,
   createStepRunner,
   enqueuePublish,
   executePublishRun,
@@ -177,6 +178,47 @@ describe("recording a publish", () => {
   });
 });
 
+describe("a go-live from a stale page", () => {
+  it("is refused once the site has published something else", async () => {
+    const { db, siteId } = await database("live");
+    await switchLive(db, siteId);
+
+    const outcome = await enqueuePublish({
+      db,
+      siteId,
+      kind: "go-live",
+      input: { snapshotId: "an-older-import" }
+    });
+
+    expect(outcome).toEqual({ ok: false, reason: "live" });
+    expect(await db.select().from(publishRun).where(eq(publishRun.siteId, siteId))).toHaveLength(0);
+  });
+
+  it("is allowed again for the version that is live, which is how a first publish is retried", async () => {
+    const { db, siteId } = await database("live");
+    await switchLive(db, siteId);
+    const current = (await db.select().from(site).where(eq(site.id, siteId)))[0]?.currentSnapshotId;
+
+    const outcome = await enqueuePublish({
+      db,
+      siteId,
+      kind: "go-live",
+      input: { snapshotId: current ?? "" }
+    });
+
+    expect(outcome).toMatchObject({ ok: true, coalesced: false });
+  });
+
+  it("does not limit the other kinds of publish", async () => {
+    const { db, siteId } = await database("live");
+    await switchLive(db, siteId);
+
+    const outcome = await enqueuePublish({ db, siteId, kind: "draft", input: { snapshotId: "x" } });
+
+    expect(outcome).toMatchObject({ ok: true });
+  });
+});
+
 describe("a publish that stopped beating", () => {
   it("is failed, and a first publish goes back to its draft", async () => {
     const { db, siteId } = await database("preview");
@@ -222,6 +264,48 @@ describe("a publish that stopped beating", () => {
     });
 
     expect(next).toMatchObject({ ok: true, coalesced: false });
+  });
+
+  it("is failed for every site at once when no site is named", async () => {
+    const first = await database("preview");
+    const stale = Date.now() - PUBLISH_STALE_MS - 1000;
+    await enqueuePublish({
+      db: first.db,
+      siteId: first.siteId,
+      kind: "go-live",
+      input: { snapshotId: "a" },
+      now: stale
+    });
+    const otherSiteId = randomUUID();
+    const [owner] = await first.db.select().from(site).where(eq(site.id, first.siteId));
+    await first.db.insert(site).values({
+      id: otherSiteId,
+      accountId: owner!.accountId,
+      name: "Blog",
+      slug: "blog",
+      status: "preview"
+    });
+    await enqueuePublish({
+      db: first.db,
+      siteId: otherSiteId,
+      kind: "go-live",
+      input: { snapshotId: "b" }
+    });
+
+    expect(await failStalePublishRuns(first.db)).toBe(1);
+
+    expect(await siteStatus(first.db, first.siteId)).toBe("preview");
+    expect(await siteStatus(first.db, otherSiteId)).toBe("publishing");
+  });
+
+  it("is not reported as active", async () => {
+    const { db, siteId } = await database("live");
+    const stale = Date.now() - PUBLISH_STALE_MS - 1000;
+    await enqueuePublish({ db, siteId, kind: "draft", input: {}, now: stale });
+    expect(await activePublishRun(db, siteId)).toBeUndefined();
+
+    await enqueuePublish({ db, siteId, kind: "draft", input: {} });
+    expect(await activePublishRun(db, siteId)).toMatchObject({ kind: "draft", status: "queued" });
   });
 
   it("lets the next first publish hold the site and put it live", async () => {
@@ -414,6 +498,98 @@ describe("running a publish", () => {
 
     expect(result?.status).toBe("succeeded");
     expect(during).toBeGreaterThan(before);
+  });
+
+  it("stops before the next phase once its run was failed as stale", async () => {
+    const { db, siteId } = await database("live");
+    const queued = await enqueuePublish({ db, siteId, kind: "draft", input: {} });
+    if (!queued.ok) throw new Error("expected a run");
+    const { log, lines } = recorder();
+    const after = vi.fn(async () => undefined);
+
+    const result = await executePublishRun({
+      db,
+      runId: queued.runId,
+      log,
+      work: async ({ step }) => {
+        await step("build-output", async () => {
+          await failStalePublishRuns(db, siteId, Date.now() + PUBLISH_STALE_MS + 1000);
+        });
+        await step("switch", after);
+        return { status: "succeeded" };
+      }
+    });
+
+    expect(after).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ status: "failed" });
+    expect(result?.error).toBeUndefined();
+    expect(await latestPublishRun(db, siteId)).toMatchObject({
+      status: "failed",
+      error: PUBLISH_INTERRUPTED
+    });
+    expect(lines.some((line) => line.message.startsWith("publish stopped"))).toBe(true);
+  });
+
+  it("does not touch the run that replaced it", async () => {
+    const { db, siteId } = await database("live");
+    const queued = await enqueuePublish({ db, siteId, kind: "draft", input: {} });
+    if (!queued.ok) throw new Error("expected a run");
+    let replacement = "";
+
+    await executePublishRun({
+      db,
+      runId: queued.runId,
+      log: recorder().log,
+      work: async ({ step }) => {
+        await step("build-output", async () => {
+          await failStalePublishRuns(db, siteId, Date.now() + PUBLISH_STALE_MS + 1000);
+          const next = await enqueuePublish({ db, siteId, kind: "draft", input: {} });
+          if (!next.ok) throw new Error("expected a run");
+          replacement = next.runId;
+        });
+        await step("switch", async () => undefined);
+        return { status: "succeeded" };
+      }
+    });
+
+    const rows = await db.select().from(publishRun).where(eq(publishRun.id, replacement));
+    expect(rows[0]).toMatchObject({ status: "queued", error: null });
+  });
+
+  it("keeps working when the check that it is still running cannot be read", async () => {
+    const { db, siteId } = await database("live");
+    const queued = await enqueuePublish({ db, siteId, kind: "draft", input: {} });
+    if (!queued.ok) throw new Error("expected a run");
+    const { log, lines } = recorder();
+    let reads = 0;
+    const flaky = new Proxy(db, {
+      get(target, property, receiver) {
+        if (property === "select") {
+          reads += 1;
+          // The first read loads the run. The ones after it are the still-running checks.
+          if (reads > 1) {
+            return () => {
+              throw new Error("connection lost");
+            };
+          }
+        }
+        const value = Reflect.get(target, property, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      }
+    }) as Database;
+
+    const result = await executePublishRun({
+      db: flaky,
+      runId: queued.runId,
+      log,
+      work: async ({ step }) => {
+        await step("switch", async () => undefined);
+        return { status: "succeeded" };
+      }
+    });
+
+    expect(result?.status).toBe("succeeded");
+    expect(lines.some((line) => line.message.includes("still running"))).toBe(true);
   });
 
   it("does not start a run another process already took", async () => {

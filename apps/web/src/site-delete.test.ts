@@ -12,6 +12,7 @@ import {
   leadForm,
   message,
   publishEvent,
+  publishRun,
   site,
   siteAlert,
   siteDomain,
@@ -21,7 +22,7 @@ import {
   thread,
   user
 } from "@flagstage/db";
-import { memoryRedirectStore } from "@flagstage/publish";
+import { PUBLISH_STALE_MS, memoryRedirectStore } from "@flagstage/publish";
 import { MemoryBlobStore } from "@flagstage/storage";
 
 import { deleteSite } from "./site-delete";
@@ -174,6 +175,36 @@ describe("deleting a site", () => {
 
     expect(await db.select().from(site).where(eq(site.id, siteId))).toHaveLength(1);
     for (const key of owned) expect(await store.get(key)).not.toBeNull();
+  });
+
+  it("refuses while a publish is still beating, and removes nothing", async () => {
+    const { db, store, siteId, owned } = await populate();
+    await db.insert(publishRun).values({
+      id: randomUUID(),
+      siteId,
+      kind: "draft",
+      status: "running"
+    });
+
+    expect(await deleteSite({ db, store, siteId })).toEqual({ ok: false, reason: "publishing" });
+
+    expect(await db.select().from(site).where(eq(site.id, siteId))).toHaveLength(1);
+    for (const key of owned) expect(await store.get(key)).not.toBeNull();
+  });
+
+  it("deletes a site whose publish stopped beating", async () => {
+    const { db, store, siteId } = await populate();
+    const stale = new Date(Date.now() - PUBLISH_STALE_MS - 1000);
+    await db.insert(publishRun).values({
+      id: randomUUID(),
+      siteId,
+      kind: "draft",
+      status: "running",
+      createdAt: stale,
+      updatedAt: stale
+    });
+
+    expect(await deleteSite({ db, store, siteId })).toEqual({ ok: true, cleanupFailures: 0 });
   });
 
   it("still deletes the site when clearing files fails, and reports it", async () => {
