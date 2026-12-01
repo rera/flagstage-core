@@ -351,6 +351,46 @@ describe("embeds the first publish could not finish", () => {
     expect(third.built.diff.changed).toEqual(["about/index.html"]);
   });
 
+  it("keeps the links of the live snapshot for the next build from it when a draft that finished them is discarded", async () => {
+    mockNetwork();
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const count = MAX_EMBED_LOOKUPS + 5;
+    const clips = Array.from({ length: count }, (_item, index) => `clip/${index}/index.html`);
+    const files: Files = {
+      [PLUGINS_PATH]: embedsOn,
+      "about/index.html": page("<p>About</p>"),
+      ...Object.fromEntries(
+        clips.map((path, index) => [path, page(`<!--#embed url="${clip(index)}" -->`)])
+      )
+    };
+    const live = await publish(store, "live", files);
+    const left = (await Promise.all(clips.map((path) => live.text(path)))).filter(
+      (html) => facades(html) === 0
+    );
+    expect(left).toHaveLength(5);
+
+    const discarded = await publish(
+      store,
+      "draft-1",
+      { ...files, "about/index.html": page("<p>First draft</p>") },
+      { manifest: live.source, prefix: live.prefix }
+    );
+    expect(discarded.built.incremental).toBe(true);
+    const finished = await Promise.all(clips.map((path) => discarded.text(path)));
+    expect(finished.every((html) => facades(html) === 1)).toBe(true);
+
+    const draft = await publish(
+      store,
+      "draft-2",
+      { ...files, "about/index.html": page("<p>Second draft</p>") },
+      { manifest: live.source, prefix: live.prefix }
+    );
+    expect(draft.built.incremental).toBe(true);
+    const again = await Promise.all(clips.map((path) => draft.text(path)));
+    expect(again.every((html) => facades(html) === 1)).toBe(true);
+    expect(draft.built.diff.changed.filter((key) => key.startsWith("clip/"))).toHaveLength(5);
+  });
+
   it("tries a link card again a day after it failed, without an edit to its page", async () => {
     mockNetwork();
     const store = new CountingBlobStore(new MemoryBlobStore());

@@ -156,6 +156,7 @@ function stageFor(
     maxLookups?: number;
     fetchImage?: EmbedFetch;
     settings?: Record<string, unknown>;
+    pages?: Record<string, string[]>;
   } = {}
 ) {
   const store = options.store ?? new MemoryBlobStore();
@@ -175,7 +176,8 @@ function stageFor(
       return hash;
     },
     ...(options.now ? { now: options.now } : {}),
-    ...(options.maxLookups ? { maxLookups: options.maxLookups } : {})
+    ...(options.maxLookups ? { maxLookups: options.maxLookups } : {}),
+    ...(options.pages ? { pages: options.pages } : {})
   });
   return { stage, store, stored, written };
 }
@@ -386,15 +388,15 @@ describe("the cache", () => {
 });
 
 describe("a bounded number of lookups", () => {
-  it("asks about at most the limit per build, leaves the rest as links, and finishes them next time", async () => {
+  it("makes at most the limit's worth of requests per build, thumbnails included, and finishes the rest next time", async () => {
     const table = servicesTable();
     const net = network(table);
     const first = stageFor(net, { maxLookups: 2 });
     const page = pageOf(...SERVICES.map((service): [string, string] => [service.page, ""]));
     const html = await first.stage.page("a.html", page);
-    expect(html.match(/data-embed="facade"/g)).toHaveLength(2);
-    expect(html.match(/data-embed="link"/g)).toHaveLength(4);
-    expect(first.stage.stats()).toMatchObject({ resolved: 2, deferred: 4 });
+    expect(net.requests).toHaveLength(2);
+    expect(html).toBe(page);
+    expect(first.stage.stats()).toMatchObject({ resolved: 2, deferred: 6 });
     await first.stage.finish();
 
     const next = network(table);
@@ -402,6 +404,29 @@ describe("a bounded number of lookups", () => {
     const done = await second.stage.page("a.html", page);
     expect(done.match(/data-embed="facade"/g)).toHaveLength(6);
     expect(second.stage.stats()).toMatchObject({ cached: 2, resolved: 4 });
+    expect(next.requests).toHaveLength(10);
+  });
+
+  it("counts the oEmbed endpoint a page advertises, and a first thumbnail, as requests", async () => {
+    const table = mediaTable();
+    const two = network(table);
+    const first = stageFor(two, { maxLookups: 2 });
+    const link = pageOf([MEDIA_PAGE, ""]);
+    expect(await first.stage.page("a.html", link)).toBe(link);
+    expect(two.requests).toEqual([MEDIA_PAGE, MEDIA_ENDPOINT]);
+    await first.stage.finish();
+
+    const rest = network(table);
+    const second = stageFor(rest, { store: first.store, maxLookups: 2 });
+    expect(await second.stage.page("a.html", link)).toContain('data-embed="facade"');
+    expect(rest.requests).toEqual(["https://media.example.org/t/9.png"]);
+
+    const one = network(table);
+    const short = stageFor(one, { maxLookups: 1 });
+    expect(await short.stage.page("a.html", link)).toBe(link);
+    expect(one.requests).toEqual([MEDIA_PAGE]);
+    expect(short.stage.stats()).toMatchObject({ deferred: 1, resolved: 0 });
+    expect(short.stage.stats().failures[MEDIA_PAGE]).toMatch(/limit/);
   });
 
   it("never runs more than four lookups at once", async () => {
@@ -723,65 +748,79 @@ describe("thumbnails use the lookup limit and are not downloaded every build", (
 });
 
 describe("finishing links in pages that are not built again", () => {
-  const four = SERVICES.slice(0, 4);
-  const pages = () =>
-    four.map((service, index): [string, string] => [`p${index}.html`, pageOf([service.page, ""])]);
+  const pagePath = (index: number) => `p${index}.html`;
+  const pages = (count: number) =>
+    SERVICES.slice(0, count).map((service, index): [string, string] => [
+      pagePath(index),
+      pageOf([service.page, ""])
+    ]);
 
-  async function limited(max: number) {
-    const table = servicesTable();
-    const first = stageFor(network(table), { maxLookups: max });
+  async function limited(max: number, count = 6) {
+    const first = stageFor(network(servicesTable()), { maxLookups: max });
     const built = new Map<string, string>();
-    for (const [path, html] of pages()) built.set(path, await first.stage.page(path, html));
+    for (const [path, html] of pages(count)) built.set(path, await first.stage.page(path, html));
     await first.stage.finish();
-    return { first, built, table };
+    return { first, built, pending: first.stage.pendingPages() };
   }
 
-  it("names the pages that kept a link because of the limit, and only as many as a build may ask about", async () => {
-    const { first } = await limited(1);
-    const next = stageFor(network({}), { store: first.store, maxLookups: 2 });
+  it("names the pages that kept a link because of the limit, finishing only as many addresses as a build may", async () => {
+    const { first, pending } = await limited(2);
+    expect(Object.keys(pending)).toEqual(["p1.html", "p2.html", "p3.html", "p4.html", "p5.html"]);
+    const net = network(servicesTable());
+    const next = stageFor(net, { store: first.store, pages: pending, maxLookups: 4 });
     expect(await next.stage.retryPages(() => true)).toEqual(["p1.html", "p2.html"]);
+    expect(net.requests).toHaveLength(4);
   });
 
-  it("stops naming a page once its link is resolved, and drops a page the site no longer has", async () => {
-    const { first, built, table } = await limited(1);
-    const net = network(table);
-    const next = stageFor(net, { store: first.store, stored: first.stored, maxLookups: 10 });
+  it("stops listing a page once its link is resolved, and drops a page the site no longer has", async () => {
+    const { first, built, pending } = await limited(2);
+    const next = stageFor(network(servicesTable()), {
+      store: first.store,
+      stored: first.stored,
+      pages: pending,
+      maxLookups: 40
+    });
     const retry = await next.stage.retryPages(() => true);
-    expect(retry).toEqual(["p1.html", "p2.html", "p3.html"]);
+    expect(retry).toEqual(["p1.html", "p2.html", "p3.html", "p4.html", "p5.html"]);
     for (const path of retry) {
-      const out = await next.stage.page(path, built.get(path) ?? "");
+      const out = await next.stage.page(path, built.get(path) ?? "", { retry: true });
       expect(out).toContain('data-embed="facade"');
     }
-    await next.stage.finish();
+    expect(next.stage.pendingPages()).toEqual({});
 
-    const last = stageFor(network({}), { store: first.store, stored: first.stored });
-    expect(await last.stage.retryPages(() => true)).toEqual([]);
-
-    const gone = await limited(1);
-    const orphan = stageFor(network({}), { store: gone.first.store, maxLookups: 10 });
+    const orphan = stageFor(network(servicesTable()), {
+      store: first.store,
+      pages: pending,
+      maxLookups: 40
+    });
     expect(await orphan.stage.retryPages((path) => path === "p2.html")).toEqual(["p2.html"]);
-    await orphan.stage.finish();
-    const after = stageFor(network({}), { store: gone.first.store, maxLookups: 10 });
-    expect(await after.stage.retryPages(() => true)).toEqual(["p2.html"]);
+    expect(Object.keys(orphan.stage.pendingPages())).toEqual(["p2.html"]);
   });
 
-  it("names a page whose address did not answer only a day after it was asked about", async () => {
+  it("asks about an address that did not answer again only a day later", async () => {
     const clock = 9_000_000;
     const youtube = SERVICES[0]!;
     const down = stageFor(network({}), { now: () => clock });
     await down.stage.page("a.html", pageOf([youtube.page, ""]));
     await down.stage.finish();
+    const pending = down.stage.pendingPages();
 
-    const soon = stageFor(network({}), { store: down.store, now: () => clock + 60_000 });
-    expect(await soon.stage.retryPages(() => true)).toEqual([]);
-    const later = stageFor(network({}), {
+    const soon = network(servicesTable());
+    const early = stageFor(soon, { store: down.store, pages: pending, now: () => clock + 60_000 });
+    expect(await early.stage.retryPages(() => true)).toEqual([]);
+    expect(soon.requests).toEqual([]);
+
+    const again = network(servicesTable());
+    const later = stageFor(again, {
       store: down.store,
+      pages: pending,
       now: () => clock + EMBED_RETRY_AFTER_MS
     });
     expect(await later.stage.retryPages(() => true)).toEqual(["a.html"]);
+    expect(again.requests).toHaveLength(2);
   });
 
-  it("names a page when another page has since resolved its address", async () => {
+  it("names a page when another page has since resolved its address, and asks no one", async () => {
     const youtube = SERVICES[0]!;
     const failing = stageFor(network({}));
     await failing.stage.page("a.html", pageOf([youtube.page, ""]));
@@ -789,8 +828,64 @@ describe("finishing links in pages that are not built again", () => {
     const resolving = stageFor(network(servicesTable()), { store: failing.store });
     await resolving.stage.page("b.html", pageOf([youtube.page, ""]));
     await resolving.stage.finish();
-    const next = stageFor(network({}), { store: failing.store });
+    const quiet = network({});
+    const next = stageFor(quiet, {
+      store: failing.store,
+      stored: resolving.stored,
+      pages: failing.stage.pendingPages()
+    });
     expect(await next.stage.retryPages(() => true)).toEqual(["a.html"]);
+    expect(quiet.requests).toEqual([]);
+  });
+
+  it("asks once, and names no page, for an address in a shared block that still does not answer", async () => {
+    const clock = 3_000_000;
+    const youtube = SERVICES[0]!;
+    const down = stageFor(network({}), { now: () => clock });
+    const paths = Array.from({ length: 50 }, (_item, index) => `shared/${index}.html`);
+    for (const path of paths) await down.stage.page(path, pageOf([youtube.page, ""]));
+    await down.stage.finish();
+    expect(Object.keys(down.stage.pendingPages())).toHaveLength(50);
+
+    const still = network({});
+    const next = stageFor(still, {
+      store: down.store,
+      pages: down.stage.pendingPages(),
+      now: () => clock + EMBED_RETRY_AFTER_MS
+    });
+    expect(await next.stage.retryPages(() => true)).toEqual([]);
+    expect(still.requests).toHaveLength(1);
+  });
+
+  it("leaves an address that did not answer recently alone on a page read again, and asks about it on an edited page", async () => {
+    const clock = 4_000_000;
+    const [youtube, vimeo] = [SERVICES[0]!, SERVICES[1]!];
+    const page = pageOf([youtube.page, ""], [vimeo.page, ""]);
+    const first = stageFor(network({}), { now: () => clock, maxLookups: 1 });
+    expect(await first.stage.page("a.html", page)).toBe(page);
+    await first.stage.finish();
+    expect(first.stage.stats().failures[youtube.page]).toMatch(/404/);
+    expect(first.stage.stats().failures[vimeo.page]).toMatch(/limit/);
+    const pending = first.stage.pendingPages();
+
+    const reread = network(servicesTable());
+    const next = stageFor(reread, {
+      store: first.store,
+      pages: pending,
+      now: () => clock + 60_000
+    });
+    expect(await next.stage.retryPages(() => true)).toEqual(["a.html"]);
+    const out = await next.stage.page("a.html", page, { retry: true });
+    expect(out.match(/data-embed="facade"/g)).toHaveLength(1);
+    expect(out.match(/data-embed="link"/g)).toHaveLength(1);
+    expect(reread.requests.some((url) => url.startsWith("https://www.youtube.com/oembed"))).toBe(
+      false
+    );
+
+    const edited = network(servicesTable());
+    const changed = stageFor(edited, { store: first.store, now: () => clock + 60_000 });
+    const all = await changed.stage.page("a.html", page);
+    expect(all.match(/data-embed="facade"/g)).toHaveLength(2);
   });
 });
 
