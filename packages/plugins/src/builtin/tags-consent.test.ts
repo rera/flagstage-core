@@ -312,10 +312,10 @@ describe("no tag runs on a host it is not for", () => {
     return view.added;
   };
 
-  it("skips the editor's preview host and localhost, even when consent is granted by default", async () => {
+  it("skips the editor's preview host, even when consent is granted by default", async () => {
     expect(await visitAt("www.example.com")).toHaveLength(1);
     expect(await visitAt("app.example.net")).toEqual([]);
-    expect(await visitAt("docs.localhost")).toEqual([]);
+    expect(await visitAt("docs.localhost")).toHaveLength(1);
     expect(await visitAt("app.example.net", { runOnPreview: true })).toHaveLength(1);
   });
 

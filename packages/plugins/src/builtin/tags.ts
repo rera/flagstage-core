@@ -152,13 +152,13 @@ const settingsSchema = z
       .array(hostPattern)
       .default([])
       .describe(
-        "Hosts where tags run, one per line, such as www.example.com. Leave it empty to run on every host except the editor's previews and drafts and localhost."
+        "Hosts where tags run, one per line, such as www.example.com. Leave it empty to run on every host except the editor's previews and drafts."
       ),
     runOnPreview: z
       .boolean()
       .default(false)
       .describe(
-        "Run tags on the editor's previews and drafts, and on localhost, so they can be tried before the site is live. Off keeps preview visits out of your analytics."
+        "Run tags on the editor's previews and drafts, so they can be tried before the site is live. Off keeps preview visits out of your analytics."
       )
   })
   .superRefine((value, ctx) => {
@@ -358,16 +358,17 @@ function hostOf(origin: string | undefined): string | null {
 
 /**
  * Where tags may run at all. The app's own host serves the editor's previews
- * and drafts, and `localhost` serves local sites, so they are left out unless
- * the site opts in. `liveHosts` limits tags to the hosts it names.
+ * and drafts, so it is left out unless the site opts in. `liveHosts` limits
+ * tags to the hosts it names.
  */
 function environmentRule(settings: Settings, site: SiteInfo): HostRule | null {
-  const own = ["localhost", "*.localhost"];
   const app = hostOf(site.appOrigin);
-  if (app) own.push(app);
   const live = settings.liveHosts.map((host) => host.toLowerCase());
-  if (settings.runOnPreview) return live.length > 0 ? { in: [...live, ...own] } : null;
-  return { out: own, ...(live.length > 0 ? { in: live } : {}) };
+  if (settings.runOnPreview) {
+    return live.length > 0 ? { in: app ? [...live, app] : live } : null;
+  }
+  if (!app && live.length === 0) return null;
+  return { ...(app ? { out: [app] } : {}), ...(live.length > 0 ? { in: live } : {}) };
 }
 
 /** The tags a site has set, in the order they load. The consent platform's adapter comes first, so a choice the visitor made earlier reaches the tags before any of them starts. */

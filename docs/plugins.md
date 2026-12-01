@@ -251,6 +251,8 @@ consentDefaults: () => ({ functional: true })
 - The default export is called with `config` and `{ consent }`.
 - A consent banner, or a third-party consent tool, calls `flagstage.consent.set({ analytics: true })`. The choice is kept in `localStorage` under `flagstage:consent`. `flagstage.consent.get()` returns the current state. A refusal beats a default.
 - `consentDefaults` names categories that are on before a choice. A category is on by default only if every plugin that names it says so.
+- `hosts` is a list of rules, such as `[{ in: ["www.example.com"], out: ["staging.example.com"] }]`. The loader runs the module only on a host that passes every rule: it matches `in` when `in` is given, and matches nothing in `out`. `*` stands for any run of characters. The build cannot know the visitor's host, so the rule goes in the manifest and the browser checks it before it fetches the module.
+- `scoped: true` makes a module run only on pages that list it. A page lists the modules it is for in `<meta name="flagstage:scope" content="plugin/module plugin/other">`, which the plugin's `transform` writes. The build can then leave a module off the pages that are not its own, and the loader does not fetch it there.
 
 ## Edge rules
 
@@ -538,15 +540,150 @@ Write `<!--#embed url="https://www.youtube.com/watch?v=VIDEO_ID" title="Venue to
 
 Tags is for the people who add tracking and marketing tags from SaaS and social platforms. Each platform is one field: a Google Tag Manager container id, a Google Analytics 4 id, a Meta pixel id, a TikTok pixel id, a LinkedIn partner id, an Amplitude API key. Other tags, such as chat widgets and popups, go in `customTags` with a script address or inline code, optional script attributes (`attrs`, such as `data-site` or `crossorigin`), and a consent category.
 
-- Every tag is a browser module behind the one consent loader. Analytics tags (GA4, Amplitude) wait for analytics consent. Marketing tags wait for marketing consent. A custom tag names its category.
+Every control below is off or open by default, and the settings a site had before them work as they are. A site with only platform ids builds the same pages and the same loader as it did.
+
+- Every tag is a browser module behind the one consent loader. A tag never runs before its category is granted, except in `opt-out` mode, where the categories start on.
 - Tags load in order: functional, then analytics, then marketing, then by each tag's `order`.
-- `consentMode` is `opt-in`, where analytics and marketing tags wait for the visitor, or `opt-out`, where they run until the visitor declines. A consent banner calls `flagstage.consent.set({ analytics: true, marketing: false })`.
 - An id is checked against the platform's shape before it can reach a page.
-- Discovery finds each platform's snippet, including the Tag Manager and Meta `noscript` images, removes it from the page, and records its id. The vendor script then loads through the plugin, after consent.
-- Discovery also finds other third-party scripts: one with an `https` address outside the source site's domain that loads `async`, `defer`, or as a module, and an inline snippet that creates a script from another host. Each becomes an enabled custom tag in the category `marketing`, in page order, with its attributes, and is removed from every page where it was. Scripts in comments, JSON-LD and other data blocks, library CDNs, consent managers, scripts that load in place (later scripts may call them), and snippets that use `document.write` are left alone. The tag loads from the head after consent whether the script was in the head or the body, and `async` and `defer` are dropped because the loader sets timing. A tag a person set up is kept, and the found tags are added after it.
 - The editor has a `set_tag` tool, so a marketer can say "add the TikTok pixel 123" in chat.
 
 Flagstage's own analytics beacon is not routed through Tags yet.
+
+| Platform                 | Setting             | Consent category |
+| ------------------------ | ------------------- | ---------------- |
+| Google Tag Manager       | `gtmContainerId`    | `marketing`      |
+| Google Analytics 4       | `ga4MeasurementId`  | `analytics`      |
+| Meta pixel               | `metaPixelId`       | `marketing`      |
+| TikTok pixel             | `tiktokPixelId`     | `marketing`      |
+| LinkedIn Insight Tag     | `linkedinPartnerId` | `marketing`      |
+| Amplitude                | `amplitudeApiKey`   | `analytics`      |
+| A custom tag, by default | `customTags`        | `marketing`      |
+
+#### Consent
+
+`consentMode` is `opt-in`, where analytics and marketing tags wait for the visitor, or `opt-out`, where they run until the visitor declines. A consent banner calls `flagstage.consent.set({ analytics: true, marketing: false })`, or a consent platform adapter does (see below). A choice already made is read before any tag starts, and a refusal beats a default.
+
+#### Where a tag runs
+
+Each custom tag has `conditions`, and each platform tag can have them in `platformConditions`, keyed by the tag: `gtm`, `ga4`, `meta-pixel`, `tiktok-pixel`, `linkedin-insight`, or `amplitude`. A tag with none runs on every page.
+
+```json
+{
+  "customTags": [
+    {
+      "id": "landing-pixel",
+      "src": "https://pixel.example.com/p.js",
+      "conditions": {
+        "include": { "paths": ["/landing/*"] },
+        "exclude": { "hosts": ["staging.example.com"] }
+      }
+    }
+  ],
+  "platformConditions": { "meta-pixel": { "include": { "pageTypes": ["home"] } } }
+}
+```
+
+`include` and `exclude` each have four lists. A tag runs on a page that matches every list in `include` that has entries, where matching any one entry of a list is enough, and that matches no entry of any list in `exclude`.
+
+| List          | Matches                                                                                              | Decided |
+| ------------- | ---------------------------------------------------------------------------------------------------- | ------- |
+| `paths`       | The page's path. It starts with `/`, and `*` stands for any run of characters, slashes included      | Build   |
+| `pageTypes`   | `home` is the front page. `article` is a page with a date or a section. `page` is any other          | Build   |
+| `collections` | The page's section, without regard to case                                                           | Build   |
+| `hosts`       | The visitor's host name. `*` stands for any run of characters, so `*.example.com` is every subdomain | Browser |
+
+A path ignores `index.html` and `.html`, so `/pricing`, `/pricing/`, and `/pricing.html` are one page, and `/blog/` is `/blog`. Query strings are not part of a path.
+
+The build decides path, type, and collection while it writes each page. A tag that has such a condition is `scoped`: the page lists the tags it is for in a `flagstage:scope` meta tag, and the loader does not fetch the tag on any other page. A host condition goes in the loader manifest, and the browser checks it before it fetches the tag.
+
+#### Environments
+
+Preview traffic should not reach production analytics, so tags do not run on the host that serves the editor's previews and drafts (the host of the app's address). Two settings change that:
+
+- `liveHosts` lists the hosts where tags run, one per line, such as `www.example.com`. When it is set, tags run on those hosts only. `www.example.com` and `example.com` are different hosts, so list both when the site answers on both. Leave it empty to run on every host except the ones above. Discovery does not set it, because the address a site was imported from is not always where it goes live.
+- `runOnPreview` lets tags run on the editor's previews and drafts, so a tag can be tried before the site is live. With `liveHosts` set, the live hosts and the preview host are allowed.
+
+The loader checks the host, so the same snapshot is right on every host it is served from.
+
+#### Placement
+
+A custom tag has a `placement`: `head` (the default), `body-open`, or `body-end`. It is where the tag's script element is added to the page once the tag may run: the end of the head, the start of the body, or the end of the body. A tag waits for its consent category and loads after the page has parsed, so a placement orders the script among the page's elements and does not make it run earlier. Platform tags are always added to the head.
+
+The build writes three things into a page, and the plugin uses the parser-aware head helper for each: the Google Consent Mode script goes first in the head, the `flagstage:scope` meta tag goes at the end of the head, and the `noscript` fallbacks go at the start of the body. The loader is added after all of them. A page with no head or no body gets the insertion in the document, once.
+
+#### Google Consent Mode
+
+`googleConsentMode` turns on Google Consent Mode v2. It is off by default. Turn it on for a site that serves visitors in the EEA, the UK, or Switzerland and uses Google Ads or Analytics.
+
+The build writes a small inline script first in the head of every page. It runs before any script after it, and the loader (which starts the Google tags) is deferred, so the defaults are set before any Google tag runs. It sends `gtag('consent', 'default', …)` with every signal denied, or granted in `opt-out` mode, then `gtag('consent', 'update', …)` straight away if the visitor chose on an earlier visit, and again each time the choice changes. A grant sends its update before the tag it starts.
+
+| Consent Mode signal                                | Flagstage category |
+| -------------------------------------------------- | ------------------ |
+| `analytics_storage`                                | `analytics`        |
+| `ad_storage`, `ad_user_data`, `ad_personalization` | `marketing`        |
+
+The script is first in the head, so every script the page has in its head runs after it, and every tag the loader starts. A page with no `<head>` tag gets it where the loader goes, so a script that page runs earlier is not covered.
+
+#### Consent platforms
+
+`consentPlatform` names the consent platform whose banner the site uses. Its adapter reads the visitor's choice, maps the platform's categories to Flagstage's, and calls `flagstage.consent.set()`: once when it starts, when the platform already has a choice, and again each time the visitor changes it. The adapter runs first, ahead of every tag, on every host. The platform's own script stays in the page, as the platform asks. It is not a tag, and Tags leaves it alone.
+
+| `consentPlatform` | Platform   | `functional`  | `analytics`          | `marketing`             |
+| ----------------- | ---------- | ------------- | -------------------- | ----------------------- |
+| `onetrust`        | OneTrust   | `C0003`       | `C0002`              | `C0004`                 |
+| `cookiebot`       | Cookiebot  | `preferences` | `statistics`         | `marketing`             |
+| `cookieyes`       | CookieYes  | `functional`  | `analytics`          | `advertisement`         |
+| `tcf`             | IAB TCF v2 | purpose 1     | purposes 1, 7, and 8 | purposes 1, 2, 3, and 4 |
+
+- OneTrust: reads `OnetrustActiveGroups` and the `OneTrustGroupsUpdated` event. Group `C0005` (social media) is not mapped.
+- Cookiebot: reads `Cookiebot.consent` and the `CookiebotOnConsentReady`, `CookiebotOnAccept`, and `CookiebotOnDecline` events.
+- CookieYes: reads `getCkyConsent().categories` and the `cookieyes_banner_load` and `cookieyes_consent_update` events. Its `performance` category is not mapped.
+- `tcf` works with any platform that serves `__tcfapi`. It listens with `addEventListener`, acts on `tcloaded` and `useractioncomplete`, waits up to ten seconds for `__tcfapi` to appear, and does nothing for a visitor GDPR does not cover (`gdprApplies` is not true), so the site's `consentMode` decides for them. A category is granted only when every purpose in its row has consent.
+- Use one platform. If a site has its own banner, leave `consentPlatform` empty and call `flagstage.consent.set()` yourself.
+- The adapter says nothing while the platform is absent, so a site where the platform fails to load keeps its `consentMode` defaults. In `opt-in` mode no tag runs. In `opt-out` mode the tags run until the platform answers.
+
+A consent platform the built-ins do not cover gets an adapter of its own. An adapter is a browser function body:
+
+```ts
+import { registerConsentAdapter } from "@flagstage/plugins";
+
+registerConsentAdapter({
+  id: "acme-consent",
+  label: "Acme Consent",
+  source: `
+    var read = function () {
+      var choice = win.AcmeConsent && win.AcmeConsent.categories;
+      if (!choice) return;
+      consent.set({
+        functional: choice.includes("prefs"),
+        analytics: choice.includes("stats"),
+        marketing: choice.includes("ads")
+      });
+    };
+    read();
+    win.addEventListener("acme-consent-change", read);
+  `
+});
+```
+
+- `source` is the body of `function (win, consent) { … }`. `win` is the page's `window`. `consent` is `flagstage.consent`.
+- Call `consent.set({ functional, analytics, marketing })` with booleans whenever the choice is known or changes. Leave `necessary` out, since it is always on.
+- The platform's script may load before or after the adapter runs, so read its state when the adapter starts and again on each event it sends. Do nothing, and never throw, while the platform is not there.
+- Register it in every process that builds the site, as with `registerPlugin`, then set `consentPlatform` to its `id`. `getConsentAdapter(id)` and `listConsentAdapters()` read the registry. `adapterModuleSource(adapter)` is the module the build writes.
+- Test it like the built-ins do: run `source` with `new Function("win", "consent", source)` against a stand-in `window` and a `consent` that records its calls.
+
+#### noscript fallbacks
+
+Tag Manager and Meta have a `noscript` form, an iframe and an image. In `opt-out` mode the build writes it at the start of the body, on each page where the tag runs, for a tag that is set. In `opt-in` mode no fallback is written, since a visit without scripts has not agreed to anything. A browser without scripts cannot check the host, so no fallback is written while `liveHosts` or a `hosts` condition limits the tag. With neither, a visit without scripts to a preview address is counted.
+
+#### Custom tags
+
+The Tags page edits custom tags in a form, not JSON: a name, an id, a script address or inline code, a consent category, timing (`load` or `idle`), a placement, an order, an on switch, and the conditions. Each field is checked as it is typed, and Save waits until they are valid. Inline code is colored as you type. Script attributes found on import are kept and shown, not edited. A tag with `enabled: false` stays in the settings and builds nothing.
+
+#### Import
+
+- Discovery finds each platform's snippet, including the Tag Manager and Meta `noscript` images, removes it from the page, and records its id. The vendor script then loads through the plugin, after consent, and the `noscript` fallback is written again from the id.
+- Discovery also finds other third-party scripts: one with an `https` address outside the source site's domain that loads `async`, `defer`, or as a module, and an inline snippet that creates a script from another host. Each becomes a custom tag in the category `marketing`, in page order, with its attributes, and is removed from every page where it was. It starts off (`enabled: false`), so nothing runs until a person has reviewed it on the Tags page and turned it on. Scripts in comments, JSON-LD and other data blocks, library CDNs, consent managers, scripts that load in place (later scripts may call them), and snippets that use `document.write` are left alone. The tag loads from the head after consent whether the script was in the head or the body, and `async` and `defer` are dropped because the loader sets timing. A tag a person set up is kept, and the found tags are added after it.
 
 ### Search
 

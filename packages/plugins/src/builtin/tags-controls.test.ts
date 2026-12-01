@@ -233,7 +233,7 @@ describe("what the build leaves out of a page", () => {
       ]
     };
     expect(manifest(tagOnly)[0].hosts).toEqual([
-      { out: ["localhost", "*.localhost", "app.example.net"] },
+      { out: ["app.example.net"] },
       { in: ["*.example.com"], out: ["shop.example.com"] }
     ]);
   });
@@ -245,15 +245,15 @@ describe("environments", () => {
     site: { appOrigin?: string } = { appOrigin: APP }
   ) => tagModules(parse({ ga4MeasurementId: "G-ABC1234567", ...value }), site)[0]?.hosts;
 
-  it("keeps the editor's previews, drafts, and localhost out by default", () => {
-    expect(rules({})).toEqual([{ out: ["localhost", "*.localhost", "app.example.net"] }]);
-    expect(rules({}, {})).toEqual([{ out: ["localhost", "*.localhost"] }]);
+  it("keeps the editor's previews and drafts out by default", () => {
+    expect(rules({})).toEqual([{ out: ["app.example.net"] }]);
+    expect(rules({}, {})).toBeUndefined();
   });
 
   it("limits tags to the live hosts when they are named", () => {
     expect(rules({ liveHosts: ["WWW.Example.com", "example.com"] })).toEqual([
       {
-        out: ["localhost", "*.localhost", "app.example.net"],
+        out: ["app.example.net"],
         in: ["www.example.com", "example.com"]
       }
     ]);
@@ -262,7 +262,7 @@ describe("environments", () => {
   it("opts in to previews, which opens every host unless live hosts are named", () => {
     expect(rules({ runOnPreview: true })).toBeUndefined();
     expect(rules({ runOnPreview: true, liveHosts: ["www.example.com"] })).toEqual([
-      { in: ["www.example.com", "localhost", "*.localhost", "app.example.net"] }
+      { in: ["www.example.com", "app.example.net"] }
     ]);
   });
 

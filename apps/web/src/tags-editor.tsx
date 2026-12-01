@@ -375,7 +375,7 @@ function TagCard({
           Script attributes kept from the import: {attrs.join(", ")}.
         </p>
       ) : null}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid gap-4 sm:grid-cols-2">
         <Labelled
           id={id("consent")}
           label="Consent category"
@@ -430,7 +430,7 @@ function TagCard({
           With nothing here, the tag runs on every page. It runs on a page that matches every list
           that has entries in the first box, and on none that match an entry in the second.
         </p>
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
+        <div className="mt-3 grid gap-3">
           <Conditions
             prefix={id("include")}
             title="Run only on"
