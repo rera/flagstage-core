@@ -20,7 +20,8 @@ function samePage(canonical: string, own: string, origin: string): boolean {
     const a = new URL(canonical, origin || "https://flagstage.invalid");
     const b = new URL(own, origin || "https://flagstage.invalid");
     const trim = (value: string) => value.replace(/\/+$/, "") || "/";
-    return (!origin || a.origin === b.origin) && trim(a.pathname) === trim(b.pathname);
+    // Only the host says whose page it is. A canonical that says http for an https site is still this page.
+    return (!origin || a.host === b.host) && trim(a.pathname) === trim(b.pathname);
   } catch {
     return false;
   }

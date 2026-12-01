@@ -234,6 +234,54 @@ describe("the head a page's defaults go in", () => {
   });
 });
 
+describe("the sitemap and canonical addresses", () => {
+  const page = (url: string, canonical: string): PageFacts =>
+    ({
+      path: `${url.replace(/^\/|\/$/g, "")}/index.html`,
+      url,
+      title: "",
+      description: "",
+      date: "",
+      section: "",
+      tags: [],
+      image: "",
+      fields: { seo: { noindex: false, canonical, types: [], kind: "", lang: "", modified: "" } }
+    }) as unknown as PageFacts;
+  const locs = (pages: PageFacts[], patch: Record<string, unknown> = {}): string[] => {
+    const { files } = sitemapFiles({ pages }, settings({ news: false, ...patch }), 0);
+    return [...String(files[0]?.body).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1] ?? "");
+  };
+
+  it("lists a page whose canonical says http when the site is https", () => {
+    expect(
+      locs([
+        page("/a/", "http://www.example.com/a/"),
+        page("/b/", "https://www.example.com/b/"),
+        page("/c/", "/c/"),
+        page("/d/", "")
+      ])
+    ).toEqual([`${ORIGIN}/a/`, `${ORIGIN}/b/`, `${ORIGIN}/c/`, `${ORIGIN}/d/`]);
+  });
+
+  it("lists a page whose canonical is the other scheme, in either direction", () => {
+    const http = { origin: "http://www.example.com" };
+    expect(locs([page("/a/", "https://www.example.com/a/")], http)).toEqual([
+      "http://www.example.com/a/"
+    ]);
+  });
+
+  it("still leaves out a page whose canonical is another host or another page", () => {
+    expect(
+      locs([
+        page("/a/", "http://other.example/a/"),
+        page("/b/", "https://www.example.com/elsewhere/"),
+        page("/c/", "http://www.example.com/elsewhere/"),
+        page("/d/", "http://www.example.com:8080/d/")
+      ])
+    ).toEqual([]);
+  });
+});
+
 describe("what a page already says is never changed", () => {
   const own = bare(
     "<h1>Visible heading</h1><p>Body text that would make a perfectly good description of the page.</p>",
