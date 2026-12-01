@@ -104,10 +104,18 @@ const spotify: EmbedProvider = {
   }
 };
 
+const SOUNDCLOUD_API_PATH = /^\/(?:tracks|playlists)\/\d{1,20}\/?$/;
+
 const soundcloud: EmbedProvider = {
   id: "soundcloud",
   label: "SoundCloud",
-  hosts: ["soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "w.soundcloud.com"],
+  hosts: [
+    "soundcloud.com",
+    "www.soundcloud.com",
+    "m.soundcloud.com",
+    "w.soundcloud.com",
+    "api.soundcloud.com"
+  ],
   endpoint: "https://soundcloud.com/oembed",
   frameHosts: ["w.soundcloud.com"],
   autoplay: "auto_play=true",
@@ -115,12 +123,15 @@ const soundcloud: EmbedProvider = {
     if (src.hostname !== "w.soundcloud.com" || !src.pathname.startsWith("/player")) return null;
     try {
       const target = new URL(src.searchParams.get("url") ?? "");
-      if (
-        target.protocol !== "https:" ||
-        !["soundcloud.com", "www.soundcloud.com"].includes(target.hostname)
-      ) {
-        return null;
+      if (target.protocol !== "https:") return null;
+      if (target.hostname === "api.soundcloud.com") {
+        // The share dialog's player names the track or playlist by its API address.
+        // A private one carries a `secret_token` the address would lose, so its iframe stays.
+        return target.search === "" && SOUNDCLOUD_API_PATH.test(target.pathname)
+          ? `https://api.soundcloud.com${target.pathname.replace(/\/$/, "")}`
+          : null;
       }
+      if (!["soundcloud.com", "www.soundcloud.com"].includes(target.hostname)) return null;
       return target.pathname.length > 1 ? `https://soundcloud.com${target.pathname}` : null;
     } catch {
       return null;
@@ -220,6 +231,50 @@ export function embedForPlayer(src: string): { provider: EmbedProvider; url: str
     if (page) return { provider, url: page };
   }
   return null;
+}
+
+/**
+ * Words a service puts in the title of its own player frame. A title made
+ * only of these and the service's name says nothing about the media, so it
+ * is dropped and the title from oEmbed is used.
+ */
+const GENERIC_WORDS = new Set([
+  "video",
+  "audio",
+  "music",
+  "embed",
+  "embedded",
+  "media",
+  "content",
+  "player",
+  "iframe",
+  "widget"
+]);
+
+export function isGenericTitle(title: string, provider: EmbedProvider | null): boolean {
+  const lower = title.toLowerCase();
+  const label = provider?.label.toLowerCase() ?? "";
+  const words = (label ? lower.replace(label, " ") : lower)
+    .split(/[^\p{L}\p{N}]+/u)
+    .filter(Boolean);
+  if (words.length === 0) return label !== "" && lower.includes(label);
+  return words.every((word) => GENERIC_WORDS.has(word));
+}
+
+/**
+ * The address a visitor is sent to for an embed's address. A SoundCloud
+ * track or playlist known by its API address has no page a visitor can open,
+ * so the link goes to the service's player for it.
+ */
+export function visibleEmbedAddress(url: string): string {
+  try {
+    if (new URL(url).hostname === "api.soundcloud.com") {
+      return `https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}`;
+    }
+  } catch {
+    return url;
+  }
+  return url;
 }
 
 /** The page address for a provider and id as older directives wrote them. */

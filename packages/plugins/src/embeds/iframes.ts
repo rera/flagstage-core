@@ -1,7 +1,7 @@
 import { readAttributes } from "../facts";
 
 import { embedDirective } from "./directive";
-import { embedForPlayer, type EmbedProvider } from "./providers";
+import { embedForPlayer, isGenericTitle, type EmbedProvider } from "./providers";
 import { providerAllowed, type EmbedSettings } from "./settings";
 
 const IFRAME = /<iframe\b[^>]*?(?:\/>|>[\s\S]*?<\/iframe\s*>)/gi;
@@ -15,6 +15,7 @@ export type FoundEmbed = {
   provider: EmbedProvider;
   /** The page address the iframe's player stands for. */
   url: string;
+  /** The iframe's title, or empty when it is only a generic name for the player. */
   title: string;
 };
 
@@ -35,12 +36,13 @@ export function findEmbedIframes(html: string): FoundEmbed[] {
     const attrs = readAttributes(/^<iframe\b([^>]*)/i.exec(match[0])?.[1] ?? "");
     const known = embedForPlayer(attrs.get("src") ?? attrs.get("data-src") ?? "");
     if (!known) continue;
+    const title = (attrs.get("title") ?? "").trim();
     found.push({
       start: match.index,
       end: match.index + match[0].length,
       provider: known.provider,
       url: known.url,
-      title: (attrs.get("title") ?? "").trim()
+      title: isGenericTitle(title, known.provider) ? "" : title
     });
   }
   return found;

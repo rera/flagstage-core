@@ -81,6 +81,11 @@ export type PublicRequest = {
    * The fetch's own `maxBytes` still applies.
    */
   maxBytes?: (contentType: string) => number;
+  /**
+   * Keep the first bytes of a body over the limit instead of refusing it, for
+   * a caller that reads only the start of a page.
+   */
+  truncate?: boolean;
   /** Stops the request, and the read of its body, when it aborts. */
   signal?: AbortSignal;
 };
@@ -108,10 +113,14 @@ function megabytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
 }
 
-async function responseBody(response: Response, limit: number): Promise<Uint8Array> {
+async function responseBody(
+  response: Response,
+  limit: number,
+  truncate: boolean
+): Promise<Uint8Array> {
   const tooLarge = () => new PublicFetchTooLarge(limit);
   const length = response.headers.get("content-length");
-  if (length && /^\d+$/.test(length) && Number(length) > limit) {
+  if (!truncate && length && /^\d+$/.test(length) && Number(length) > limit) {
     await response.body?.cancel().catch(() => undefined);
     throw tooLarge();
   }
@@ -122,11 +131,14 @@ async function responseBody(response: Response, limit: number): Promise<Uint8Arr
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    total += value.byteLength;
-    if (total > limit) {
+    if (total + value.byteLength > limit) {
       await reader.cancel();
-      throw tooLarge();
+      if (!truncate) throw tooLarge();
+      chunks.push(value.subarray(0, limit - total));
+      total = limit;
+      break;
     }
+    total += value.byteLength;
     chunks.push(value);
   }
   const body = new Uint8Array(total);
@@ -329,7 +341,7 @@ export function publicFetch(
       const limit = Math.min(ceiling, request.maxBytes?.(contentType) ?? ceiling);
       return {
         status: response.status,
-        body: await responseBody(response, limit),
+        body: await responseBody(response, limit, request.truncate === true),
         contentType,
         url: url.toString()
       };

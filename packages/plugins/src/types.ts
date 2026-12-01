@@ -300,6 +300,8 @@ export type DiscoverContext = {
   siteId?: string;
   /** The plugin's settings defaults. */
   defaults: unknown;
+  /** The plugin's settings in the site's current `plugins.json`, when it has an entry. */
+  existing?: unknown;
 };
 
 /**

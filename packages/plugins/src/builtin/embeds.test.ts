@@ -3,7 +3,9 @@ import vm from "node:vm";
 import { describe, expect, it } from "vitest";
 
 import { PluginBuild } from "../build";
+import { parsePluginsFile } from "../config";
 import { discoverPlugins } from "../discover";
+import { convertEmbedIframes, embedSettingsSchema } from "../embeds";
 import { getPlugin } from "../registry";
 import "../index";
 import { renderEmbed } from "./embeds";
@@ -217,11 +219,21 @@ describe("rendering", () => {
 });
 
 describe("discovery", () => {
-  const found = (html: string) =>
+  const found = (html: string, settings?: Record<string, unknown>) =>
     discoverPlugins({
       importer: "public",
       only: ["embeds"],
-      pages: [{ path: "a/index.html", html: page(html) }]
+      pages: [{ path: "a/index.html", html: page(html) }],
+      ...(settings
+        ? {
+            existing: parsePluginsFile(
+              JSON.stringify({
+                version: 1,
+                plugins: { embeds: { enabled: true, settings, source: "manual" } }
+              })
+            )
+          }
+        : {})
     });
 
   it("replaces known services' iframes with directives and turns the plugin on", () => {
@@ -257,6 +269,67 @@ describe("discovery", () => {
     expect(result.claims).toEqual([]);
     expect(result.replaced.size).toBe(0);
     expect(result.config.plugins.embeds).toBeUndefined();
+  });
+
+  it("converts a SoundCloud share dialog player, which names its track by an API address", () => {
+    const result = found(
+      '<iframe width="100%" height="166" src="https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/tracks/1234567&color=%23ff5500&auto_play=false" title="SoundCloud player"></iframe>'
+    );
+    const html = result.replaced.get("a/index.html") ?? "";
+    expect(html).toContain('<!--#embed url="https://api.soundcloud.com/tracks/1234567" -->');
+    expect(html).not.toContain("<iframe");
+    expect(result.claims.map((claim) => claim.label)).toEqual(["soundcloud"]);
+    const { out } = build({}, result.replaced.get("a/index.html") ?? "");
+    expect(out).toContain('data-provider="soundcloud"');
+    expect(out).toContain('data-url="https://api.soundcloud.com/tracks/1234567"');
+  });
+
+  it("leaves a title that only names the player out of the directive, so the title from oEmbed is used", () => {
+    const html =
+      found(
+        '<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="YouTube video player"></iframe>' +
+          '<iframe src="https://player.vimeo.com/video/123456789" title="Harbor reel"></iframe>'
+      ).replaced.get("a/index.html") ?? "";
+    expect(html).toContain('<!--#embed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" -->');
+    expect(html).toContain('<!--#embed url="https://vimeo.com/123456789" title="Harbor reel" -->');
+    const { out } = build(
+      {},
+      page(
+        '<!--#embed url="https://www.youtube.com/watch?v=dQw4w9WgXcQ" title="YouTube video player" -->'
+      )
+    );
+    expect(out).not.toContain("data-title");
+    expect(out).toContain(">YouTube link</a>");
+  });
+
+  it.each([
+    ["an id", ["vimeo"]],
+    ["a host", ["player.vimeo.com", "www.youtube.com"]],
+    ["nothing the page uses", ["spotify"]]
+  ])(
+    "treats services as the import step does when providers are limited by %s",
+    (_name, providers) => {
+      const iframes =
+        '<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe>' +
+        '<iframe src="https://player.vimeo.com/video/123456789"></iframe>' +
+        '<iframe src="https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F1"></iframe>';
+      const settings = { providers };
+      const result = found(iframes, settings);
+      const body = page(iframes);
+      const viaStep = convertEmbedIframes(body, embedSettingsSchema.parse(settings));
+      expect(result.replaced.get("a/index.html") ?? body).toBe(viaStep);
+    }
+  );
+
+  it("keeps a service the site's providers leave out as the iframe it was, and claims the rest", () => {
+    const result = found(
+      '<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ"></iframe><iframe src="https://player.vimeo.com/video/123456789"></iframe>',
+      { providers: ["vimeo"] }
+    );
+    const html = result.replaced.get("a/index.html") ?? "";
+    expect(html).toContain("youtube.com/embed/dQw4w9WgXcQ");
+    expect(html).toContain('<!--#embed url="https://vimeo.com/123456789" -->');
+    expect(result.claims.map((claim) => claim.label)).toEqual(["vimeo"]);
   });
 
   it("claims nothing on a page with no video", () => {

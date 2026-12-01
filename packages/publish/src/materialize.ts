@@ -107,7 +107,10 @@ export async function materializeOutput(input: {
     }
     return hash;
   };
-  const pageStage = async (open: OpenSource): Promise<PageStage | null> => {
+  const pageStage = async (
+    open: OpenSource,
+    pages?: Record<string, string[]>
+  ): Promise<PageStage | null> => {
     const images = await openImageStage({ open, known: variants, write: writeVariant });
     const embeds = await openEmbedStage({
       open,
@@ -115,6 +118,7 @@ export async function materializeOutput(input: {
       siteId: input.siteId,
       stored,
       write: writeVariant,
+      ...(pages ? { pages } : {}),
       log: (line) => console.warn(`[embeds] site ${input.siteId} ${line}`)
     });
     return images || embeds ? new PageStage(images, embeds) : null;
@@ -128,8 +132,12 @@ export async function materializeOutput(input: {
     previousPrefix,
     source: sourceManifest
   });
+  let embedPages: Record<string, string[]> | undefined;
   if (next && previous && sourceManifest) {
-    const stage = await pageStage(sourceFromManifest(input.store, sourceManifest));
+    const stage = await pageStage(
+      sourceFromManifest(input.store, sourceManifest),
+      next.embedPages ?? {}
+    );
     if (stage) {
       const files = { ...next.manifest.files };
       await mapLimit(
@@ -146,8 +154,26 @@ export async function materializeOutput(input: {
           files[key] = sha256(rewritten);
         }
       );
+      // A page nothing changed is not rebuilt, so one that still holds a link
+      // for an embed is read again here, as it was published.
+      const retry = await stage.retryPages((path) => Object.hasOwn(files, path));
+      await mapLimit(
+        retry.filter((path) => !next.outputs.has(path)),
+        IMAGE_CONCURRENCY,
+        async (key) => {
+          const object = await input.store.get(blobKey(pool, files[key] as string));
+          if (!object) return;
+          const html = Buffer.from(object.body).toString("utf8");
+          const resolved = await stage.retry(key, html);
+          if (resolved === html) return;
+          const rewritten = Buffer.from(resolved, "utf8");
+          next.outputs.set(key, rewritten);
+          files[key] = sha256(rewritten);
+        }
+      );
       next.manifest = withVariants(files, stage);
       next.diff = diffManifests({ files: previous.files }, next.manifest);
+      embedPages = stage.pending();
       await stage.finish();
     }
   }
@@ -159,7 +185,15 @@ export async function materializeOutput(input: {
         await input.store.put(blobKey(pool, sha256(body)), body, "application/octet-stream");
       }
     );
-    await storeBuild(input.store, storagePrefix, pool, next.manifest, next.index, sourceManifest);
+    await storeBuild(
+      input.store,
+      storagePrefix,
+      pool,
+      next.manifest,
+      next.index,
+      sourceManifest,
+      embedPages
+    );
     return { manifest: next.manifest, diff: next.diff, incremental: true };
   }
 
@@ -197,6 +231,7 @@ export async function materializeOutput(input: {
       diff = previous
         ? diffManifests({ files: previous.files }, manifest)
         : { changed: Object.keys(manifest.files).sort(), removed: [], unchanged: [] };
+      embedPages = stage.pending();
       await stage.finish();
     }
     const uploads = new Map<string, string>();
@@ -210,7 +245,15 @@ export async function materializeOutput(input: {
         "application/octet-stream"
       );
     });
-    await storeBuild(input.store, storagePrefix, pool, manifest, result.index, sourceManifest);
+    await storeBuild(
+      input.store,
+      storagePrefix,
+      pool,
+      manifest,
+      result.index,
+      sourceManifest,
+      embedPages
+    );
     return { manifest, diff, incremental: false };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -223,7 +266,13 @@ export async function materializeOutput(input: {
  * rewritten after the build, or an index copied from another build, is not
  * trusted.
  */
-type StoredIndex = { built: string; source: string | null; index: BuildIndex };
+type StoredIndex = {
+  built: string;
+  source: string | null;
+  index: BuildIndex;
+  /** The pages of this build that still hold an embed link, so the next build from it can finish them. */
+  embedPages?: Record<string, string[]>;
+};
 
 /** How many pages the image step works on at once. Sharp runs its own threads under each. */
 const IMAGE_CONCURRENCY = 4;
@@ -241,6 +290,21 @@ class PageStage {
   async page(path: string, html: string): Promise<string> {
     const sized = this.images ? await this.images.page(path, html) : html;
     return this.embeds ? this.embeds.page(path, sized) : sized;
+  }
+
+  /** Pages from an earlier build that still hold a link worth resolving again. */
+  async retryPages(exists: (path: string) => boolean): Promise<string[]> {
+    return this.embeds ? this.embeds.retryPages(exists) : [];
+  }
+
+  /** A page already published goes through the embed step only: its images are done. */
+  async retry(path: string, html: string): Promise<string> {
+    return this.embeds ? this.embeds.page(path, html, { retry: true }) : html;
+  }
+
+  /** The pages that hold an embed link after this build. */
+  pending(): Record<string, string[]> | undefined {
+    return this.embeds?.pendingPages();
   }
 
   variants(): Record<string, string> {
@@ -285,12 +349,14 @@ async function storeBuild(
   pool: string,
   manifest: BuildManifest,
   index: BuildIndex,
-  source: SourceManifest | null
+  source: SourceManifest | null,
+  embedPages?: Record<string, string[]>
 ): Promise<void> {
   const stored: StoredIndex = {
     built: fingerprint(manifest.files),
     source: sourceFingerprint(source),
-    index
+    index,
+    ...(embedPages && Object.keys(embedPages).length > 0 ? { embedPages } : {})
   };
   await store.put(
     buildIndexKey(storagePrefix),
@@ -310,14 +376,14 @@ async function readBuildIndex(
   storagePrefix: string,
   files: Record<string, string>,
   source: SourceManifest
-): Promise<BuildIndex | null> {
+): Promise<{ index: BuildIndex; embedPages?: Record<string, string[]> } | null> {
   const object = await store.get(buildIndexKey(storagePrefix));
   if (!object) return null;
   try {
     const parsed = JSON.parse(new TextDecoder().decode(object.body)) as Partial<StoredIndex>;
     if (parsed.index?.version !== 1 || parsed.built !== fingerprint(files)) return null;
     if (parsed.source !== sourceFingerprint(source)) return null;
-    return parsed.index;
+    return { index: parsed.index, ...(parsed.embedPages ? { embedPages: parsed.embedPages } : {}) };
   } catch {
     return null;
   }
@@ -336,8 +402,9 @@ async function incrementalBuild(input: {
   if (source.blobs !== input.pool) return null;
   const previousSource = await readSourceManifest(input.store, previousPrefix);
   if (!previousSource || previousSource.blobs !== input.pool) return null;
-  const index = await readBuildIndex(input.store, previousPrefix, previous.files, previousSource);
-  if (!index) return null;
+  const stored = await readBuildIndex(input.store, previousPrefix, previous.files, previousSource);
+  if (!stored) return null;
+  const { index } = stored;
   const changed: string[] = [];
   const removed: string[] = [];
   for (const [path, entry] of Object.entries(source.files)) {
@@ -354,7 +421,7 @@ async function incrementalBuild(input: {
     return null;
   }
   const open = sourceFromManifest(input.store, source);
-  return buildIncremental({
+  const built = await buildIncremental({
     previous: { manifest: { files: previous.files }, index },
     changed,
     removed,
@@ -365,6 +432,7 @@ async function incrementalBuild(input: {
     },
     plugins: { site: { siteId: input.siteId, appOrigin: process.env.APP_URL } }
   });
+  return built && { ...built, embedPages: stored.embedPages };
 }
 
 /**

@@ -17,6 +17,7 @@ import {
   type SourceManifest
 } from "@flagstage/storage";
 
+import { MAX_EMBED_LOOKUPS, EMBED_RETRY_AFTER_MS } from "./embeds";
 import { materializeOutput } from "./materialize";
 
 const SITE = "site-embeds-publish";
@@ -58,6 +59,19 @@ function serve(url: string): Response {
     );
   }
   if (url === "https://i.ytimg.example/dQw4w9WgXcQ.png") return answer(PNG, "image/png");
+  const vimeo = providerById("vimeo") as EmbedProvider;
+  if (url.startsWith(`${vimeo.endpoint}?`)) {
+    const id = new URL(new URL(url).searchParams.get("url") ?? "").pathname.slice(1);
+    return answer(
+      JSON.stringify({
+        type: "video",
+        title: `Clip ${id}`,
+        width: 640,
+        height: 360,
+        html: `<iframe src="https://player.vimeo.com/video/${id}"></iframe>`
+      })
+    );
+  }
   if (url === MEDIA_PAGE) {
     return answer(
       `<html><head><link rel="alternate" type="application/json+oembed" href="${MEDIA_ENDPOINT}"></head></html>`,
@@ -92,6 +106,7 @@ function mockNetwork() {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -287,5 +302,143 @@ describe("publish resolves embeds through oEmbed", () => {
     expect(await out.text("index.html")).toContain(
       `<a class="fs-embed-link" href="${YOUTUBE}">Tour</a>`
     );
+  });
+});
+
+describe("embeds the first publish could not finish", () => {
+  const clip = (index: number) => `https://vimeo.com/${1_000_000 + index}`;
+  const facades = (html: string) => html.match(/data-embed="facade"/g)?.length ?? 0;
+
+  it("finishes the embeds past the lookup limit on a later publish, without an edit to their pages", async () => {
+    mockNetwork();
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const count = MAX_EMBED_LOOKUPS + 5;
+    const clips = Array.from({ length: count }, (_item, index) => `clip/${index}/index.html`);
+    const files: Files = {
+      [PLUGINS_PATH]: embedsOn,
+      "about/index.html": page("<p>About</p>"),
+      ...Object.fromEntries(
+        clips.map((path, index) => [path, page(`<!--#embed url="${clip(index)}" -->`)])
+      )
+    };
+    const first = await publish(store, "a", files);
+    const states = await Promise.all(clips.map((path) => first.text(path)));
+    expect(states.reduce((total, html) => total + facades(html), 0)).toBe(MAX_EMBED_LOOKUPS);
+    expect(states.filter((html) => html.includes('data-embed="link"'))).toHaveLength(5);
+
+    requests.length = 0;
+    const second = await publish(
+      store,
+      "b",
+      { ...files, "about/index.html": page("<p>About us</p>") },
+      { manifest: first.source, prefix: first.prefix }
+    );
+    expect(second.built.incremental).toBe(true);
+    expect(requests.filter((url) => url.includes("/api/oembed"))).toHaveLength(5);
+    const later = await Promise.all(clips.map((path) => second.text(path)));
+    expect(later.every((html) => facades(html) === 1)).toBe(true);
+    expect(second.built.diff.changed.filter((key) => key.startsWith("clip/"))).toHaveLength(5);
+
+    requests.length = 0;
+    const third = await publish(
+      store,
+      "c",
+      { ...files, "about/index.html": page("<p>About them</p>") },
+      { manifest: second.source, prefix: second.prefix }
+    );
+    expect(requests).toEqual([]);
+    expect(third.built.incremental).toBe(true);
+    expect(third.built.diff.changed).toEqual(["about/index.html"]);
+  });
+
+  it("keeps the links of the live snapshot for the next build from it when a draft that finished them is discarded", async () => {
+    mockNetwork();
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const count = MAX_EMBED_LOOKUPS + 5;
+    const clips = Array.from({ length: count }, (_item, index) => `clip/${index}/index.html`);
+    const files: Files = {
+      [PLUGINS_PATH]: embedsOn,
+      "about/index.html": page("<p>About</p>"),
+      ...Object.fromEntries(
+        clips.map((path, index) => [path, page(`<!--#embed url="${clip(index)}" -->`)])
+      )
+    };
+    const live = await publish(store, "live", files);
+    const left = (await Promise.all(clips.map((path) => live.text(path)))).filter(
+      (html) => facades(html) === 0
+    );
+    expect(left).toHaveLength(5);
+
+    const discarded = await publish(
+      store,
+      "draft-1",
+      { ...files, "about/index.html": page("<p>First draft</p>") },
+      { manifest: live.source, prefix: live.prefix }
+    );
+    expect(discarded.built.incremental).toBe(true);
+    const finished = await Promise.all(clips.map((path) => discarded.text(path)));
+    expect(finished.every((html) => facades(html) === 1)).toBe(true);
+
+    const draft = await publish(
+      store,
+      "draft-2",
+      { ...files, "about/index.html": page("<p>Second draft</p>") },
+      { manifest: live.source, prefix: live.prefix }
+    );
+    expect(draft.built.incremental).toBe(true);
+    const again = await Promise.all(clips.map((path) => draft.text(path)));
+    expect(again.every((html) => facades(html) === 1)).toBe(true);
+    expect(draft.built.diff.changed.filter((key) => key.startsWith("clip/"))).toHaveLength(5);
+  });
+
+  it("tries a link card again a day after it failed, without an edit to its page", async () => {
+    mockNetwork();
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const files: Files = {
+      [PLUGINS_PATH]: embedsOn,
+      "about/index.html": page("<p>About</p>"),
+      "watch/index.html": page(`<!--#embed url="${YOUTUBE}" -->`)
+    };
+    vi.stubGlobal("fetch", async () => new Response("down", { status: 503 }));
+    const first = await publish(store, "a", files);
+    expect(await first.text("watch/index.html")).toContain('data-embed="link"');
+
+    mockNetwork();
+    const soon = await publish(
+      store,
+      "b",
+      { ...files, "about/index.html": page("<p>About us</p>") },
+      { manifest: first.source, prefix: first.prefix }
+    );
+    expect(soon.built.incremental).toBe(true);
+    expect(requests).toEqual([]);
+    expect(await soon.text("watch/index.html")).toContain('data-embed="link"');
+
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + EMBED_RETRY_AFTER_MS + 60_000);
+    const next = await publish(
+      store,
+      "c",
+      { ...files, "about/index.html": page("<p>About them</p>") },
+      { manifest: soon.source, prefix: soon.prefix }
+    );
+    expect(next.built.incremental).toBe(true);
+    expect(requests.filter((url) => url.includes("/oembed"))).toHaveLength(1);
+    expect(await next.text("watch/index.html")).toContain('data-embed="facade"');
+  });
+
+  it("uses the title from oEmbed over an iframe's generic title, and keeps a title the author wrote", async () => {
+    mockNetwork();
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const out = await publish(store, "a", {
+      [PLUGINS_PATH]: embedsOn,
+      "index.html": page(`<!--#embed url="${YOUTUBE}" title="YouTube video player" -->`),
+      "open/index.html": page(`<!--#embed url="${YOUTUBE}" title="Our open day" -->`)
+    });
+    const home = await out.text("index.html");
+    expect(home).toContain('<span class="fs-embed-title">Venue tour</span>');
+    expect(home).toContain('data-title="Venue tour"');
+    expect(home).not.toContain("YouTube video player");
+    expect(await out.text("open/index.html")).toContain('data-title="Our open day"');
   });
 });
