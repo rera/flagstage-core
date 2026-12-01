@@ -212,13 +212,11 @@ export async function failStalePublishRuns(
   return Number(result.rows[0]?.failed ?? 0);
 }
 
-/** The site's queued or running publish, after failing the ones whose process is gone. */
-export async function activePublishRun(
+/** The site's queued or running publish. Nothing is reaped, so it takes no run locks. */
+export async function readActivePublishRun(
   db: Database,
-  siteId: string,
-  now = Date.now()
+  siteId: string
 ): Promise<PublishRunRow | undefined> {
-  await failStalePublishRuns(db, siteId, now);
   const active = await db
     .select()
     .from(publishRun)
@@ -227,22 +225,35 @@ export async function activePublishRun(
   return active[0];
 }
 
+/** The site's queued or running publish, after failing the ones whose process is gone. */
+export async function activePublishRun(
+  db: Database,
+  siteId: string,
+  now = Date.now()
+): Promise<PublishRunRow | undefined> {
+  await failStalePublishRuns(db, siteId, now);
+  return readActivePublishRun(db, siteId);
+}
+
 /**
  * A go-live from a page that was opened before the site went live. It would
  * publish the import snapshot over whatever the site has published since. Going
  * live again with the version that is already live is allowed: it is how a
  * first publish that failed after the switch is retried.
  */
-function staleGoLive(found: typeof site.$inferSelect, payload: PublishInput): boolean {
-  return Boolean(found.currentSnapshotId) && found.currentSnapshotId !== payload.snapshotId;
+export function isStaleGoLive(
+  currentSnapshotId: string | null | undefined,
+  snapshotId: string | undefined
+): boolean {
+  return Boolean(currentSnapshotId) && currentSnapshotId !== snapshotId;
 }
 
 /**
  * Record that a site should be published. Nothing is published here, so the
  * request that calls it can return at once.
  *
- * The site row is locked while the runs are read and the new one is written,
- * and the table allows one queued or running run per site. A second click for
+ * Dead runs are failed first, then the site row is locked while the runs are
+ * read and the new one is written, and the table allows one queued or running run per site. A second click for
  * the same publish gets the run that is already going (`coalesced`). A
  * different publish while one is going is refused as `busy`. A first publish
  * puts the site in `publishing` until the run ends.
@@ -258,6 +269,9 @@ export async function enqueuePublish(input: {
   const now = input.now ?? Date.now();
   const payload = input.input ?? {};
   return input.db.transaction(async (tx) => {
+    // Reaping locks the run rows and then the site row, so this transaction takes its locks in
+    // that order too. Locking the site first would deadlock with a reap in another request.
+    await failStalePublishRuns(tx as unknown as Database, input.siteId, now);
     const rows = await tx
       .select()
       .from(site)
@@ -266,14 +280,14 @@ export async function enqueuePublish(input: {
       .limit(1);
     const found = rows[0];
     if (!found) return { ok: false as const, reason: "missing" as const };
-    const active = await activePublishRun(tx as unknown as Database, input.siteId, now);
+    const active = await readActivePublishRun(tx as unknown as Database, input.siteId);
     if (active) {
       if (active.kind === input.kind && sameInput(active.input, payload)) {
         return { ok: true as const, runId: active.id, coalesced: true };
       }
       return { ok: false as const, reason: "busy" as const };
     }
-    if (input.kind === "go-live" && staleGoLive(found, payload)) {
+    if (input.kind === "go-live" && isStaleGoLive(found.currentSnapshotId, payload.snapshotId)) {
       return { ok: false as const, reason: "live" as const };
     }
     const runId = randomUUID();
@@ -288,7 +302,6 @@ export async function enqueuePublish(input: {
       updatedAt: new Date(now)
     });
     if (input.kind === "go-live") {
-      // Read the status in the update: reaping a stale run above may have just changed it.
       await tx
         .update(site)
         .set({ status: "publishing" })

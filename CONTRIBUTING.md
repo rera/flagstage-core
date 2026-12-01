@@ -65,7 +65,7 @@ pnpm test
 pnpm build
 ```
 
-Unit tests do not call AWS. Adapters take a mocked client. Integration tests that need Postgres use PGlite or the compose database when `DATABASE_URL` is set.
+Unit tests do not call AWS. Adapters take a mocked client. Integration tests that need Postgres use PGlite or the compose database when `DATABASE_URL` is set. A test that needs two real connections, such as the lock order of a publish and a site delete, runs only when `TEST_DATABASE_URL` points at a server where the role may create databases. The test makes and drops its own database, and CI does not set the variable.
 
 ## CI
 

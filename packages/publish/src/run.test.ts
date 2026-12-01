@@ -22,6 +22,7 @@ import {
   executePublishRun,
   failStalePublishRuns,
   finishPublishRun,
+  isStaleGoLive,
   latestPublishRun,
   retryOf,
   type PublishLog
@@ -208,6 +209,15 @@ describe("what Retry runs", () => {
     expect(retryOf({ ...failed, status: "blocked", kind: "go-live", step: null })).toBeUndefined();
     expect(retryOf({ ...failed, status: "succeeded", kind: "draft", step: null })).toBeUndefined();
     expect(retryOf({ ...failed, kind: "unknown", step: null })).toBeUndefined();
+  });
+});
+
+describe("whether a go-live is stale", () => {
+  it("is stale only when a different version is live", () => {
+    expect(isStaleGoLive(null, "a")).toBe(false);
+    expect(isStaleGoLive("a", "a")).toBe(false);
+    expect(isStaleGoLive("b", "a")).toBe(true);
+    expect(isStaleGoLive("b", undefined)).toBe(true);
   });
 });
 
