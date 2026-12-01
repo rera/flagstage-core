@@ -92,7 +92,7 @@ export type {
   RedirectRule,
   RenderReport,
   RuntimeRequest,
-  RuntimeRequestsPage,
+  RuntimeRequestSummary,
   SkippedPage,
   SourceData
 } from "./types";

@@ -555,10 +555,17 @@ describe("render report", () => {
       rendered: 3,
       unrendered: 1,
       unrenderedPages: [{ path: "/", reason: "Chromium failed to start 3 times." }],
+      pagesWithRuntimeRequests: 2,
       runtimeRequests: [
-        { page: "/live", requests: [{ method: "GET", path: "/api/items", via: "fetch" }] },
-        { page: "/more", requests: [], omitted: 3 }
-      ]
+        {
+          method: "GET",
+          path: "/api/items",
+          via: "fetch",
+          pages: 1,
+          samplePages: ["/live"]
+        }
+      ],
+      runtimeRequestsOmitted: 1
     });
     expect(result.report.unrendered).toEqual({
       total: 1,
@@ -598,7 +605,14 @@ describe("render report", () => {
       skipped: [],
       missingAssets: [],
       cssBackgrounds: [],
-      rendering: [{ path: "/", rendered: false, reason: "Render failed." }]
+      render: {
+        rendered: 0,
+        unrendered: 1,
+        unrenderedPages: [{ path: "/", reason: "Render failed." }],
+        pagesWithRuntimeRequests: 0,
+        runtimeRequests: [],
+        runtimeRequestsOmitted: 0
+      }
     });
     await store.put(
       captureFileKey(prefix, "index.html"),

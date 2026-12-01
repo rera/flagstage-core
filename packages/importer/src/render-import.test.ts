@@ -255,8 +255,9 @@ describe("import render report", () => {
         rendered: 2,
         unrendered: 1,
         unrenderedPages: [{ path: "/p/one", reason: "Render failed." }],
+        pagesWithRuntimeRequests: 1,
         runtimeRequests: [
-          { page: "/", requests: [{ method: "GET", path: "/api/items", via: "fetch" }] }
+          { method: "GET", path: "/api/items", via: "fetch", pages: 1, samplePages: ["/"] }
         ]
       });
       const report = run?.fidelityReport as FidelityReport;

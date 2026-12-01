@@ -46,26 +46,32 @@ export type FidelityItem = {
   explanation?: string;
 };
 
-/** One imported page and what the browser saw it request from its own origin. */
-export type RuntimeRequestsPage = {
-  page: string;
-  requests: RuntimeRequest[];
-  /** Requests beyond the per-page limit that are not listed. */
-  omitted?: number;
+/** A request path from the import's pages, listed once however many pages made it. */
+export type RuntimeRequestSummary = RuntimeRequest & {
+  /** Pages that made this request. */
+  pages: number;
+  /** A few of those pages, to look at. */
+  samplePages: string[];
 };
 
 /**
  * How pages were read, when a browser rendered them. Absent when none was
  * asked to. Reporting only: the data these requests return is not captured.
+ * Every list is bounded, because this is stored whole on the import row; the
+ * counts stay exact.
  */
 export type RenderReport = {
   /** Pages the browser rendered with their scripts. */
   rendered: number;
-  /** Pages read without scripts because rendering failed. Equal to `unrenderedPages.length`. */
+  /** Pages read without scripts because rendering failed. Exact; `unrenderedPages` may list fewer. */
   unrendered: number;
   unrenderedPages: Array<{ path: string; reason: string }>;
   /** Pages that asked their own origin for data at runtime, so they depend on live data. */
-  runtimeRequests: RuntimeRequestsPage[];
+  pagesWithRuntimeRequests: number;
+  /** Each distinct request, with how many pages made it. Limited to the most common first-seen paths. */
+  runtimeRequests: RuntimeRequestSummary[];
+  /** Requests left out of `runtimeRequests` because the list was full or a page made too many, counted once per page. */
+  runtimeRequestsOmitted?: number;
 };
 
 export type FidelityReport = {

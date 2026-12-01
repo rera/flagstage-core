@@ -1,12 +1,7 @@
 import type { BlobStore } from "@flagstage/storage";
 
-import type {
-  CapturedFile,
-  ImportResult,
-  PageRendering,
-  RuntimeRequest,
-  SkippedPage
-} from "./types";
+import { readRenderTally, type RenderTally } from "./render-report";
+import type { CapturedFile, ImportResult, SkippedPage } from "./types";
 
 const TEXT = new TextDecoder();
 
@@ -18,11 +13,9 @@ export type CrawlProgress = {
   skipped: SkippedPage[];
   missingAssets: string[];
   cssBackgrounds: string[];
-  /** How each captured page was read, when a browser rendered pages. Absent in older progress files. */
-  rendering?: PageRenderRecord[];
+  /** How pages were read, when a browser rendered them. Bounded, so the frequent rewrites stay small. */
+  render?: RenderTally;
 };
-
-export type PageRenderRecord = { path: string } & PageRendering;
 
 export function normalizeCapturePrefix(prefix: string): string {
   const trimmed = prefix.replace(/^\/+/, "");
@@ -68,38 +61,6 @@ function skippedList(value: unknown): SkippedPage[] {
   return skipped;
 }
 
-const REQUEST_VIA = new Set<RuntimeRequest["via"]>(["fetch", "xhr", "json", "api-path"]);
-
-function renderRecords(value: unknown): PageRenderRecord[] {
-  if (!Array.isArray(value)) return [];
-  const records: PageRenderRecord[] = [];
-  for (const item of value) {
-    if (!item || typeof item !== "object") continue;
-    const raw = item as Record<string, unknown>;
-    if (typeof raw.path !== "string" || !raw.path) continue;
-    if (raw.rendered === false && typeof raw.reason === "string") {
-      records.push({ path: raw.path, rendered: false, reason: raw.reason });
-    } else if (raw.rendered === true && Array.isArray(raw.requests)) {
-      const requests = raw.requests.filter(
-        (entry): entry is RuntimeRequest =>
-          Boolean(entry) &&
-          typeof entry.method === "string" &&
-          typeof entry.path === "string" &&
-          REQUEST_VIA.has(entry.via)
-      );
-      records.push({
-        path: raw.path,
-        rendered: true,
-        requests,
-        ...(typeof raw.requestsOmitted === "number" && raw.requestsOmitted > 0
-          ? { requestsOmitted: raw.requestsOmitted }
-          : {})
-      });
-    }
-  }
-  return records;
-}
-
 export async function loadProgress(
   store: BlobStore,
   prefix: string,
@@ -118,7 +79,7 @@ export async function loadProgress(
       skipped: skippedList(parsed.skipped),
       missingAssets: stringList(parsed.missingAssets),
       cssBackgrounds: stringList(parsed.cssBackgrounds),
-      rendering: renderRecords(parsed.rendering)
+      ...(parsed.render ? { render: readRenderTally(parsed.render) } : {})
     };
   } catch {
     return emptyProgress(origin);

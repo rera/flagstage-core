@@ -11,6 +11,8 @@ type FakeRequest = {
   method?: string;
   navigation?: boolean;
   contentType?: string;
+  /** The request throws when read, as one for a page that has already closed can. */
+  broken?: boolean;
 };
 
 type FakePage = {
@@ -36,7 +38,9 @@ const PLAIN_HTML = "<html><body>plain</body></html>";
 const script = {
   fail: new Set<string>(),
   requests: [] as FakeRequest[],
-  gate: undefined as undefined | Promise<void>
+  gate: undefined as undefined | Promise<void>,
+  /** Holds a page that is going to fail until the test lets it. */
+  failGate: undefined as undefined | Promise<void>
 };
 
 function fakeContext() {
@@ -55,8 +59,11 @@ function fakeContext() {
         on: (event, handler) => handlers.set(event, [...(handlers.get(event) ?? []), handler]),
         mainFrame: () => frame,
         async goto(url: string) {
-          if (script.fail.has(new URL(url).pathname)) throw new Error("net::ERR_FAILED\nlog");
           await script.gate;
+          if (script.fail.has(new URL(url).pathname)) {
+            await script.failGate;
+            throw new Error("net::ERR_FAILED\nlog");
+          }
           const own = new URL(url).origin;
           const navigation = {
             url: () => url,
@@ -68,7 +75,10 @@ function fakeContext() {
           emit("request", navigation);
           for (const item of script.requests) {
             const request = {
-              url: () => (item.url.startsWith("/") ? own + item.url : item.url),
+              url: () => {
+                if (item.broken) throw new Error("The page is closed.");
+                return item.url.startsWith("/") ? own + item.url : item.url;
+              },
               method: () => item.method ?? "GET",
               resourceType: () => item.type,
               isNavigationRequest: () => item.navigation ?? false,
@@ -133,6 +143,7 @@ beforeEach(() => {
   script.fail.clear();
   script.requests = [];
   script.gate = undefined;
+  script.failGate = undefined;
 });
 
 describe("browser context lifetime", () => {
@@ -181,6 +192,47 @@ describe("browser context lifetime", () => {
       release();
       await both;
       expect(browser.contexts[0]?.closed).toBe(1);
+    } finally {
+      await fetcher.close();
+    }
+  });
+});
+
+describe("browser context lifetime, failures on a retired context", () => {
+  it("closes a retired context when the last page on it fails", async () => {
+    const browser = fakeBrowser();
+    world.launch = async () => browser;
+    const fetcher = await open({ recycleAfterPages: 2, concurrency: 2 });
+    try {
+      let release: () => void = () => undefined;
+      let failNow: () => void = () => undefined;
+      script.gate = new Promise<void>((resolve) => (release = resolve));
+      script.failGate = new Promise<void>((resolve) => (failNow = resolve));
+      script.fail.add("/b");
+      const first = fetcher.fetch(page("a"));
+      const last = fetcher.fetch(page("b"));
+      await vi.waitFor(() => expect(fetcher.stats().recycled).toBe(1));
+      release();
+      expect((await first)?.rendering?.rendered).toBe(true);
+      expect(browser.contexts[0]?.closed).toBe(0);
+      failNow();
+      expect((await last)?.rendering?.rendered).toBe(false);
+      expect(browser.contexts[0]?.closed).toBe(1);
+      expect(fetcher.stats().recycled).toBe(1);
+    } finally {
+      await fetcher.close();
+    }
+  });
+
+  it("closes a context once each of several failing pages has left it", async () => {
+    const browser = fakeBrowser();
+    world.launch = async () => browser;
+    const fetcher = await open({ concurrency: 3 });
+    try {
+      for (const name of ["x", "y", "z"]) script.fail.add(`/${name}`);
+      await Promise.all(["x", "y", "z"].map((name) => fetcher.fetch(page(name))));
+      expect(browser.contexts[0]?.closed).toBe(1);
+      expect(fetcher.stats().recycled).toBe(1);
     } finally {
       await fetcher.close();
     }
@@ -263,6 +315,26 @@ describe("runtime request recording", () => {
       { method: "GET", path: "/data/feed", via: "json" },
       { method: "GET", path: "/wp-json/wp/v2/posts", via: "api-path" }
     ]);
+  });
+
+  it("drops path parameters, and cuts a very long path", async () => {
+    const rendering = await record([
+      { url: "/api/cart;jsessionid=ABC123?x=1", type: "fetch" },
+      { url: "/api/cart;jsessionid=XYZ789", type: "fetch" },
+      { url: `/api/${"a".repeat(5000)}`, type: "fetch" }
+    ]);
+    expect(rendering?.requests.map((item) => item.path)).toEqual([
+      "/api/cart",
+      `/api/${"a".repeat(507)}`
+    ]);
+  });
+
+  it("does not fail the render when a request cannot be read", async () => {
+    const rendering = await record([
+      { url: "/api/broken", type: "fetch", broken: true },
+      { url: "/api/ok", type: "fetch" }
+    ]);
+    expect(rendering?.requests).toEqual([{ method: "GET", path: "/api/ok", via: "fetch" }]);
   });
 
   it("treats the host a page redirected to as its own origin", async () => {

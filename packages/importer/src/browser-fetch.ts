@@ -238,7 +238,6 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
     if (lease.retired) return;
     lease.retired = true;
     stats.recycled += 1;
-    if (lease.active === 0) closeLease(lease);
   };
 
   const acquireLease = async (): Promise<Lease> => {
@@ -255,7 +254,7 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
   const releaseLease = (lease: Lease, failed: boolean) => {
     lease.active -= 1;
     if (failed) retire(lease);
-    else if (lease.retired && lease.active === 0) closeLease(lease);
+    if (lease.retired && lease.active === 0) closeLease(lease);
   };
 
   try {
@@ -398,13 +397,19 @@ type Lease = {
 };
 
 const STATIC_TYPES = new Set(["document", "image", "stylesheet", "font", "media", "script"]);
+/** Longest recorded request path. A longer one is cut. */
+export const MAX_RUNTIME_PATH_LENGTH = 512;
 const API_PATH = /(^|\/)(api|graphql|wp-json|rest|ajax)(\/|$)|\/_next\/data\//i;
 
 /**
  * Listens on a page for the requests it makes to its own origin for data. The
  * page's origin is the one its latest top-level navigation went to, so a
  * redirect to another host does not turn that host's requests into third-party
- * ones. Queries are dropped from the path, because they can carry tokens.
+ * ones. Queries and path parameters such as `;jsessionid=...` are dropped,
+ * because they can carry tokens, and a path is cut at 512 characters.
+ *
+ * A listener that throws would surface as an error in the page's render, so
+ * a request that cannot be read is skipped.
  */
 function recordRuntimeRequests(page: Page, requestedOrigin: string) {
   let origin = requestedOrigin;
@@ -418,29 +423,38 @@ function recordRuntimeRequests(page: Page, requestedOrigin: string) {
       return;
     }
     if (target.origin !== origin) return;
-    const key = `${request.method()} ${target.pathname}`;
+    const path = target.pathname.replace(/;[^/]*/g, "").slice(0, MAX_RUNTIME_PATH_LENGTH) || "/";
+    const key = `${request.method()} ${path}`;
     if (found.has(key)) return;
     if (found.size >= MAX_RUNTIME_REQUESTS_PER_PAGE) {
       omitted += 1;
       return;
     }
-    found.set(key, { method: request.method(), path: target.pathname, via });
+    found.set(key, { method: request.method(), path, via });
   };
   page.on("request", (request) => {
-    if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
-      origin = new URL(request.url()).origin;
-      return;
-    }
-    const type = request.resourceType();
-    if (type === "fetch" || type === "xhr") return add(request, type);
-    if (!STATIC_TYPES.has(type) && API_PATH.test(new URL(request.url()).pathname)) {
-      add(request, "api-path");
+    try {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        origin = new URL(request.url()).origin;
+        return;
+      }
+      const type = request.resourceType();
+      if (type === "fetch" || type === "xhr") return add(request, type);
+      if (!STATIC_TYPES.has(type) && API_PATH.test(new URL(request.url()).pathname)) {
+        add(request, "api-path");
+      }
+    } catch {
+      // Recording is best effort and must not fail the render.
     }
   });
   page.on("response", (response: Response) => {
-    const request = response.request();
-    if (STATIC_TYPES.has(request.resourceType())) return;
-    if (/json/i.test(response.headers()["content-type"] ?? "")) add(request, "json");
+    try {
+      const request = response.request();
+      if (STATIC_TYPES.has(request.resourceType())) return;
+      if (/json/i.test(response.headers()["content-type"] ?? "")) add(request, "json");
+    } catch {
+      // Recording is best effort and must not fail the render.
+    }
   });
   return { result: () => ({ requests: [...found.values()], omitted }) };
 }
