@@ -1,4 +1,4 @@
-import { syncThirdPartyScripts, type Claim, type DiscoverPage } from "@flagstage/plugins";
+import { detached, syncThirdPartyScripts, type Claim, type DiscoverPage } from "@flagstage/plugins";
 
 import type { FidelityItem } from "./types";
 
@@ -33,7 +33,11 @@ export function syncScripts(
       here.add(script.src);
       const row = rows.get(script.src);
       if (row) row.more += 1;
-      else rows.set(script.src, { page: page.path, host: script.host, src: script.src, more: 0 });
+      else {
+        // The rows outlive the page they were read from, so they must not point into it.
+        const src = detached(script.src);
+        rows.set(src, { page: page.path, host: detached(script.host), src, more: 0 });
+      }
     }
   }
   return [...rows.values()].slice(0, MAX_ROWS).map((row) => ({

@@ -1,6 +1,8 @@
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { join, sep } from "node:path";
 
+import { detached } from "@flagstage/plugins";
+
 import { SiteBuildError } from "./errors";
 
 const MARK = "<!--#include";
@@ -181,7 +183,8 @@ export function listIncludes(text: string, page: string): string[] {
     }
     const directive = parseDirective(text.slice(start + MARK.length, end), page);
     const virtual = normalizeVirtual(directive.virtual, page);
-    if (!found.includes(virtual)) found.push(virtual);
+    // The build keeps these for every page. See `detached`.
+    if (!found.includes(virtual)) found.push(detached(virtual));
     cursor = end + "-->".length;
   }
   return found;

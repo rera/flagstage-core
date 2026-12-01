@@ -1,3 +1,5 @@
+import { isUtf8 } from "node:buffer";
+
 import {
   PLUGINS_PATH,
   SEO_PLUGIN_ID,
@@ -62,17 +64,14 @@ function isPage(file: CapturedFile): boolean {
  * because the publish would not write the tags back.
  */
 export function mapSiteMetas(result: ImportResult): ImportResult {
-  const pages = new Map<number, string>();
+  const indexes: number[] = [];
   result.pages.forEach((file, index) => {
-    if (!isPage(file)) return;
-    try {
-      pages.set(index, decoder.decode(file.body));
-    } catch {
-      // A page that is not UTF-8 stays as it is.
-    }
+    // A page that is not UTF-8 stays as it is.
+    if (isPage(file) && isUtf8(file.body)) indexes.push(index);
   });
-  const total = pages.size;
+  const total = indexes.length;
   if (total < 2) return result;
+  const read = (index: number): string => decoder.decode(result.pages[index]?.body);
 
   const plugins = result.pages.find((file) => file.path === PLUGINS_PATH);
   let config;
@@ -85,7 +84,8 @@ export function mapSiteMetas(result: ImportResult): ImportResult {
   if (entry?.enabled === false || entry?.settings?.metaTags === false) return result;
 
   const found: Found[] = [];
-  for (const [index, html] of pages) {
+  for (const index of indexes) {
+    const html = read(index);
     const readEnd = headReadEnd(html);
     if (readEnd === null) continue;
     for (const match of html.slice(0, readEnd).matchAll(META)) {
@@ -149,9 +149,8 @@ export function mapSiteMetas(result: ImportResult): ImportResult {
 
   const pageFiles = result.pages.map((file, index) => {
     const list = cuts.get(index);
-    const html = pages.get(index);
-    if (!list || html === undefined) return file;
-    let out = html;
+    if (!list) return file;
+    let out = read(index);
     for (const [start, end] of list.sort((a, b) => b[0] - a[0])) {
       const [from, to] = cutRange(out, start, end);
       out = out.slice(0, from) + out.slice(to);

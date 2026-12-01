@@ -17,8 +17,8 @@ import {
 } from "@flagstage/plugins";
 import { importPrefix, openSource, type BlobStore } from "@flagstage/storage";
 
-import { withImportBaseline } from "./baseline";
-import { rehostAssets } from "./assets";
+import { addInventoryBaseline, inventoryOriginals, type OriginalInventory } from "./baseline";
+import { rehostAssets, type RehostOutcome } from "./assets";
 import { readImportCaps, type CapOverrides } from "./caps";
 import { deleteCapture, hydrateCaptured } from "./capture";
 import { discoverForImport } from "./discovery";
@@ -35,7 +35,7 @@ import { RunSupersededError, trackRunProgress } from "./run-progress";
 import { isSealed, openSecret } from "./secrets";
 import { detectImporter, getImporter } from "./registry";
 import type { PreviousSource } from "./interface";
-import type { ImportCaps, PageFetch } from "./types";
+import type { ImportCaps, ImportResult, PageFetch } from "./types";
 
 type RowOptions = {
   source: string;
@@ -257,6 +257,41 @@ async function clearSupersededCaptures(input: {
   }
 }
 
+/**
+ * The import as it moves through the stages that rewrite it. Each stage takes
+ * the result and puts the next one back, so the result a stage started from
+ * can be collected once its replacement exists. Holding every stage's output
+ * until the run ends keeps a copy of every page and file for each of them.
+ */
+class Stages {
+  private held: ImportResult | null;
+
+  constructor(result: ImportResult) {
+    this.held = result;
+  }
+
+  read<T>(look: (result: ImportResult) => T): T {
+    return look(this.current());
+  }
+
+  async advance(stage: (result: ImportResult) => ImportResult | Promise<ImportResult>) {
+    const input = this.current();
+    this.held = null;
+    this.held = await stage(input);
+  }
+
+  take(): ImportResult {
+    const result = this.current();
+    this.held = null;
+    return result;
+  }
+
+  private current(): ImportResult {
+    if (!this.held) throw new Error("The import result is not available.");
+    return this.held;
+  }
+}
+
 export async function runImport(input: {
   db: Database;
   store: BlobStore;
@@ -392,74 +427,93 @@ export async function runImport(input: {
     };
     const downloads = new MediaDownloads(mediaOptions);
     media = downloads;
-    const hydrated = await hydrateCaptured(
-      input.store,
-      await importer.run({
-        fetchPage,
-        media: downloads,
-        ...(renderPage ? { renderPage } : {}),
-        ...(renderer?.crawlConcurrency ? { concurrency: renderer.crawlConcurrency } : {}),
-        ...(input.hostIntervalMs === undefined ? {} : { hostIntervalMs: input.hostIntervalMs }),
-        sourceUrl: input.sourceUrl,
-        appOrigin: input.appOrigin,
-        siteId: input.siteId,
-        caps,
-        urls: input.urls,
-        config: input.config ?? row.config,
-        secrets,
-        previous,
-        store: input.store,
-        capturePrefix,
-        onProgress: (update) => progress.report(update)
+    let rehosted: RehostOutcome | undefined = await rehostAssets(
+      await hydrateCaptured(
+        input.store,
+        await importer.run({
+          fetchPage,
+          media: downloads,
+          ...(renderPage ? { renderPage } : {}),
+          ...(renderer?.crawlConcurrency ? { concurrency: renderer.crawlConcurrency } : {}),
+          ...(input.hostIntervalMs === undefined ? {} : { hostIntervalMs: input.hostIntervalMs }),
+          sourceUrl: input.sourceUrl,
+          appOrigin: input.appOrigin,
+          siteId: input.siteId,
+          caps,
+          urls: input.urls,
+          config: input.config ?? row.config,
+          secrets,
+          previous,
+          store: input.store,
+          capturePrefix,
+          onProgress: (update) => progress.report(update)
+        })
+      ),
+      { ...mediaOptions, media: downloads }
+    );
+    downloads.close();
+    const assetMap = rehosted.map;
+    const stages = new Stages(rehosted.result);
+    rehosted = undefined;
+    // The baseline compares the finished site with the pages as they were
+    // here, so what it needs of them is kept in place of the pages.
+    let originals: OriginalInventory | undefined = stages.read((imported) =>
+      inventoryOriginals(imported.pages)
+    );
+    const discovery = await discoveryOptions(input.db, input.importRunId);
+    await stages.advance(
+      (imported) =>
+        discoverForImport(imported, {
+          importer: sourceName,
+          sourceUrl: input.sourceUrl,
+          siteId: input.siteId,
+          existing,
+          previous: prior.previous,
+          ...discovery
+        }).result
+    );
+    await stages.advance(mapSiteMetas);
+    await stages.advance(extractSharedBlocks);
+    const canMakeVariants = (await sharpEncoder()) !== null;
+    await stages.advance((extracted) =>
+      runHtmlSteps(
+        extracted,
+        { sourceUrl: input.sourceUrl, assets: assetMap, canMakeVariants },
+        IMPORT_HTML_STEPS
+      )
+    );
+    await stages.advance((rewritten) =>
+      scaffoldSite(rewritten, {
+        decide: bedrockListingDecide({
+          region: input.region ?? "",
+          settings
+        }),
+        confidenceThreshold: settings.decisionConfidenceThreshold
       })
     );
-    const { result: imported, map: assetMap } = await rehostAssets(hydrated, {
-      ...mediaOptions,
-      media: downloads
+    await stages.advance(async (scaffolded) => {
+      const inventory = originals;
+      originals = undefined;
+      if (!inventory) throw new Error("The imported pages were not inventoried.");
+      return addInventoryBaseline(
+        await explainUncertainBlocks(scaffolded, {
+          region: input.region ?? "",
+          settings
+        }),
+        inventory
+      );
     });
-    downloads.close();
-    const discovery = await discoveryOptions(input.db, input.importRunId);
-    const handedOff = discoverForImport(imported, {
-      importer: sourceName,
-      sourceUrl: input.sourceUrl,
-      siteId: input.siteId,
-      existing,
-      previous: prior.previous,
-      ...discovery
-    }).result;
-    const rewritten = runHtmlSteps(
-      extractSharedBlocks(mapSiteMetas(handedOff)),
-      {
-        sourceUrl: input.sourceUrl,
-        assets: assetMap,
-        canMakeVariants: (await sharpEncoder()) !== null
-      },
-      IMPORT_HTML_STEPS
-    );
-    const scaffolded = await scaffoldSite(rewritten, {
-      decide: bedrockListingDecide({
-        region: input.region ?? "",
-        settings
-      }),
-      confidenceThreshold: settings.decisionConfidenceThreshold
-    });
-    const result = withImportBaseline(
-      await explainUncertainBlocks(scaffolded, {
-        region: input.region ?? "",
-        settings
-      }),
-      imported.pages
-    );
     await progress.confirm();
+    const finishedCapture = stages.read((finished) => finished.capturePrefix);
     const stored = await storeImport({
       db: input.db,
       store: input.store,
       siteId: input.siteId,
       importRunId: input.importRunId,
-      result,
+      result: stages.take(),
       appOrigin: input.appOrigin
     });
-    await deleteCapture(input.store, result.capturePrefix);
+    await deleteCapture(input.store, finishedCapture);
     await notify(input.db, input.siteId);
     return { snapshotId: stored.snapshotId };
   } catch (error) {

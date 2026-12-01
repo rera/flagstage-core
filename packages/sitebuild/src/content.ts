@@ -40,6 +40,8 @@ export function serializeCovered(baseline: Baseline): string {
   return `${JSON.stringify({ paths: baseline.covered.map((item) => item.path) })}\n`;
 }
 
+const encoder = new TextEncoder();
+
 const STATE_CLASS = new Set(["active", "current", "selected", "is-active", "is-current", "open"]);
 const RAW = new Set(["script", "style", "textarea", "noscript"]);
 const BLOCK = new Set([
@@ -240,19 +242,36 @@ export function coverBaseline(
   removedPaths: string[],
   redirects: Array<{ fromPath: string; toPath: string }>
 ): Baseline {
+  return {
+    version: 1,
+    pages,
+    covered: coverPaths(
+      pages.map((page) => page.path),
+      removedPaths,
+      redirects
+    )
+  };
+}
+
+/** The `covered` list of a baseline, from the paths of its pages. See {@link coverBaseline}. */
+export function coverPaths(
+  paths: readonly string[],
+  removedPaths: string[],
+  redirects: Array<{ fromPath: string; toPath: string }>
+): BaselineCovered[] {
   const removed = new Set(removedPaths);
   const covered: BaselineCovered[] = [];
-  for (const page of pages) {
-    if (!removed.has(page.path)) continue;
-    const url = pageUrl(page.path);
+  for (const path of paths) {
+    if (!removed.has(path)) continue;
+    const url = pageUrl(path);
     const redirect = redirects.find(
-      (item) => urlsMatch(item.fromPath, url) || urlsMatch(item.fromPath, `/${page.path}`)
+      (item) => urlsMatch(item.fromPath, url) || urlsMatch(item.fromPath, `/${path}`)
     );
-    if (redirect) covered.push({ path: page.path, by: "redirect", to: redirect.toPath });
-    else covered.push({ path: page.path, by: "listing" });
+    if (redirect) covered.push({ path, by: "redirect", to: redirect.toPath });
+    else covered.push({ path, by: "listing" });
   }
   covered.sort((a, b) => a.path.localeCompare(b.path));
-  return { version: 1, pages, covered };
+  return covered;
 }
 
 /**
@@ -306,6 +325,44 @@ function outputPattern(output: string): RegExp {
 
 export function serializeBaseline(baseline: Baseline): string {
   return `${JSON.stringify(baseline, null, 2)}\n`;
+}
+
+/**
+ * One page of a baseline, written as `serializeBaseline` writes it. The
+ * baseline holds the text of every page, so a caller with many pages keeps
+ * them in this form, as bytes, and writes the file with
+ * {@link serializeBaselineParts}, rather than holding every page's text as
+ * strings next to a copy of the same text as one string.
+ */
+export interface SerializedBaselinePage {
+  path: string;
+  json: Uint8Array;
+}
+
+export function serializeBaselinePage(page: BaselinePage): SerializedBaselinePage {
+  const lines = JSON.stringify(page, null, 2).split("\n");
+  return { path: page.path, json: encoder.encode(lines.map((line) => `    ${line}`).join("\n")) };
+}
+
+/**
+ * The bytes of `serializeBaseline` for a baseline whose pages are already
+ * written. Pages go out in the order given, which for a baseline is by path.
+ */
+export function serializeBaselineParts(
+  pages: readonly SerializedBaselinePage[],
+  covered: readonly BaselineCovered[]
+): Uint8Array {
+  const tail = JSON.stringify(covered, null, 2).split("\n").join("\n  ");
+  if (pages.length === 0)
+    return encoder.encode(`{\n  "version": 1,\n  "pages": [],\n  "covered": ${tail}\n}\n`);
+  const comma = encoder.encode(",\n");
+  const parts: Uint8Array[] = [encoder.encode('{\n  "version": 1,\n  "pages": [\n')];
+  pages.forEach((page, index) => {
+    if (index > 0) parts.push(comma);
+    parts.push(page.json);
+  });
+  parts.push(encoder.encode(`\n  ],\n  "covered": ${tail}\n}\n`));
+  return Buffer.concat(parts);
 }
 
 export function parseBaseline(raw: string): Baseline | null {

@@ -83,7 +83,7 @@ import {
 
 import { serverCpu } from "./cpus";
 import { rehostAssets } from "../src/assets";
-import { withImportBaseline } from "../src/baseline";
+import { addInventoryBaseline, inventoryOriginals, type OriginalInventory } from "../src/baseline";
 import { deleteCapture, hydrateCaptured } from "../src/capture";
 import { crawlSite } from "../src/crawl";
 import { discoverForImport } from "../src/discovery";
@@ -97,6 +97,7 @@ import { openBrowserFetch } from "../src/browser-fetch";
 import { mapSiteMetas } from "../src/site-metas";
 import { scaffoldSite } from "../src/templates";
 import { runImport } from "../src/run";
+import type { ImportResult } from "../src/types";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const MB = 1024 * 1024;
@@ -444,8 +445,12 @@ type StageRecord = {
   cpuMs: number;
   rssEndMb: number;
   rssPeakMb: number;
+  /** Highest V8 heap in use at the start of a garbage collection during the stage. Set by the parent from `--trace-gc`. */
+  heapPeakMb?: number;
   heapEndMb: number;
   externalEndMb: number;
+  /** V8 heap in use plus external memory after a collection at the end of the stage: what the stage leaves alive. */
+  liveEndMb?: number;
   loopDelayMaxMs: number;
   storeOps?: Record<string, number>;
   note?: Record<string, unknown>;
@@ -462,7 +467,9 @@ function startStageRecorder(counting?: CountingBlobStore) {
   return {
     stages,
     async stage<T>(name: string, work: () => Promise<T>, note?: () => Record<string, unknown>) {
+      emit("GCPAUSE", 1);
       globalThis.gc?.();
+      emit("GCRESUME", 1);
       const loop = monitorEventLoopDelay({ resolution: 10 });
       loop.enable();
       const startCpu = process.cpuUsage();
@@ -500,6 +507,11 @@ function startStageRecorder(counting?: CountingBlobStore) {
             : {}),
           ...(note ? { note: note() } : {})
         };
+        emit("GCPAUSE", 1);
+        globalThis.gc?.();
+        emit("GCRESUME", 1);
+        const live = process.memoryUsage();
+        record.liveEndMb = mb(live.heapUsed + live.external);
         stages.push(record);
         emit("STAGE", record);
       }
@@ -625,23 +637,34 @@ async function childImportStages(args: ChildArgs): Promise<void> {
     () => ({ progressWrites })
   );
   const counts = { pages: crawled.pages.length, assets: crawled.assets.length };
-  const hydrated = await recorder.stage(
+  // As in `runImport`, each stage's input is let go once its output exists, so
+  // the peak is the pipeline's and not that of every stage's output at once.
+  let held: ImportResult | undefined = crawled;
+  const take = (): ImportResult => {
+    const value = held as ImportResult;
+    held = undefined;
+    return value;
+  };
+  held = await recorder.stage(
     "hydrate",
-    () => hydrateCaptured(counting, crawled),
+    () => hydrateCaptured(counting, take()),
     () => counts
   );
-  const rehosted = await recorder.stage(
+  let rehosted: Awaited<ReturnType<typeof rehostAssets>> | undefined = await recorder.stage(
     "rehost",
-    () => rehostAssets(hydrated, { ...mediaOptions, media }),
+    () => rehostAssets(take(), { ...mediaOptions, media }),
     () => ({
       downloaded: 0
     })
   );
-  const imported = rehosted.result;
-  const handedOff = await recorder.stage(
+  held = rehosted.result;
+  const assetMap = rehosted.map;
+  rehosted = undefined;
+  let originals: OriginalInventory | undefined = inventoryOriginals(held.pages);
+  held = await recorder.stage(
     "discover",
     async () =>
-      discoverForImport(imported, {
+      discoverForImport(take(), {
         importer: "public",
         sourceUrl: args.origin,
         siteId: SITE_ID,
@@ -649,29 +672,31 @@ async function childImportStages(args: ChildArgs): Promise<void> {
         previous: undefined
       }).result
   );
-  const extracted = await recorder.stage("extract", async () =>
-    extractSharedBlocks(mapSiteMetas(handedOff))
-  );
+  held = await recorder.stage("extract", async () => extractSharedBlocks(mapSiteMetas(take())));
   const canMakeVariants = (await sharpEncoder()) !== null;
-  const rewritten = await recorder.stage("html-steps", async () =>
+  held = await recorder.stage("html-steps", async () =>
     runHtmlSteps(
-      extracted,
-      { sourceUrl: args.origin, assets: rehosted.map, canMakeVariants },
+      take(),
+      { sourceUrl: args.origin, assets: assetMap, canMakeVariants },
       IMPORT_HTML_STEPS
     )
   );
-  const scaffolded = await recorder.stage("scaffold", () =>
-    scaffoldSite(rewritten, {
+  held = await recorder.stage("scaffold", () =>
+    scaffoldSite(take(), {
       decide: async () => null,
       confidenceThreshold: settings.decisionConfidenceThreshold
     })
   );
-  const result = await recorder.stage("explain-baseline", async () =>
-    withImportBaseline(
-      await explainUncertainBlocks(scaffolded, { region: "", settings }),
-      imported.pages
-    )
-  );
+  held = await recorder.stage("explain-baseline", async () => {
+    const inventory = originals as OriginalInventory;
+    originals = undefined;
+    return addInventoryBaseline(
+      await explainUncertainBlocks(take(), { region: "", settings }),
+      inventory
+    );
+  });
+  const final = { pages: held.pages.length, assets: held.assets.length };
+  const finalPrefix = held.capturePrefix;
   const stored = await recorder.stage(
     "store",
     () =>
@@ -680,20 +705,20 @@ async function childImportStages(args: ChildArgs): Promise<void> {
         store: counting,
         siteId: SITE_ID,
         importRunId: runId,
-        result,
+        result: take(),
         appOrigin: "https://app.example.com"
       }),
-    () => ({ pages: result.pages.length, assets: result.assets.length })
+    () => final
   );
-  await recorder.stage("delete-capture", () => deleteCapture(counting, result.capturePrefix));
+  await recorder.stage("delete-capture", () => deleteCapture(counting, finalPrefix));
   emit("DONE", {
     mode: "stages",
     snapshotId: stored.snapshotId,
     runId,
     pages: counts.pages,
     assets: counts.assets,
-    finalPages: result.pages.length,
-    finalAssets: result.assets.length,
+    finalPages: final.pages,
+    finalAssets: final.assets,
     maxRssMb: mb(process.resourceUsage().maxRSS * 1024),
     baseline,
     heapLimitMb: mb(
@@ -951,6 +976,8 @@ type ChildResult = {
   samples: unknown[];
   stderr: string;
   lastStage: string | null;
+  /** Highest V8 heap in use at the start of a garbage collection in the whole run, including a stage that did not finish. */
+  heapPeakMb: number;
 };
 
 function pinned(cpus: string, command: string[]): string[] {
@@ -1009,6 +1036,7 @@ function runChild(input: {
     "--import",
     "tsx",
     "--expose-gc",
+    "--trace-gc",
     ...(input.nodeArgs ?? []),
     script,
     "--child",
@@ -1047,6 +1075,9 @@ function runChild(input: {
   let baseline: Record<string, unknown> | null = null;
   let stderr = "";
   let buffer = "";
+  let gcPeakMb = 0;
+  let heapPeakMb = 0;
+  let gcPaused = false;
   const child = spawn(command[0] as string, command.slice(1), {
     env,
     stdio: ["ignore", "pipe", "pipe"]
@@ -1060,13 +1091,24 @@ function runChild(input: {
       const line = buffer.slice(0, end);
       buffer = buffer.slice(end + 1);
       const match = /^@@(\w+) (.*)$/.exec(line);
-      if (!match) continue;
+      if (!match) {
+        const gc = /ms: [A-Za-z-]+(?: \([^)]*\))? ([\d.]+) \([\d.]+\) ->/.exec(line);
+        if (gc && !gcPaused) {
+          gcPeakMb = Math.max(gcPeakMb, Number(gc[1]));
+          heapPeakMb = Math.max(heapPeakMb, Number(gc[1]));
+        }
+        continue;
+      }
       const value = JSON.parse(match[2] as string) as never;
-      if (match[1] === "STAGE") {
-        stages.push(value);
+      if (match[1] === "GCPAUSE") gcPaused = true;
+      else if (match[1] === "GCRESUME") gcPaused = false;
+      else if (match[1] === "STAGE") {
         const record = value as StageRecord;
+        record.heapPeakMb = Math.round(Math.max(gcPeakMb, record.heapEndMb) * 10) / 10;
+        gcPeakMb = 0;
+        stages.push(record);
         console.error(
-          `  [${input.name}] ${record.stage.padEnd(16)} ${(record.wallMs / 1000).toFixed(1).padStart(8)} s  peak rss ${record.rssPeakMb} MB`
+          `  [${input.name}] ${record.stage.padEnd(16)} ${(record.wallMs / 1000).toFixed(1).padStart(8)} s  peak rss ${record.rssPeakMb} MB  peak heap ${record.heapPeakMb} MB`
         );
       } else if (match[1] === "DONE") done = value;
       else if (match[1] === "BASELINE") baseline = { ...baseline, ...(value as object) };
@@ -1087,7 +1129,8 @@ function runChild(input: {
         baseline,
         samples,
         stderr,
-        lastStage: stages.at(-1)?.stage ?? null
+        lastStage: stages.at(-1)?.stage ?? null,
+        heapPeakMb: Math.round(heapPeakMb * 10) / 10
       })
     );
   });
@@ -1152,8 +1195,10 @@ function stageTable(stages: StageRecord[]): string {
       "cpu s",
       "rss end MB",
       "rss peak MB",
+      "heap peak MB",
       "heap MB",
       "external MB",
+      "live after gc MB",
       "loop max ms",
       "store ops (get/put/copy)"
     ],
@@ -1163,8 +1208,10 @@ function stageTable(stages: StageRecord[]): string {
       (stage.cpuMs / 1000).toFixed(1),
       stage.rssEndMb,
       stage.rssPeakMb,
+      stage.heapPeakMb ?? "",
       stage.heapEndMb,
       stage.externalEndMb,
+      stage.liveEndMb ?? "",
       stage.loopDelayMaxMs,
       stage.storeOps ? `${stage.storeOps.get}/${stage.storeOps.put}/${stage.storeOps.copy}` : ""
     ])
@@ -1306,11 +1353,11 @@ async function main(): Promise<void> {
           baseline: { rssMb: number };
         };
         report.push(
-          `Crawled ${done.pages} pages and ${done.assets} assets. Stored ${done.finalPages} page files and ${done.finalAssets} asset files. Peak RSS ${done.maxRssMb} MB (baseline after setup ${done.baseline.rssMb} MB, V8 heap limit ${done.heapLimitMb} MB).\n`
+          `Crawled ${done.pages} pages and ${done.assets} assets. Stored ${done.finalPages} page files and ${done.finalAssets} asset files. Peak RSS ${done.maxRssMb} MB, peak heap ${stages.heapPeakMb} MB (baseline after setup ${done.baseline.rssMb} MB, V8 heap limit ${done.heapLimitMb} MB).\n`
         );
       } else {
         report.push(
-          `The import process did not finish: exit ${stages.exitCode}, signal ${stages.signal}, last stage finished "${stages.lastStage}". ${stages.stderr.split("\n").filter(Boolean).slice(-6).join(" / ")}\n`
+          `The import process did not finish: exit ${stages.exitCode}, signal ${stages.signal}, last stage finished "${stages.lastStage}", peak heap ${stages.heapPeakMb} MB. ${stages.stderr.split("\n").filter(Boolean).slice(-6).join(" / ")}\n`
         );
       }
       report.push(stageTable(stages.stages), "");
@@ -1330,7 +1377,7 @@ async function main(): Promise<void> {
         report.push(`### runImport end to end (host interval 0)\n`);
         report.push(
           e2e.done
-            ? `\`\`\`\n${JSON.stringify(e2e.done)}\n\`\`\`\n`
+            ? `\`\`\`\n${JSON.stringify({ ...e2e.done, heapPeakMb: e2e.heapPeakMb })}\n\`\`\`\n`
             : `Did not finish: exit ${e2e.exitCode}, signal ${e2e.signal}. ${e2e.stderr.split("\n").filter(Boolean).slice(-6).join(" / ")}\n`
         );
         rmSync(e2eDir, { recursive: true, force: true });

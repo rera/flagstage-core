@@ -145,13 +145,11 @@ export async function rehostAssets(
     return linked.has(new URL(found.key).host) ? null : found;
   };
 
-  const texts = new Map<string, string>();
   const wanted = new Set<string>();
   const pattern = media.hosts.size > 0 ? urlPattern([...media.hosts]) : null;
   for (const file of [...result.pages, ...result.assets]) {
     const text = textOf(file);
     if (text === null) continue;
-    texts.set(file.path, text);
     for (const match of pattern ? text.matchAll(pattern) : []) {
       const found = addressOf(trimMatch(match[0]).replaceAll("&amp;", "&"));
       if (found) wanted.add(found.key);
@@ -218,8 +216,8 @@ export async function rehostAssets(
         })
       : text;
   const rewriteFile = (file: CapturedFile): CapturedFile => {
-    const text = texts.get(file.path);
-    if (text === undefined) return file;
+    const text = textOf(file);
+    if (text === null) return file;
     const kind = mediaKindOf(file.path);
     const next = rewriteNamed(
       kind ? mapMediaRefs(text, kind, rewriteRef, { links: kind === "html" }) : text
