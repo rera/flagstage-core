@@ -22,6 +22,7 @@ import {
   executePublishRun,
   failStalePublishRuns,
   finishPublishRun,
+  isStaleGoLive,
   latestPublishRun,
   type PublishLog
 } from "./run";
@@ -176,6 +177,15 @@ describe("recording a publish", () => {
       ok: false,
       reason: "missing"
     });
+  });
+});
+
+describe("whether a go-live is stale", () => {
+  it("is stale only when a different version is live", () => {
+    expect(isStaleGoLive(null, "a")).toBe(false);
+    expect(isStaleGoLive("a", "a")).toBe(false);
+    expect(isStaleGoLive("b", "a")).toBe(true);
+    expect(isStaleGoLive("b", undefined)).toBe(true);
   });
 });
 

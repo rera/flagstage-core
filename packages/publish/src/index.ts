@@ -50,7 +50,9 @@ export {
   failStalePublishRuns,
   finishPublishRun,
   isActivePublish,
+  isStaleGoLive,
   latestPublishRun,
+  readActivePublishRun,
   untimedSteps
 } from "./run";
 export type {

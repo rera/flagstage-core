@@ -5,7 +5,8 @@ import { importRun, site, siteDomain, snapshot, type Database } from "@flagstage
 import { normalizeHostname } from "@flagstage/domains";
 import {
   EDGE_KEY_PREFIX,
-  activePublishRun,
+  failStalePublishRuns,
+  readActivePublishRun,
   type LiveSync,
   type RedirectEdge
 } from "@flagstage/publish";
@@ -67,14 +68,16 @@ export async function deleteSite(input: {
   now?: number;
 }): Promise<DeleteOutcome> {
   const { db, store, siteId } = input;
+  const now = input.now ?? Date.now();
   const removed = await db.transaction(async (tx) => {
+    // Locks are taken run rows first, site row second, the order a reap uses.
+    await failStalePublishRuns(tx as unknown as Database, siteId, now);
     const rows = await tx.select().from(site).where(eq(site.id, siteId)).for("update").limit(1);
     const found = rows[0];
     if (!found) return "missing" as const;
     const runs = await tx.select().from(importRun).where(eq(importRun.siteId, siteId));
-    const now = input.now ?? Date.now();
     if (hasLiveRun(runs, now)) return "importing" as const;
-    if (await activePublishRun(tx as unknown as Database, siteId, now)) {
+    if (await readActivePublishRun(tx as unknown as Database, siteId)) {
       return "publishing" as const;
     }
     const snapshots = await tx
