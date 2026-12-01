@@ -41,7 +41,7 @@ const TEXT = new TextDecoder();
 
 /** In-flight fetches for one host. The crawl uses this many workers unless a caller overrides it. */
 export const DEFAULT_CRAWL_CONCURRENCY = 6;
-/** Minimum spacing between fetches to one host. */
+/** Minimum spacing between fetches to one host. `ImportOptions.hostIntervalMs` overrides it. */
 export const DEFAULT_HOST_INTERVAL_MS = 200;
 const MAX_CRAWL_CONCURRENCY = 20;
 
@@ -54,8 +54,6 @@ export type CrawlOptions = ImportOptions & {
   redirects?: readonly RedirectRule[];
   /** Extra fidelity notes and form mappings for one HTML page. */
   annotatePage?: (html: string, page: string) => PageAnnotation | null | undefined;
-  /** Milliseconds between fetches to one host. Defaults to {@link DEFAULT_HOST_INTERVAL_MS}. */
-  hostIntervalMs?: number;
 };
 
 type Mode = "list" | "sitemap" | "links";

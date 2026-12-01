@@ -510,3 +510,36 @@ describe("media in a crawl", () => {
     expect(home).toContain(`srcset="${remote} 1x,/wide.png 2x"`);
   });
 });
+
+describe("pacing", () => {
+  const paced = async (hostIntervalMs: number | undefined) => {
+    const times: number[] = [];
+    const fetchPage: PageFetch = async (url) => {
+      times.push(Date.now());
+      const path = new URL(url).pathname;
+      if (path === "/robots.txt") return { status: 404, body: new Uint8Array(), contentType: "" };
+      return html(`<!doctype html><title>${path}</title>`);
+    };
+    await crawl({
+      sourceUrl: "https://garden.example",
+      concurrency: 4,
+      fetchPage,
+      urls: ["/a", "/b", "/c", "/d"],
+      ...(hostIntervalMs === undefined ? {} : { hostIntervalMs })
+    });
+    return times.sort((left, right) => left - right);
+  };
+
+  it("spaces requests to the site by the host interval, however many workers there are", async () => {
+    const times = await paced(80);
+    expect(times.length).toBeGreaterThanOrEqual(5);
+    for (let index = 1; index < times.length; index += 1) {
+      expect((times[index] ?? 0) - (times[index - 1] ?? 0)).toBeGreaterThanOrEqual(70);
+    }
+  });
+
+  it("makes its requests together when the interval is zero", async () => {
+    const times = await paced(0);
+    expect((times.at(-1) ?? 0) - (times[0] ?? 0)).toBeLessThan(70);
+  });
+});

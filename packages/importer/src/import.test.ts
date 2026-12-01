@@ -845,4 +845,71 @@ describe("site import", () => {
     expect(row[0]?.error).toMatch(/turned off/);
     await client.close();
   });
+
+  it("hands the pause between requests to the importer, and leaves it to the importer by default", async () => {
+    const client = new PGlite();
+    await applyMigrations(client);
+    const db = drizzle(client, { schema: fullSchema }) as unknown as Database;
+    const seen: Array<number | undefined> = [];
+    const store = memoryStore();
+    registerImporter({
+      id: "interval-probe",
+      label: "Interval probe",
+      detect() {
+        return null;
+      },
+      async run(options) {
+        seen.push(options.hostIntervalMs);
+        return {
+          pages: [
+            {
+              path: "index.html",
+              body: new TextEncoder().encode("<p>paced</p>"),
+              contentType: "text/html; charset=utf-8"
+            }
+          ],
+          assets: [],
+          redirects: [],
+          forms: [],
+          report: { forms: [], plugins: [], missingAssets: [], cssBackgrounds: [], uncertain: [] },
+          stats: { pages: 1, assets: 0, pagesFound: 1, pagesDone: 1, skipped: [] }
+        };
+      }
+    });
+    await db.insert(account).values({ id: "acct-pace", name: "Pace", slug: "pace" });
+    await db.insert(site).values({
+      id: "site-pace",
+      accountId: "acct-pace",
+      name: "Pace",
+      slug: "pace-site",
+      sourceUrl: "https://example.test",
+      status: "importing"
+    });
+    for (const [id, hostIntervalMs] of [
+      ["run-pace-default", undefined],
+      ["run-pace-zero", 0],
+      ["run-pace-slow", 1500]
+    ] as const) {
+      await db.insert(importRun).values({
+        id,
+        siteId: "site-pace",
+        sourceUrl: "https://example.test",
+        status: "queued"
+      });
+      const stored = await runImport({
+        db,
+        store,
+        siteId: "site-pace",
+        importRunId: id,
+        sourceUrl: "https://example.test",
+        appOrigin: "[REDACTED]",
+        caps: { maxDepth: 4 },
+        source: "interval-probe",
+        ...(hostIntervalMs === undefined ? {} : { hostIntervalMs })
+      });
+      expect(stored.snapshotId).toBeTruthy();
+    }
+    expect(seen).toEqual([undefined, 0, 1500]);
+    await client.close();
+  });
 });
