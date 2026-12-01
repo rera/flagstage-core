@@ -41,11 +41,9 @@ import {
   insertSchedule,
   latestPublishRun,
   localInputToUtc,
-  PUBLISH_KINDS,
   redirectEdge,
-  type EnqueueOutcome,
-  type PublishInput,
-  type PublishKind
+  retryOf,
+  type EnqueueOutcome
 } from "@flagstage/publish";
 import { siteSchedule } from "@flagstage/db";
 import { account, siteDomain, siteMembership } from "@flagstage/db";
@@ -377,7 +375,8 @@ export async function approveSiteAction(formData: FormData) {
 /**
  * Publishes run in the background, so the request that asked for one returns as
  * soon as it is recorded. The page it lands on shows the progress. A different
- * publish that is already running for the site is refused with a notice.
+ * publish that is already running for the site is refused with a notice, and
+ * so is a Go live that would replace a different version that is already live.
  */
 async function redirectAfterPublish(
   formData: FormData,
@@ -385,6 +384,7 @@ async function redirectAfterPublish(
   outcome: EnqueueOutcome
 ): Promise<never> {
   if (!outcome.ok && outcome.reason === "missing") redirect("/no-access");
+  if (!outcome.ok && outcome.reason === "live") redirect(`${await siteHref(siteId)}?publish=live`);
   if (!outcome.ok) redirect(`${await siteHref(siteId)}?publish=busy`);
   redirect(nextPath(formData, await siteHref(siteId)));
 }
@@ -393,23 +393,12 @@ export async function retryPublishAction(formData: FormData) {
   const principal = await requirePrincipal();
   const siteId = String(formData.get("siteId") ?? "");
   if (!(await allowedSite(principal, siteId, "site.publish"))) redirect("/no-access");
-  const latest = await latestPublishRun(database(), siteId);
-  if (
-    !latest ||
-    latest.status !== "failed" ||
-    !PUBLISH_KINDS.includes(latest.kind as PublishKind)
-  ) {
-    redirect(await siteHref(siteId));
-  }
+  const retry = retryOf(await latestPublishRun(database(), siteId));
+  if (!retry) redirect(await siteHref(siteId));
   await redirectAfterPublish(
     formData,
     siteId,
-    await requestPublish({
-      siteId,
-      kind: latest.kind as PublishKind,
-      input: (latest.input ?? {}) as PublishInput,
-      actorUserId: principal.id
-    })
+    await requestPublish({ siteId, ...retry, actorUserId: principal.id })
   );
 }
 
@@ -618,6 +607,7 @@ export async function deleteSiteAction(formData: FormData) {
     edge: redirectEdge(config)
   });
   if (!outcome.ok && outcome.reason === "importing") redirect(`${settings}?delete=importing`);
+  if (!outcome.ok && outcome.reason === "publishing") redirect(`${settings}?delete=publishing`);
   redirect(slug ? `/a/${slug}/sites` : "/");
 }
 

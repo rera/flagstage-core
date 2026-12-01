@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { expect, test, type Browser } from "@playwright/test";
+import { expect, test, type Browser } from "./test";
 
 /**
  * Visual comparison of imported pages with the pages they were derived from.

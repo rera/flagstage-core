@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./test";
 
 import { siteSnapshots, type SnapshotSource } from "./source";
 

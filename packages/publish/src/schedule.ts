@@ -10,6 +10,7 @@ import { armSchedule } from "./arm";
 import { assertEdgeRulesFit } from "./edge";
 import { reviewStoredPublish } from "./materialize";
 import { notePublishChecks, recordPublish, swapLive } from "./publish";
+import { activePublishRun } from "./run";
 import {
   RedirectMapError,
   assertRedirectsFit,
@@ -70,6 +71,11 @@ async function noteRedirectFailure(db: Database, siteId: string, text: string) {
   });
 }
 
+/**
+ * Goes live at the scheduled time unless the site is in the middle of a
+ * publish. A schedule that finds one is left as it was, and the web process
+ * tries it again on its next tick, so it never overlaps the run.
+ */
 export async function publishScheduled(
   db: Database,
   id: string,
@@ -81,6 +87,7 @@ export async function publishScheduled(
   const row = rows[0];
   if (!row || row.status !== "scheduled") return "noop";
   if (row.publishAt.getTime() > now.getTime() + 5_000) return "noop";
+  if (await activePublishRun(db, row.siteId, now.getTime())) return "noop";
   if (!(await claim(db, id, "scheduled", "publishing"))) return "noop";
   const snaps = await db.select().from(snapshot).where(eq(snapshot.id, row.snapshotId)).limit(1);
   const target = snaps[0];
@@ -191,6 +198,7 @@ export async function revertScheduled(
   const row = rows[0];
   if (!row || row.status !== "live" || !row.revertAt || !row.revertToSnapshotId) return "noop";
   if (row.revertAt.getTime() > now.getTime() + 5_000) return "noop";
+  if (await activePublishRun(db, row.siteId, now.getTime())) return "noop";
   if (!(await claim(db, id, "live", "reverting"))) return "noop";
   const snaps = await db
     .select()

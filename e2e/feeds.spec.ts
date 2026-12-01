@@ -2,7 +2,7 @@ import { statSync } from "node:fs";
 import { request as httpRequest } from "node:http";
 import { join } from "node:path";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 const corpus = `http://127.0.0.1:${process.env.E2E_CORPUS_PORT ?? "4000"}/`;
 const storageDir = process.env.FS_STORAGE_DIR ?? "/tmp/flagstage-e2e-storage";

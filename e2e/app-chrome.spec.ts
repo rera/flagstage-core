@@ -1,5 +1,5 @@
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 const password = "e2e-password-e2e-password";
 
@@ -23,6 +23,10 @@ async function expectAccessible(page: Page) {
 const switcherButton = (page: Page) => page.getByRole("button", { name: /Switch account or site/ });
 const switcherPanel = (page: Page) => page.getByRole("group", { name: "Accounts and sites" });
 const userButton = (page: Page) => page.getByTestId("user-menu");
+const accountGroups = (page: Page) => switcherPanel(page).locator("section");
+const accountNames = (page: Page) => accountGroups(page).locator("> p");
+const accountGroup = (page: Page, name: string) =>
+  accountGroups(page).filter({ has: page.getByText(name, { exact: true }) });
 
 test.beforeEach(async ({ page }, testInfo) => {
   test.skip(testInfo.project.name !== "chromium", "desktop sidebar");
@@ -35,22 +39,15 @@ test("the switcher lists sites under each account and offers New site only where
   await signIn(page, "sam@example.com");
   await switcherButton(page).click();
   const panel = switcherPanel(page);
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText([
-    "Harbor Example Co",
-    "North Studio"
-  ]);
-  const harbor = panel.locator("section").filter({
-    has: page.getByRole("heading", { name: "Harbor Example Co" })
-  });
+  await expect(accountNames(page)).toHaveText(["Harbor Example Co", "North Studio"]);
+  const harbor = accountGroup(page, "Harbor Example Co");
   await expect(harbor.getByRole("link", { name: /^All sites/ })).toBeVisible();
   await expect(harbor.getByRole("link", { name: /^Waterfront/ })).toBeVisible();
   await expect(harbor.getByRole("link", { name: /^Pier/ })).toBeVisible();
   await expect(panel.getByRole("button", { name: /^New site/ })).toHaveCount(2);
   await expectAccessible(page);
 
-  await panel
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "North Studio" }) })
+  await accountGroup(page, "North Studio")
     .getByRole("button", { name: /^New site/ })
     .click();
   const dialog = page.locator("dialog[open]");
@@ -68,9 +65,7 @@ test("the switcher lists sites under each account and offers New site only where
 test("a member who cannot create sites gets no New site row", async ({ page }) => {
   await signIn(page, "mia@example.com");
   await switcherButton(page).click();
-  await expect(switcherPanel(page).getByRole("heading", { level: 3 })).toHaveText([
-    "Harbor Example Co"
-  ]);
+  await expect(accountNames(page)).toHaveText(["Harbor Example Co"]);
   await expect(switcherPanel(page).getByRole("button", { name: /^New site/ })).toHaveCount(0);
 });
 
@@ -80,22 +75,63 @@ test("a person with only site roles is offered their sites, not account pages", 
   await signIn(page, "quinn.reyes@example.com");
   await switcherButton(page).click();
   const panel = switcherPanel(page);
-  await expect(panel.getByRole("heading", { level: 3 })).toHaveText([
-    "Harbor Example Co",
-    "North Studio"
-  ]);
+  await expect(accountNames(page)).toHaveText(["Harbor Example Co", "North Studio"]);
   await expect(panel.getByRole("link")).toHaveText([/^Pier/, /^Studio hall/]);
   await expect(panel.getByRole("button", { name: /^New site/ })).toHaveCount(0);
   await panel.getByRole("link", { name: /^Studio hall/ }).click();
   await expect(page.getByRole("heading", { name: "Studio hall", level: 1 })).toBeVisible();
 });
 
+test("a person with site roles on two sites of one account lands on a site", async ({ page }) => {
+  await signIn(page, "dana.ortiz@example.com");
+  await expect(page).toHaveURL(/\/a\/harbor\/sites\/[^/]+$/);
+  await expect(page.getByRole("heading", { name: "Pier", level: 1 })).toBeVisible();
+  await page.goto("/");
+  await expect(page).toHaveURL(/\/a\/harbor\/sites\/[^/]+$/);
+  await expect(page.getByText("This page is not available")).toHaveCount(0);
+  await page.goto("/a/harbor");
+  await expect(page).toHaveURL(/\/a\/harbor\/sites\/[^/]+$/);
+  await expect(page.getByText("This page is not available")).toHaveCount(0);
+
+  await page.goto("/profile");
+  await expect(page.getByRole("heading", { name: "Profile", level: 1 })).toBeVisible();
+  await expect(switcherButton(page)).toContainText("Harbor Example Co");
+  await expect(switcherButton(page)).not.toContainText("All sites");
+});
+
+test("the open switcher adds no headings before the page title and closes on Tab out", async ({
+  page
+}) => {
+  await signIn(page, "sam@example.com");
+  await switcherButton(page).click();
+  const panel = switcherPanel(page);
+  await expect(panel).toBeVisible();
+  await expect(page.locator("aside").getByRole("heading")).toHaveCount(0);
+  expect(await page.evaluate(() => document.querySelector("h1, h2, h3, h4, h5, h6")?.tagName)).toBe(
+    "H1"
+  );
+
+  await page.getByRole("searchbox", { name: "Find an account or site" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(switcherButton(page)).toBeFocused();
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("Shift+Tab");
+  await expect(panel).toHaveCount(0);
+  await expect(switcherButton(page)).not.toBeFocused();
+
+  await switcherButton(page).click();
+  await expect(panel).toBeVisible();
+  const last = panel.getByRole("button", { name: /^New site/ }).last();
+  await last.focus();
+  await page.keyboard.press("Tab");
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator("aside").locator(":focus")).toHaveCount(1);
+});
+
 test("closing New site from the switcher puts focus back on the switcher", async ({ page }) => {
   await signIn(page, "sam@example.com");
   await switcherButton(page).click();
-  await switcherPanel(page)
-    .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "North Studio" }) })
+  await accountGroup(page, "North Studio")
     .getByRole("button", { name: /^New site/ })
     .click();
   const dialog = page.locator("dialog[open]");

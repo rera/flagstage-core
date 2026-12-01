@@ -4,6 +4,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { changeRequest, publishRun, site, snapshot, thread, type Database } from "@flagstage/db";
+import { retryOf } from "@flagstage/publish";
 import { MemoryBlobStore } from "@flagstage/storage";
 
 import { testDatabase } from "./test-database";
@@ -25,6 +26,20 @@ vi.mock("./publish-edge", () => ({
   edgeRulesCheck: () => undefined,
   publishEdgeRedirects: state.edgeRedirects,
   invalidateLive: async () => undefined
+}));
+vi.mock("@flagstage/publish", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@flagstage/publish")>()),
+  ensureOutput: async () => undefined,
+  reviewStoredPublish: async () => ({}),
+  notePublishChecks: async () => undefined,
+  rollbackTo: async () => ({ ok: true }),
+  syncSiteLive: async () => ({
+    publicPrefix: "live/site/",
+    changed: [],
+    removed: [],
+    first: false,
+    populated: true
+  })
 }));
 vi.mock("@flagstage/importer", () => ({ approveImport: state.approveImport }));
 vi.mock("@flagstage/agent", () => ({ approveChange: state.approveChange }));
@@ -164,10 +179,14 @@ describe("a go-live publish", () => {
     expect(state.approveImport).toHaveBeenCalledTimes(1);
   });
 
-  it("fails the publish when the host mapping fails, and Retry runs it again", async () => {
+  it("fails the publish when the host mapping fails, and Retry runs only the host mapping", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
     const snapshotId = await importSnapshot(siteId);
+    state.approveImport.mockImplementation(async () => {
+      await db.update(site).set({ currentSnapshotId: snapshotId }).where(eq(site.id, siteId));
+      return { ok: true, publicPrefix: "live/site/", checks: {} };
+    });
     state.hostMap.mockRejectedValueOnce(new Error("kvs: throttled"));
 
     await requestPublish({
@@ -181,20 +200,28 @@ describe("a go-live publish", () => {
     expect(failed).toMatchObject({ status: "failed", step: "host-map" });
     expect(failed?.error).toContain("could not be updated at the edge");
     expect(failed?.error).not.toContain("kvs");
-    expect(await siteStatus(siteId)).toBe("preview");
+    expect(await siteStatus(siteId)).toBe("live");
     const failure = state.lines.find((line) => line.level === "error");
     expect(failure?.fields).toMatchObject({ siteId, FailedPublishes: 1 });
 
-    const retry = await requestPublish({
+    const retry = retryOf(failed);
+    expect(retry).toEqual({ kind: "host-map", input: {} });
+    const queued = await requestPublish({
       siteId,
-      kind: "go-live",
-      input: { snapshotId },
+      ...retry!,
       actorUserId: "user-1"
     });
     const rows = await settled(siteId);
 
-    expect(retry).toMatchObject({ ok: true, coalesced: false });
+    expect(queued).toMatchObject({ ok: true, coalesced: false });
     expect(rows.map((row) => row.status).sort()).toEqual(["failed", "succeeded"]);
+    expect(state.approveImport).toHaveBeenCalledTimes(1);
+    expect(state.hostMap).toHaveBeenCalledTimes(2);
+    expect(state.hostMap).toHaveBeenLastCalledWith(
+      "docs.sites.example.com",
+      `live/${siteId}/`,
+      siteId
+    );
     expect(await siteStatus(siteId)).toBe("live");
   });
 
@@ -287,16 +314,123 @@ describe("a restore publish", () => {
   });
 });
 
-describe("a publish naming another site's version or change", () => {
-  it("fails without publishing it", async () => {
+describe("a host mapping failure", () => {
+  async function liveSite() {
     const { db, accountId, siteId } = await testDatabase({ status: "live" });
     state.db = db;
     const live = await importSnapshot(siteId);
     await db.update(site).set({ currentSnapshotId: live }).where(eq(site.id, siteId));
+    return { db, accountId, siteId, live };
+  }
+
+  it("fails a restore, and is retried without restoring again", async () => {
+    const { siteId, live } = await liveSite();
+    state.hostMap.mockRejectedValueOnce(new Error("kvs: throttled"));
+
+    await requestPublish({
+      siteId,
+      kind: "restore",
+      input: { snapshotId: live },
+      actorUserId: "u"
+    });
+    const [failed] = await settled(siteId);
+
+    expect(failed).toMatchObject({ kind: "restore", status: "failed", step: "host-map" });
+    expect(failed?.error).toContain("could not be updated at the edge");
+    expect(retryOf(failed)).toEqual({ kind: "host-map", input: {} });
+  });
+
+  it("fails an approved change, and is retried without approving it again", async () => {
+    const { accountId, siteId } = await liveSite();
+    const other = await otherSite(accountId);
+    const threadId = randomUUID();
+    await state.db.insert(thread).values({ id: threadId, siteId, title: "Edits" });
+    const changeRequestId = randomUUID();
+    await state.db.insert(changeRequest).values({
+      id: changeRequestId,
+      threadId,
+      siteId,
+      status: "ready",
+      sourceSnapshotId: other.snapshotId,
+      resultSnapshotId: other.snapshotId,
+      summary: "Change the title"
+    });
+    state.approveChange.mockResolvedValue({ ok: true, publicPrefix: "live/site/" });
+    state.hostMap.mockRejectedValueOnce(new Error("kvs: throttled"));
+
+    await requestPublish({ siteId, kind: "change", input: { changeRequestId }, actorUserId: "u" });
+    const [failed] = await settled(siteId);
+
+    expect(failed).toMatchObject({ kind: "change", status: "failed", step: "host-map" });
+    expect(retryOf(failed)).toEqual({ kind: "host-map", input: {} });
+    expect(state.approveChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails a draft publish and keeps the site live", async () => {
+    const { db, siteId, live } = await liveSite();
+    const draft = await importSnapshot(siteId);
+    await db.update(site).set({ draftSnapshotId: draft }).where(eq(site.id, siteId));
+    state.hostMap.mockRejectedValueOnce(new Error("kvs: throttled"));
+
+    await requestPublish({ siteId, kind: "draft", input: { snapshotId: draft }, actorUserId: "u" });
+    const [failed] = await settled(siteId);
+
+    expect(failed).toMatchObject({ kind: "draft", status: "failed", step: "host-map" });
+    expect(await siteStatus(siteId)).toBe("live");
+    const [after] = await db.select().from(site).where(eq(site.id, siteId));
+    expect(after?.currentSnapshotId).toBe(draft);
+    expect(after?.currentSnapshotId).not.toBe(live);
+    expect(retryOf(failed)).toEqual({ kind: "host-map", input: {} });
+  });
+
+  it("fails again, and can be retried again, when the retry fails too", async () => {
+    const { siteId } = await liveSite();
+    state.hostMap.mockRejectedValue(new Error("kvs: throttled"));
+
+    await requestPublish({ siteId, kind: "host-map", actorUserId: "u" });
+    const [first] = await settled(siteId);
+    expect(first).toMatchObject({ kind: "host-map", status: "failed", step: "host-map" });
+
+    await requestPublish({ siteId, ...retryOf(first)!, actorUserId: "u" });
+    const rows = await settled(siteId);
+
+    expect(rows.map((row) => row.status)).toEqual(["failed", "failed"]);
+  });
+
+  it("is refused for a site that is not live", async () => {
+    const { db, siteId } = await testDatabase({ status: "preview" });
+    state.db = db;
+
+    await requestPublish({ siteId, kind: "host-map", actorUserId: "u" });
+    const [run] = await settled(siteId);
+
+    expect(run).toMatchObject({ status: "failed", error: expect.stringContaining("not live") });
+    expect(state.hostMap).not.toHaveBeenCalled();
+  });
+});
+
+describe("a publish naming another site's version or change", () => {
+  it("fails without publishing it", async () => {
+    const { db, accountId, siteId } = await testDatabase({ status: "preview" });
+    state.db = db;
+    const live = await importSnapshot(siteId);
     const other = await otherSite(accountId);
 
+    await requestPublish({
+      siteId,
+      kind: "go-live",
+      input: { snapshotId: other.snapshotId },
+      actorUserId: "user-1"
+    });
+    expect((await settled(siteId)).find((row) => row.kind === "go-live")).toMatchObject({
+      status: "failed"
+    });
+
+    await db
+      .update(site)
+      .set({ status: "live", currentSnapshotId: live })
+      .where(eq(site.id, siteId));
     for (const [kind, input] of [
-      ["go-live", { snapshotId: other.snapshotId }],
       ["restore", { snapshotId: other.snapshotId }],
       ["change", { changeRequestId: other.changeRequestId }]
     ] as const) {

@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Browser, type Page, type TestInfo } from "./test";
 
 const password = "e2e-password-e2e-password";
 
@@ -22,7 +22,7 @@ async function switcherAccounts(page: Page) {
   if ((await trigger.count()) === 0) return [];
   await trigger.click();
   const groups = page.getByRole("group", { name: "Accounts and sites" });
-  const names = await groups.getByRole("heading", { level: 3 }).allTextContents();
+  const names = await groups.locator("section > p").allTextContents();
   await page.keyboard.press("Escape");
   await expect(groups).toHaveCount(0);
   return names;

@@ -7,6 +7,7 @@ import { account, getDb, site } from "@flagstage/db";
 import { eq, inArray } from "drizzle-orm";
 
 import { ACCOUNT_COOKIE, parseSiteMemory, SITE_COOKIE } from "./account-cookie";
+import { accountHomePath } from "./account-home";
 import { currentSession } from "./auth";
 
 export async function requireSession() {
@@ -48,27 +49,33 @@ export async function visibleAccounts(principal: Principal) {
   return db.select().from(account).where(inArray(account.id, ids));
 }
 
-export async function accountHome(row: { id: string; slug: string }): Promise<string> {
-  const sites = await database()
-    .select({ id: site.id })
+export async function accountHome(
+  principal: Principal,
+  row: { id: string; slug: string }
+): Promise<string> {
+  const rows = await database()
+    .select({ id: site.id, name: site.name })
     .from(site)
     .where(eq(site.accountId, row.id));
   const remembered = parseSiteMemory((await cookies()).get(SITE_COOKIE)?.value).get(row.slug);
-  if (remembered && sites.some((item) => item.id === remembered)) {
-    return `/a/${row.slug}/sites/${remembered}`;
-  }
-  if (sites.length === 1 && sites[0]) return `/a/${row.slug}/sites/${sites[0].id}`;
-  return `/a/${row.slug}/sites`;
+  return accountHomePath({
+    slug: row.slug,
+    canReadAccount: can(principal, "account.read", { accountId: row.id }),
+    sites: rows.filter((item) =>
+      can(principal, "site.read", { accountId: row.id, siteId: item.id })
+    ),
+    remembered
+  });
 }
 
 export async function landingPath(principal: Principal): Promise<string> {
   const rows = await visibleAccounts(principal);
   const last = (await cookies()).get(ACCOUNT_COOKIE)?.value;
   const remembered = last ? rows.find((row) => row.slug === last) : undefined;
-  if (remembered) return accountHome(remembered);
+  if (remembered) return accountHome(principal, remembered);
   if (principal.orgRole === "admin") return "/admin/accounts";
   const first = [...rows].sort((left, right) => left.name.localeCompare(right.name))[0];
-  if (first) return accountHome(first);
+  if (first) return accountHome(principal, first);
   return "/no-access";
 }
 
