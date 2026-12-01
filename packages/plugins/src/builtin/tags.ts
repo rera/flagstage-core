@@ -90,6 +90,26 @@ const settingsSchema = z
       .describe(
         "opt-in: analytics and marketing tags wait until the visitor agrees. opt-out: they run until the visitor declines."
       ),
+    consentPlatform: z
+      .string()
+      .default("")
+      .refine(
+        (value) => value === "" || getConsentAdapter(value) !== undefined,
+        () => ({
+          message: `Use one of ${listConsentAdapters()
+            .map((adapter) => adapter.id)
+            .join(", ")}, or leave it empty.`
+        })
+      )
+      .describe(
+        "The consent platform whose banner the site uses: onetrust, cookiebot, cookieyes, or tcf for any IAB TCF v2 platform. Its choices decide which tags run. Leave it empty to call flagstage.consent.set() yourself."
+      ),
+    googleConsentMode: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Set Google Consent Mode v2 before any Google tag runs, and update it when the visitor chooses. Turn it on if the site serves visitors in the EEA, the UK, or Switzerland."
+      ),
     gtmContainerId: optionalId(
       /^GTM-[A-Z0-9]{4,10}$/,
       "A Google Tag Manager id looks like GTM-ABC1234."
@@ -139,26 +159,6 @@ const settingsSchema = z
       .default(false)
       .describe(
         "Run tags on the editor's previews and drafts, and on localhost, so they can be tried before the site is live. Off keeps preview visits out of your analytics."
-      ),
-    googleConsentMode: z
-      .boolean()
-      .default(false)
-      .describe(
-        "Set Google Consent Mode v2 before any Google tag runs, and update it when the visitor chooses. Turn it on if the site serves visitors in the EEA, the UK, or Switzerland."
-      ),
-    consentPlatform: z
-      .string()
-      .default("")
-      .refine(
-        (value) => value === "" || getConsentAdapter(value) !== undefined,
-        () => ({
-          message: `Use one of ${listConsentAdapters()
-            .map((adapter) => adapter.id)
-            .join(", ")}, or leave it empty.`
-        })
-      )
-      .describe(
-        "The consent platform whose banner the site uses: onetrust, cookiebot, cookieyes, or tcf for any IAB TCF v2 platform. Its choices decide which tags run. Leave it empty to call flagstage.consent.set() yourself."
       )
   })
   .superRefine((value, ctx) => {
