@@ -6,7 +6,7 @@ import { analyticsStamp, withAnalytics } from "@flagstage/analytics";
 import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
 import {
-  ensureOutput,
+  ensureFinishedOutput,
   materializeOutput,
   notePublishChecks,
   reviewStoredPublish,
@@ -161,9 +161,10 @@ export async function approveImport(input: {
     : [];
   // The import already built this snapshot's output. Building it again reads
   // and stitches every page a second time, which is minutes of CPU and over a
-  // gigabyte of heap on a site of 20,000 pages.
+  // gigabyte of heap on a site of 20,000 pages. It is built again only when
+  // that build left an embed as a link, so go live asks about it once more.
   await step("build-output", () =>
-    ensureOutput({
+    ensureFinishedOutput({
       store: input.store,
       siteId: input.siteId,
       storagePrefix,

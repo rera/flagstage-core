@@ -166,6 +166,7 @@ export async function materializeOutput(input: {
   const root = mkdtempSync(join(tmpdir(), "flagstage-publish-"));
   const sourceDir = join(root, "src");
   const outputDir = join(root, "out");
+  let unresolvedEmbeds = 0;
   try {
     mkdirSync(sourceDir, { recursive: true });
     await downloadSource(input.store, storagePrefix, sourceDir);
@@ -197,6 +198,7 @@ export async function materializeOutput(input: {
       diff = previous
         ? diffManifests({ files: previous.files }, manifest)
         : { changed: Object.keys(manifest.files).sort(), removed: [], unchanged: [] };
+      unresolvedEmbeds = stage.unresolvedEmbeds();
       await stage.finish();
     }
     const uploads = new Map<string, string>();
@@ -210,7 +212,15 @@ export async function materializeOutput(input: {
         "application/octet-stream"
       );
     });
-    await storeBuild(input.store, storagePrefix, pool, manifest, result.index, sourceManifest);
+    await storeBuild(
+      input.store,
+      storagePrefix,
+      pool,
+      manifest,
+      result.index,
+      sourceManifest,
+      unresolvedEmbeds
+    );
     return { manifest, diff, incremental: false };
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -223,7 +233,17 @@ export async function materializeOutput(input: {
  * rewritten after the build, or an index copied from another build, is not
  * trusted.
  */
-type StoredIndex = { built: string; source: string | null; index: BuildIndex };
+type StoredIndex = {
+  built: string;
+  source: string | null;
+  index: BuildIndex;
+  /**
+   * Embed addresses the build left as links, because the service did not
+   * answer or the lookup limit was reached. Absent when the build did not
+   * count them, which is every incremental build.
+   */
+  unresolvedEmbeds?: number;
+};
 
 /** How many pages the image step works on at once. Sharp runs its own threads under each. */
 const IMAGE_CONCURRENCY = 4;
@@ -245,6 +265,10 @@ class PageStage {
 
   variants(): Record<string, string> {
     return { ...this.images?.variants(), ...this.embeds?.variants() };
+  }
+
+  unresolvedEmbeds(): number {
+    return this.embeds?.stats().unresolved ?? 0;
   }
 
   async finish(): Promise<void> {
@@ -285,12 +309,14 @@ async function storeBuild(
   pool: string,
   manifest: BuildManifest,
   index: BuildIndex,
-  source: SourceManifest | null
+  source: SourceManifest | null,
+  unresolvedEmbeds?: number
 ): Promise<void> {
   const stored: StoredIndex = {
     built: fingerprint(manifest.files),
     source: sourceFingerprint(source),
-    index
+    index,
+    ...(unresolvedEmbeds === undefined ? {} : { unresolvedEmbeds })
   };
   await store.put(
     buildIndexKey(storagePrefix),
@@ -365,6 +391,28 @@ async function incrementalBuild(input: {
     },
     plugins: { site: { siteId: input.siteId, appOrigin: process.env.APP_URL } }
   });
+}
+
+/**
+ * How many embed addresses the full build of this snapshot left as links, or
+ * null when the build did not count them or its record does not describe the
+ * output that is stored now.
+ */
+async function unresolvedEmbedsOf(
+  store: BlobStore,
+  storagePrefix: string,
+  output: OutputManifest
+): Promise<number | null> {
+  const object = await store.get(buildIndexKey(storagePrefix));
+  if (!object) return null;
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(object.body)) as Partial<StoredIndex>;
+    if (parsed.built !== fingerprint(output.files)) return null;
+    const count = parsed.unresolvedEmbeds;
+    return typeof count === "number" && Number.isInteger(count) && count >= 0 ? count : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -583,4 +631,27 @@ async function downloadOutput(
       writeFileSync(abs, object.body);
     }
   );
+}
+
+/**
+ * Like {@link ensureOutput}, for a snapshot about to go live for the first
+ * time: an existing build is kept only when it left no embed as a link. One
+ * that did, or that did not count them, is built again, which asks the
+ * services about those addresses once more. Embeds are the only thing a second
+ * build of the same source can change.
+ */
+export async function ensureFinishedOutput(input: {
+  store: BlobStore;
+  siteId: string;
+  storagePrefix: string;
+  previousStoragePrefix?: string | null;
+}): Promise<OutputManifest> {
+  const existing = await readOutputManifest(input.store, input.storagePrefix);
+  if (existing && (await unresolvedEmbedsOf(input.store, input.storagePrefix, existing)) === 0) {
+    return existing;
+  }
+  await materializeOutput(input);
+  const built = await readOutputManifest(input.store, input.storagePrefix);
+  if (!built) throw new Error("The snapshot could not be built.");
+  return built;
 }
