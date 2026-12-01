@@ -8,6 +8,8 @@ import {
   commitSourceTree,
   outputObjectKey,
   readOutputManifest,
+  readSourceFiles,
+  readSourceManifest,
   snapshotPrefix
 } from "@flagstage/storage";
 
@@ -83,7 +85,7 @@ async function recordedPages(store: CountingBlobStore, prefix: string) {
 }
 
 describe("ensureFinishedOutput", () => {
-  it("keeps a build that resolved every embed, and reads nothing but its records", async () => {
+  it("keeps a build that resolved every embed, and reads nothing but its three records", async () => {
     mockNetwork();
     serviceUp = true;
     const store = new CountingBlobStore(new MemoryBlobStore());
@@ -95,7 +97,7 @@ describe("ensureFinishedOutput", () => {
     await ensureFinishedOutput({ store, siteId: SITE, storagePrefix: prefix });
     expect(requests).toEqual([]);
     expect(store.counts.put).toBe(0);
-    expect(store.counts.get).toBeLessThanOrEqual(2);
+    expect(store.counts.get).toBeLessThanOrEqual(3);
   });
 
   it("builds again when the build left an embed as a link, and asks the service once more", async () => {
@@ -124,8 +126,33 @@ describe("ensureFinishedOutput", () => {
 
     store.reset();
     await ensureFinishedOutput({ store, siteId: SITE, storagePrefix: prefix });
-    expect(store.counts.get).toBeGreaterThan(2);
+    expect(store.counts.get).toBeGreaterThan(3);
     expect(await recordedPages(store, prefix)).toEqual({});
+  });
+
+  it("builds again when the source changed after the build, even though no embed is left", async () => {
+    mockNetwork();
+    serviceUp = true;
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const prefix = await snapshot(store, "stale");
+    expect(await recordedPages(store, prefix)).toEqual({});
+    expect(await home(store, prefix)).toContain("Home");
+
+    const files = await readSourceFiles(store, prefix);
+    files.set(
+      "index.html",
+      encoder.encode("<!doctype html><html><body><main>Edited</main></body></html>")
+    );
+    await commitSourceTree(store, {
+      siteId: SITE,
+      storagePrefix: prefix,
+      parent: await readSourceManifest(store, prefix),
+      files
+    });
+    expect(await home(store, prefix)).not.toContain("Edited");
+
+    await ensureFinishedOutput({ store, siteId: SITE, storagePrefix: prefix });
+    expect(await home(store, prefix)).toContain("Edited");
   });
 
   it("builds a snapshot that has no output", async () => {

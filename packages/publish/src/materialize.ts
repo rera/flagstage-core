@@ -442,20 +442,24 @@ async function incrementalBuild(input: {
 }
 
 /**
- * Whether the stored build of this snapshot is known to have left no embed as
- * a link: its record of the pages that still hold one exists, describes the
- * output that is stored now, and is empty.
+ * Whether the stored build of this snapshot can be published as it is: it was
+ * built from the source the snapshot has now, and it is known to have left no
+ * embed as a link. Its index must describe the stored output and this source,
+ * and its record of the pages that still hold a link must exist and be empty.
  */
-async function leftNoEmbedLinks(
+async function isFinishedBuild(
   store: BlobStore,
   storagePrefix: string,
   output: OutputManifest
 ): Promise<boolean> {
+  const source = await readSourceManifest(store, storagePrefix);
+  if (!source) return false;
   const object = await store.get(buildIndexKey(storagePrefix));
   if (!object) return false;
   try {
     const parsed = JSON.parse(new TextDecoder().decode(object.body)) as Partial<StoredIndex>;
     if (parsed.built !== fingerprint(output.files)) return false;
+    if (parsed.source !== sourceFingerprint(source)) return false;
     const pages = parsed.embedPages;
     if (!pages || typeof pages !== "object" || Array.isArray(pages)) return false;
     return Object.values(pages).every((urls) => Array.isArray(urls) && urls.length === 0);
@@ -684,10 +688,10 @@ async function downloadOutput(
 
 /**
  * Like {@link ensureOutput}, for a snapshot about to go live for the first
- * time: an existing build is kept only when it left no embed as a link. One
- * that did, or that did not record what it left, is built again, which asks
- * the services about those addresses once more. Embeds are the only thing a
- * second build of the same source can change.
+ * time: an existing build is kept only when it was made from the source the
+ * snapshot has now and left no embed as a link. One made from another source,
+ * that left a link, or that did not record what it left, is built again. A
+ * second build of the same source can change only its embeds.
  */
 export async function ensureFinishedOutput(input: {
   store: BlobStore;
@@ -696,7 +700,7 @@ export async function ensureFinishedOutput(input: {
   previousStoragePrefix?: string | null;
 }): Promise<OutputManifest> {
   const existing = await readOutputManifest(input.store, input.storagePrefix);
-  if (existing && (await leftNoEmbedLinks(input.store, input.storagePrefix, existing))) {
+  if (existing && (await isFinishedBuild(input.store, input.storagePrefix, existing))) {
     return existing;
   }
   await materializeOutput(input);
