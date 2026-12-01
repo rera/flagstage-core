@@ -593,7 +593,7 @@ async function resolveTemplates(input: {
         sourceUrl: origin,
         urls,
         seeds: [],
-        hostIntervalMs: input.deps.hostIntervalMs,
+        hostIntervalMs: input.deps.hostIntervalMs ?? options.hostIntervalMs,
         store: undefined,
         capturePrefix: undefined,
         onProgress: undefined,
