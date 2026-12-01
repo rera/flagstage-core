@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { bedrockListingDecide } from "@flagstage/ai";
 import { emitFailure, failureLogger } from "@flagstage/config";
@@ -31,6 +31,7 @@ import { MediaDownloads, normalizeHosts } from "./media";
 import { openRenderer, type RenderOptions, type Renderer } from "./render";
 import { scaffoldSite } from "./templates";
 import { storeImport } from "./persist";
+import { RunSupersededError, trackRunProgress } from "./run-progress";
 import { isSealed, openSecret } from "./secrets";
 import { detectImporter, getImporter } from "./registry";
 import type { PreviousSource } from "./interface";
@@ -44,6 +45,11 @@ type RowOptions = {
   assetHosts: string[];
   /** `options.assets.skipHosts`: hosts this import copies nothing from. */
   assetSkipHosts: string[];
+  /**
+   * `options.captureRun`: the run whose capture this one continues. A retry sets
+   * it, so the new run picks up the pages and files the failed one stored.
+   */
+  captureRun?: string;
 };
 
 function strings(value: unknown): string[] {
@@ -79,6 +85,7 @@ async function readRowOptions(db: Database, importRunId: string): Promise<RowOpt
     config?: unknown;
     secrets?: unknown;
     assets?: { hosts?: unknown; skipHosts?: unknown };
+    captureRun?: unknown;
   };
   const sealed: Record<string, string> = {};
   if (record.secrets && typeof record.secrets === "object" && !Array.isArray(record.secrets)) {
@@ -91,7 +98,10 @@ async function readRowOptions(db: Database, importRunId: string): Promise<RowOpt
     config: record.config,
     sealed,
     assetHosts: strings(record.assets?.hosts),
-    assetSkipHosts: strings(record.assets?.skipHosts)
+    assetSkipHosts: strings(record.assets?.skipHosts),
+    ...(typeof record.captureRun === "string" && record.captureRun
+      ? { captureRun: record.captureRun }
+      : {})
   };
 }
 
@@ -215,6 +225,38 @@ async function priorDiscovery(input: {
   };
 }
 
+/**
+ * Removes the captured files of the site's earlier failed runs, other than the
+ * one this run continues. A retry replaces a failed run, so what that run left
+ * is no longer needed. Never throws: a leftover file is not worth failing an
+ * import for.
+ */
+async function clearSupersededCaptures(input: {
+  db: Database;
+  store: BlobStore;
+  siteId: string;
+  importRunId: string;
+  keep: string;
+}): Promise<void> {
+  try {
+    const failed = await input.db
+      .select({ id: importRun.id })
+      .from(importRun)
+      .where(
+        and(
+          eq(importRun.siteId, input.siteId),
+          eq(importRun.status, "failed"),
+          ne(importRun.id, input.importRunId)
+        )
+      );
+    for (const run of failed) {
+      if (run.id !== input.keep) await deleteCapture(input.store, importPrefix(run.id));
+    }
+  } catch {
+    // The files stay until the site is deleted.
+  }
+}
+
 export async function runImport(input: {
   db: Database;
   store: BlobStore;
@@ -259,18 +301,33 @@ export async function runImport(input: {
   /** Bedrock region for the decision model. The model id is not read from the environment. */
   region?: string;
 }): Promise<{ snapshotId?: string }> {
-  const now = new Date();
+  const log = input.log ?? failureLogger("import");
   let renderer: Renderer | undefined;
-  await input.db
+  const started = await input.db
     .update(importRun)
-    .set({ status: "running", updatedAt: now })
-    .where(eq(importRun.id, input.importRunId));
+    .set({ status: "running", updatedAt: new Date() })
+    .where(and(eq(importRun.id, input.importRunId), eq(importRun.status, "queued")))
+    .returning({ id: importRun.id });
+  if (started.length === 0) {
+    log.warn(
+      { importRunId: input.importRunId, siteId: input.siteId },
+      "import not started: the run is no longer queued"
+    );
+    return {};
+  }
+  const progress = trackRunProgress({
+    db: input.db,
+    importRunId: input.importRunId,
+    siteId: input.siteId,
+    warn: (error) =>
+      log.warn({ err: error, importRunId: input.importRunId }, "could not record import progress")
+  });
+  let clearing: Promise<void> = Promise.resolve();
   try {
     await ensurePlugins();
     const settings = await getImporterSettings(input.db);
     const fetchPage = input.fetchPage ?? defaultFetch;
     const caps = await readImportCaps(input.db, input.caps.maxDepth, input.capOverrides);
-    const log = input.log ?? failureLogger("import");
     log.info(
       {
         importRunId: input.importRunId,
@@ -289,8 +346,16 @@ export async function runImport(input: {
       renderer = await openRenderer({ ...input.render, log: input.render.log ?? log });
     }
     const renderPage = input.renderPage ?? renderer?.renderPage;
-    const capturePrefix = importPrefix(input.importRunId);
     const row = await readRowOptions(input.db, input.importRunId);
+    const captureRun = row.captureRun ?? input.importRunId;
+    const capturePrefix = importPrefix(captureRun);
+    clearing = clearSupersededCaptures({
+      db: input.db,
+      store: input.store,
+      siteId: input.siteId,
+      importRunId: input.importRunId,
+      keep: captureRun
+    });
     const requested = input.source?.trim() || row.source;
     const secrets: Record<string, string> = { ...input.secrets };
     for (const [name, sealed] of Object.entries(row.sealed)) {
@@ -340,13 +405,7 @@ export async function runImport(input: {
         previous,
         store: input.store,
         capturePrefix,
-        onProgress: async (progress) => {
-          await input.db
-            .update(importRun)
-            .set({ stats: progress, updatedAt: new Date() })
-            .where(eq(importRun.id, input.importRunId));
-          await notify(input.db, input.siteId);
-        }
+        onProgress: (update) => progress.report(update)
       })
     );
     const { result: imported, map: assetMap } = await rehostAssets(hydrated, {
@@ -385,6 +444,7 @@ export async function runImport(input: {
       }),
       imported.pages
     );
+    await progress.confirm();
     const stored = await storeImport({
       db: input.db,
       store: input.store,
@@ -397,13 +457,26 @@ export async function runImport(input: {
     await notify(input.db, input.siteId);
     return { snapshotId: stored.snapshotId };
   } catch (error) {
+    if (error instanceof RunSupersededError) {
+      log.warn(
+        { importRunId: input.importRunId, siteId: input.siteId },
+        "import stopped: the run was replaced"
+      );
+      return {};
+    }
+    await progress.flush();
     await scrubSecrets(input.db, input.importRunId).catch(() => undefined);
     const message = error instanceof Error ? error.message : "Import failed";
-    await input.db
+    const failed = await input.db
       .update(importRun)
       .set({ status: "failed", error: message, updatedAt: new Date() })
-      .where(eq(importRun.id, input.importRunId));
-    await input.db.update(site).set({ status: "failed" }).where(eq(site.id, input.siteId));
+      .where(
+        and(eq(importRun.id, input.importRunId), inArray(importRun.status, ["queued", "running"]))
+      )
+      .returning({ id: importRun.id });
+    if (failed.length > 0) {
+      await input.db.update(site).set({ status: "failed" }).where(eq(site.id, input.siteId));
+    }
     await notify(input.db, input.siteId);
     emitFailure(
       failureLogger("import"),
@@ -413,6 +486,8 @@ export async function runImport(input: {
     );
     return {};
   } finally {
+    await progress.stop();
+    await clearing;
     await renderer?.close().catch(() => undefined);
   }
 }
