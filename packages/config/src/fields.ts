@@ -207,7 +207,7 @@ export const ENV_FIELDS = [
   {
     name: "IMPORT_HOST_INTERVAL_MS",
     description:
-      "Milliseconds the public crawler waits between two requests to the site it imports, across all of its workers. 200 means at most 5 requests a second, which is 100 minutes for 20,000 pages and 10,000 files. A whole number from 0 to 60000. 0 turns the pacing off, so use it only on a site you run. Applies to imports run by this process.",
+      "Milliseconds the public crawler waits between two requests to the site it imports, across all of its workers. 200 means at most 5 requests a second, which is 100 minutes for 20,000 pages and 10,000 files. A whole number from 0 to 60000. 0 turns the pacing off, so use it only on a site you run. Applies to imports run by this process. On AWS the ImportHostIntervalMs stack parameter sets it on the import task.",
     requirement: "optional",
     secret: false,
     example: "200",
