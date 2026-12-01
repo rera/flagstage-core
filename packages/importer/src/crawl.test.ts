@@ -407,6 +407,84 @@ describe("public crawler streaming", () => {
     ]);
   });
 
+  it("never reports fewer pages found than done when a links-mode crawl resumes", async () => {
+    const origin = "https://linked.example";
+    const store = memoryStore();
+    const prefix = "imports/linked/";
+    const fetchPage: PageFetch = async (url) => {
+      const path = new URL(url).pathname;
+      if (path === "/robots.txt" || path === "/sitemap.xml") {
+        return { status: 404, body: new Uint8Array(), contentType: "text/plain" };
+      }
+      if (path === "/gone")
+        return { status: 404, body: new Uint8Array(), contentType: "text/html" };
+      if (path === "/") {
+        return html(
+          ["/a", "/b", "/c", "/gone"].map((page) => `<a href="${page}">${page}</a>`).join("")
+        );
+      }
+      return html(`<p>${path}</p>`);
+    };
+    const reports: Array<{ found: number; done: number }> = [];
+    const options = {
+      sourceUrl: origin,
+      store,
+      capturePrefix: prefix,
+      concurrency: 1,
+      caps: { maxPages: 10, maxDepth: 2, maxAssets: 5 },
+      fetchPage,
+      onProgress: (body: { pagesFound: number; pagesDone: number }) => {
+        reports.push({ found: body.pagesFound, done: body.pagesDone });
+      }
+    };
+    await crawl(options);
+    reports.length = 0;
+
+    await crawl(options);
+
+    expect(reports.length).toBeGreaterThan(0);
+    expect(reports.every((item) => item.found >= item.done)).toBe(true);
+    expect(reports.at(-1)?.done).toBe(5);
+  });
+
+  it("does not write progress segments for a crawl that was replaced", async () => {
+    const origin = "https://replaced.example";
+    const store = memoryStore();
+    const prefix = "imports/replaced/";
+    const fetchPage: PageFetch = async (url) => {
+      const path = new URL(url).pathname;
+      if (path === "/robots.txt") return text("", "text/plain");
+      if (path === "/sitemap.xml") {
+        return text(
+          `<urlset>${["/a", "/b"].map((page) => `<url><loc>${origin}${page}</loc></url>`).join("")}</urlset>`,
+          "application/xml"
+        );
+      }
+      return html(`<p>${path}</p>`);
+    };
+    const superseded = new Error("This import was replaced by another run.");
+    superseded.name = "RunSupersededError";
+
+    await expect(
+      crawl({
+        sourceUrl: origin,
+        seeds: [],
+        store,
+        capturePrefix: prefix,
+        concurrency: 1,
+        caps: { maxPages: 10, maxDepth: 1, maxAssets: 5 },
+        fetchPage,
+        onProgress: (body) => {
+          if (body.stage === "crawling" && body.pagesDone >= 1) throw superseded;
+        }
+      })
+    ).rejects.toBe(superseded);
+
+    expect([...store.files.keys()].filter((key) => key.startsWith(`${prefix}progress/`))).toEqual(
+      []
+    );
+  });
+
   it("keeps a permanently skipped page skipped on resume and counts it once", async () => {
     const origin = "https://skips.example";
     const store = memoryStore();

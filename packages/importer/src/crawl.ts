@@ -185,7 +185,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     const pagesProcessed = progress.pages.length + progress.skipped.length;
     const body: ImportProgress = {
       stage,
-      pagesFound,
+      pagesFound: Math.max(pagesFound, pagesProcessed),
       pagesDone: pagesProcessed,
       pagesProcessed,
       skipped: progress.skipped
@@ -397,7 +397,10 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       else await processAsset(job.path);
     });
   } catch (error) {
-    await journal.flush().catch(() => undefined);
+    // A replaced run's next segment number belongs to the run that replaced it.
+    if (!(error instanceof Error && error.name === "RunSupersededError")) {
+      await journal.flush().catch(() => undefined);
+    }
     throw error;
   }
 
