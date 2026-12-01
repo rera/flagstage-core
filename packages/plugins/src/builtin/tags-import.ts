@@ -1,5 +1,7 @@
 import { readAttributes } from "../facts";
 import type { Claim } from "../types";
+import { normalizePath } from "./tags-conditions";
+import { PATH_PATTERN } from "./tags-rules";
 
 /** A custom tag as discovery writes it, before the settings schema fills in the defaults. */
 export type FoundTag = {
@@ -11,6 +13,14 @@ export type FoundTag = {
   /** Found tags start off, so a person reviews each one before it runs. */
   enabled: false;
   order: number;
+  /** Set when the tags are collapsed from per-page snippets: the pages it runs on. */
+  conditions?: { include: { paths: string[] } };
+  /**
+   * Only on a tag as one page's claim carries it. `template` is the inline
+   * code with each string that is the page's own address replaced by a mark.
+   * It never reaches the settings.
+   */
+  perPage?: { path: string; template: string };
 };
 
 const SCRIPT_OPEN = /^<script\b((?:"[^"]*"|'[^']*'|[^'">])*)>/i;
@@ -31,7 +41,8 @@ const NOT_A_TAG =
 const LOADS_SCRIPT = /createElement\(\s*['"]script['"]\s*\)/i;
 /** Run from the loader after the page has parsed, `document.write` would replace the whole page. */
 const WRITES_DOCUMENT = /document\s*\.\s*write(?:ln)?\s*\(/i;
-const URL_HOST = /(?:https?:)?\/\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})(?::\d+)?(?:\/|['"])/gi;
+/** The host a string starts with when the string is a web address: `https://host/`, `//host/`, or `http://host`. */
+const ADDRESS_HOST = /^(?:https?:)?\/\/([a-z0-9][a-z0-9.-]*\.[a-z]{2,})(?::\d+)?(?:[/?#]|$)/i;
 /** Second-level labels under a country code that are not a site's own name, as in `example.co.uk`. */
 const SHARED_SECOND_LEVEL = new Set(["ac", "co", "com", "edu", "gov", "net", "org"]);
 
@@ -57,9 +68,13 @@ export function siteBase(sourceUrl: string | undefined): string | null {
   return labels.slice(-keep).join(".");
 }
 
-function thirdParty(host: string, base: string): boolean {
+function ownHost(host: string, base: string): boolean {
   const own = host.replace(/^www\./, "");
-  return own !== base && !own.endsWith(`.${base}`) && !NOT_A_TAG.test(host);
+  return own === base || own.endsWith(`.${base}`);
+}
+
+function thirdParty(host: string, base: string): boolean {
+  return !ownHost(host, base) && !NOT_A_TAG.test(host);
 }
 
 function hostOfSrc(src: string, base: string): { host: string; url: string } | null {
@@ -73,13 +88,75 @@ function hostOfSrc(src: string, base: string): { host: string; url: string } | n
   }
 }
 
+/** The string literal that starts `text`, with quotes of either kind or a backtick string with no placeholders. */
+function literalAt(text: string): string | null {
+  const match =
+    /^(?:'((?:[^'\\\n]|\\.)*)'|"((?:[^"\\\n]|\\.)*)"|`((?:[^`\\$]|\\.|\$(?!\{))*)`)/.exec(text);
+  return match ? (match[1] ?? match[2] ?? match[3] ?? "") : null;
+}
+
+const escapeRegex = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * What a script assigns to the `src` of the elements it creates, as the text
+ * of each address. Only a plain string, or a name that is set once to a plain
+ * string, can be read. Anything built at run time returns null, so the script
+ * is left alone.
+ */
+function assignedSources(text: string): string[] | null {
+  const created = [
+    ...text.matchAll(
+      /([A-Za-z_$][\w$]*)\s*=\s*(?:[\w$]+\s*\.\s*)*createElement\(\s*['"]script['"]\s*\)/g
+    )
+  ].map((match) => match[1] ?? "");
+  if (created.length === 0) return null;
+  const sources: string[] = [];
+  for (const name of new Set(created)) {
+    const own = escapeRegex(name);
+    const writes = [
+      ...text.matchAll(new RegExp(`(?<![\\w$.])${own}\\s*\\.\\s*src\\s*=(?!=)\\s*`, "g")),
+      ...text.matchAll(
+        new RegExp(`(?<![\\w$.])${own}\\s*\\.\\s*setAttribute\\(\\s*['"]src['"]\\s*,\\s*`, "g")
+      )
+    ];
+    for (const write of writes) {
+      const value = text.slice(write.index + write[0].length);
+      let literal = literalAt(value);
+      if (literal === null) {
+        const variable = /^([A-Za-z_$][\w$]*)\s*(?:[;,)}]|$)/.exec(value)?.[1];
+        const defined = variable
+          ? [
+              ...text.matchAll(
+                new RegExp(`(?<![\\w$.])${escapeRegex(variable)}\\s*=(?!=)\\s*`, "g")
+              )
+            ]
+          : [];
+        const only = defined.length === 1 ? defined[0] : undefined;
+        literal = only ? literalAt(text.slice(only.index + only[0].length)) : null;
+      }
+      if (literal === null) return null;
+      sources.push(literal);
+    }
+  }
+  return sources.length > 0 ? sources : null;
+}
+
+/**
+ * The third-party host an inline snippet loads, read from the address it
+ * assigns to the `src` of the script element it creates. A snippet that only
+ * mentions another host, or builds the address at run time, is not a tag.
+ */
 function inlineHost(text: string, base: string): string | null {
   if (!LOADS_SCRIPT.test(text) || WRITES_DOCUMENT.test(text)) return null;
-  for (const match of text.matchAll(URL_HOST)) {
-    const host = (match[1] ?? "").toLowerCase();
-    if (host && thirdParty(host, base)) return host;
+  const sources = assignedSources(text);
+  if (!sources) return null;
+  const hosts: string[] = [];
+  for (const source of sources) {
+    const host = ADDRESS_HOST.exec(source)?.[1]?.toLowerCase();
+    if (!host || !thirdParty(host, base)) return null;
+    hosts.push(host);
   }
-  return null;
+  return hosts[0] ?? null;
 }
 
 function hash(value: string): string {
@@ -109,7 +186,11 @@ export function tagKey(tag: Pick<FoundTag, "src" | "inline" | "attrs">): string 
  * `defer` are dropped, because the loader sets timing. The tag is off, so
  * nothing runs until a person has looked at it and turned it on.
  */
-export function customTagFrom(element: string, sourceUrl: string | undefined): FoundTag | null {
+export function customTagFrom(
+  element: string,
+  sourceUrl: string | undefined,
+  pagePath?: string
+): FoundTag | null {
   const base = siteBase(sourceUrl);
   if (!base) return null;
   const open = SCRIPT_OPEN.exec(element);
@@ -138,7 +219,171 @@ export function customTagFrom(element: string, sourceUrl: string | undefined): F
   const host = inlineHost(inline, base);
   if (!host) return null;
   const tag = { inline, ...withAttrs };
-  return { id: tagId(host, tag), name: host, ...tag, enabled: false, order: 0 };
+  const perPage = pagePath === undefined ? null : pageTemplate(inline, pagePath, base);
+  return {
+    id: tagId(host, tag),
+    name: host,
+    ...tag,
+    enabled: false,
+    order: 0,
+    ...(perPage ? { perPage } : {})
+  };
+}
+
+const URL_MARK = "\u0000page-url\u0000";
+const PATH_MARK = "\u0000page-path\u0000";
+/** What each mark becomes once snippets are collapsed: the page's address as the visitor's browser has it. */
+const MARK_CODE: Array<[string, string]> = [
+  [URL_MARK, "(window.location.origin+window.location.pathname)"],
+  [PATH_MARK, "window.location.pathname"]
+];
+
+function decoded(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
+}
+
+/**
+ * Whether a string is the page's own address, as a full address on the site's
+ * own host or as a path. It has to name this page and nothing more: a query,
+ * a fragment, another page, another host, or the home page (which every page
+ * links to) is not the page's own.
+ */
+function ownAddress(value: string, page: string, base: string): "url" | "path" | null {
+  if (value === "" || /[\s?#\\]/.test(value)) return null;
+  let kind: "url" | "path";
+  let url: URL;
+  try {
+    if (/^\/(?!\/)/.test(value)) {
+      kind = "path";
+      url = new URL(value, "https://page.invalid");
+    } else if (/^(?:https?:)?\/\//i.test(value)) {
+      kind = "url";
+      url = new URL(value.startsWith("//") ? `https:${value}` : value);
+      if (!ownHost(url.hostname.toLowerCase(), base)) return null;
+    } else {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  const path = normalizePath(decoded(url.pathname));
+  return path !== "/" && path === page ? kind : null;
+}
+
+/**
+ * An inline snippet with each string that is the page's own address replaced
+ * by a mark, or null when it has none. It reads string literals only, and it
+ * gives up on code it cannot read with certainty: a template string, an
+ * unfinished string, or a comment left open.
+ */
+function pageTemplate(
+  code: string,
+  pagePath: string,
+  base: string
+): { path: string; template: string } | null {
+  const page = normalizePath(decoded(`/${pagePath}`));
+  if (page === "/") return null;
+  let out = "";
+  let from = 0;
+  let found = 0;
+  let at = 0;
+  while (at < code.length) {
+    const char = code[at];
+    if (char === "`") return null;
+    if (char === "/" && code[at + 1] === "/") {
+      const end = code.indexOf("\n", at);
+      at = end === -1 ? code.length : end;
+    } else if (char === "/" && code[at + 1] === "*") {
+      const end = code.indexOf("*/", at + 2);
+      if (end === -1) return null;
+      at = end + 2;
+    } else if (char === "'" || char === '"') {
+      let end = at + 1;
+      while (end < code.length && code[end] !== char) {
+        if (code[end] === "\n") return null;
+        end += code[end] === "\\" ? 2 : 1;
+      }
+      if (end >= code.length) return null;
+      const kind = ownAddress(code.slice(at + 1, end), page, base);
+      if (kind) {
+        out += code.slice(from, at) + (kind === "url" ? URL_MARK : PATH_MARK);
+        from = end + 1;
+        found += 1;
+      }
+      at = end + 1;
+    } else {
+      at += 1;
+    }
+  }
+  return found > 0 ? { path: page, template: out + code.slice(from) } : null;
+}
+
+export const SCRIPT = /<script\b[^>]*?(?:\/>|>[\s\S]*?<\/script\s*>)/gi;
+
+/** Where a script is not live: inside a comment, a `noscript`, or a `template`. */
+export function unlivePlaces(html: string): Array<[number, number]> {
+  const places: Array<[number, number]> = [];
+  for (const pattern of [
+    /<!--[\s\S]*?(?:-->|$)/g,
+    /<noscript\b[^>]*>[\s\S]*?(?:<\/noscript\s*>|$)/gi,
+    /<template\b[^>]*>[\s\S]*?(?:<\/template\s*>|$)/gi
+  ]) {
+    for (const match of html.matchAll(pattern)) {
+      places.push([match.index, match.index + match[0].length]);
+    }
+  }
+  return places;
+}
+
+export type SyncScript = { host: string; src: string; start: number; end: number };
+
+/**
+ * Third-party scripts a page loads in place: a script with an address on
+ * another host and no `async`, `defer`, or `type="module"`, and a snippet that
+ * writes such a script with `document.write`. They are not made tags, because
+ * the scripts after them may call them, so they stay in the page and run
+ * before the visitor can choose. A library host and a consent manager are not
+ * listed, because the page needs those first. A script in a comment or a
+ * `noscript` is not live.
+ */
+export function syncThirdPartyScripts(html: string, sourceUrl: string | undefined): SyncScript[] {
+  const base = siteBase(sourceUrl);
+  if (!base) return [];
+  const skip = unlivePlaces(html);
+  const found: SyncScript[] = [];
+  for (const match of html.matchAll(SCRIPT)) {
+    const start = match.index;
+    if (skip.some(([from, to]) => start >= from && start < to)) continue;
+    const element = match[0];
+    const open = SCRIPT_OPEN.exec(element);
+    if (!open) continue;
+    const attrs = readAttributes(open[1] ?? "");
+    const type = (attrs.get("type") ?? "").trim().toLowerCase();
+    if (!JS_TYPES.has(type)) continue;
+    const src = (attrs.get("src") ?? "").trim();
+    let address: string | undefined;
+    if (src) {
+      if (attrs.has("async") || attrs.has("defer") || type === "module") continue;
+      address = src;
+    } else {
+      const code = element.slice(open[0].length).replace(SCRIPT_CLOSE, "");
+      if (!WRITES_DOCUMENT.test(code)) continue;
+      address = /<script\b[^>]*?\ssrc\s*=\s*\\?["']?((?:https?:)?\/\/[^"'\\\s>]+)/i.exec(code)?.[1];
+    }
+    const host = address ? ADDRESS_HOST.exec(address)?.[1]?.toLowerCase() : undefined;
+    if (!address || !host || !thirdParty(host, base)) continue;
+    found.push({
+      host,
+      src: address.startsWith("//") ? `https:${address}` : address,
+      start,
+      end: start + element.length
+    });
+  }
+  return found;
 }
 
 function tagId(host: string, tag: Pick<FoundTag, "src" | "inline" | "attrs">): string {
@@ -155,6 +400,13 @@ function tagId(host: string, tag: Pick<FoundTag, "src" | "inline" | "attrs">): s
  * The custom tags the claims found, once each, in the order they appear: pages
  * by path, then position in the page. `order` is that position, so the tags
  * load in the order the source site had them.
+ *
+ * Snippets that differ from page to page only by the page's own address are
+ * one tag. It reads the address from the browser, and `include.paths` lists
+ * the pages it came from, so it runs only there. That needs the same snippet
+ * on at least two pages, and an address that is a plain path. When anything
+ * else differs between pages, or a page's path cannot be a condition, each
+ * page's snippet stays its own tag.
  */
 export function collectCustomTags(claims: readonly Claim[]): FoundTag[] {
   const ordered = [...claims].sort(
@@ -163,17 +415,61 @@ export function collectCustomTags(claims: readonly Claim[]): FoundTag[] {
       (a.region?.kind === "range" ? a.region.start : 0) -
         (b.region?.kind === "range" ? b.region.start : 0)
   );
+  const lists = ordered.map((claim) => {
+    const list = claim.config?.customTags;
+    return Array.isArray(list) ? (list as FoundTag[]) : [];
+  });
+
+  const groups = new Map<string, { first: FoundTag; paths: Set<string> }>();
+  for (const tag of lists.flat()) {
+    if (!tag.perPage) continue;
+    const key = tagKey({ inline: tag.perPage.template, attrs: tag.attrs });
+    const group = groups.get(key) ?? { first: tag, paths: new Set<string>() };
+    group.paths.add(tag.perPage.path);
+    groups.set(key, group);
+  }
+  const collapsed = new Map<string, FoundTag>();
+  for (const [key, { first, paths }] of groups) {
+    const merged = collapse(first, [...paths].sort());
+    if (merged) collapsed.set(key, merged);
+  }
+
   const seen = new Set<string>();
   const tags: FoundTag[] = [];
-  for (const claim of ordered) {
-    const list = claim.config?.customTags;
-    if (!Array.isArray(list)) continue;
-    for (const tag of list as FoundTag[]) {
-      const key = tagKey(tag);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      tags.push({ ...tag, order: tags.length });
-    }
+  for (const tag of lists.flat()) {
+    const group = tag.perPage ? tagKey({ inline: tag.perPage.template, attrs: tag.attrs }) : null;
+    const merged = group === null ? undefined : collapsed.get(group);
+    const plain = omitPerPage(tag);
+    const key = merged && group !== null ? `page:${group}` : tagKey(plain);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    tags.push({ ...(merged ?? plain), order: tags.length });
   }
   return tags;
+}
+
+function omitPerPage(tag: FoundTag): FoundTag {
+  const { perPage: _perPage, ...rest } = tag;
+  return rest;
+}
+
+/** One tag for the pages of a group, or null when they cannot be a path condition. */
+function collapse(first: FoundTag, paths: string[]): FoundTag | null {
+  if (!first.perPage || paths.length < 2) return null;
+  if (
+    !paths.every((path) => PATH_PATTERN.test(path) && !path.includes("*") && path.length <= 300)
+  ) {
+    return null;
+  }
+  let inline = first.perPage.template;
+  for (const [mark, code] of MARK_CODE) inline = inline.split(mark).join(code);
+  if (inline.length > MAX_INLINE) return null;
+  const rest = omitPerPage(first);
+  const tag = { inline, ...(rest.attrs ? { attrs: rest.attrs } : {}) };
+  return {
+    ...rest,
+    id: tagId(first.name, tag),
+    inline,
+    conditions: { include: { paths } }
+  };
 }
