@@ -252,12 +252,13 @@ const GENERIC_WORDS = new Set([
 ]);
 
 export function isGenericTitle(title: string, provider: EmbedProvider | null): boolean {
-  const words = title
-    .toLowerCase()
-    .replace(provider?.label.toLowerCase() ?? "", " ")
+  const lower = title.toLowerCase();
+  const label = provider?.label.toLowerCase() ?? "";
+  const words = (label ? lower.replace(label, " ") : lower)
     .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
-  return words.length > 0 && words.every((word) => GENERIC_WORDS.has(word));
+  if (words.length === 0) return label !== "" && lower.includes(label);
+  return words.every((word) => GENERIC_WORDS.has(word));
 }
 
 /**

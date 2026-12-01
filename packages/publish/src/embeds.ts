@@ -382,7 +382,15 @@ export class EmbedStage {
         return known ? this.viewOf(known) : null;
       }
       const entry: CacheEntry = { at: this.now(), embed };
-      if (embed.thumbnailUrl && this.reserve()) await this.slot(() => this.fetchThumbnail(entry));
+      if (
+        known?.thumbnail &&
+        known.embed.thumbnailUrl === embed.thumbnailUrl &&
+        this.holds(known.thumbnail.sha256)
+      ) {
+        entry.thumbnail = known.thumbnail;
+      } else if (embed.thumbnailUrl && this.reserve()) {
+        await this.slot(() => this.fetchThumbnail(entry));
+      }
       cache.entries[url] = entry;
       if (cache.failed && Object.hasOwn(cache.failed, url)) delete cache.failed[url];
       this.dirty = true;

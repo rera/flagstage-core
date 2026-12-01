@@ -246,9 +246,13 @@ describe("generic player titles", () => {
     }
   );
 
-  it("treats a title with no words in it as not generic, so nothing is dropped by mistake", () => {
+  it("treats a title that is only the service's name as generic, and an empty one as not", () => {
+    expect(isGenericTitle("YouTube", youtubeProvider)).toBe(true);
+    expect(isGenericTitle("youtube", youtubeProvider)).toBe(true);
+    expect(isGenericTitle("Vimeo", providerById("vimeo"))).toBe(true);
+    expect(isGenericTitle("Vimeo", youtubeProvider)).toBe(false);
     expect(isGenericTitle("", youtubeProvider)).toBe(false);
-    expect(isGenericTitle("YouTube", youtubeProvider)).toBe(false);
+    expect(isGenericTitle("", null)).toBe(false);
   });
 
   it.each([

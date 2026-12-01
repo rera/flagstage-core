@@ -366,6 +366,46 @@ describe("the cache", () => {
     expect(third.stage.stats().resolved).toBe(1);
   });
 
+  it("keeps the thumbnail the site holds when it refreshes an answer a month old, even with one request left", async () => {
+    let clock = 2_000_000;
+    const youtube = SERVICES[0]!;
+    const first = stageFor(network(servicesTable()), { now: () => clock });
+    await first.stage.page("a.html", pageOf([youtube.page, ""]));
+    await first.stage.finish();
+
+    clock += EMBED_CACHE_TTL_MS + 1;
+    const net = network(servicesTable());
+    const second = stageFor(net, {
+      store: first.store,
+      stored: first.stored,
+      now: () => clock,
+      maxLookups: 1
+    });
+    const html = await second.stage.page("a.html", pageOf([youtube.page, ""]));
+    expect(net.requests).toHaveLength(1);
+    expect(net.requests[0]).toContain("oembed");
+    expect(html).toContain('data-embed="facade"');
+    expect(html).toContain("fs-embed-thumb");
+    expect(second.stage.stats()).toMatchObject({ resolved: 1, deferred: 0 });
+
+    const moved = servicesTable();
+    const provider = providerById("youtube") as EmbedProvider;
+    const answer = moved[oembedRequestUrl(provider.endpoint, youtube.page)] as {
+      json: Record<string, unknown>;
+    };
+    answer.json.thumbnail_url = "https://i.ytimg.example/new.jpg";
+    clock += EMBED_CACHE_TTL_MS + 1;
+    const changed = network(moved);
+    const third = stageFor(changed, {
+      store: first.store,
+      stored: first.stored,
+      now: () => clock,
+      maxLookups: 1
+    });
+    expect(await third.stage.page("a.html", pageOf([youtube.page, ""]))).not.toContain("<img");
+    expect(changed.requests).toHaveLength(1);
+  });
+
   it("ignores a cache file it cannot read", async () => {
     const store = new MemoryBlobStore();
     await store.put(embedCacheKey("site-embeds"), encoder.encode("{not json"));
