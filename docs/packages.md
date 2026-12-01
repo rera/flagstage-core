@@ -73,7 +73,7 @@ import { can } from "flagstage/core";
 import { localInputToUtc } from "flagstage/publish/when";
 ```
 
-The root entry is the common API for site code: `registerImporter`, `getImporter`, `listImporters`, `detectImporter`, `runImport`, the importer types, `buildSite`, the blob stores, and `loadConfig`. Every package is also a subpath, named without the scope: `flagstage/ai`, `analytics`, `auth`, `config`, `core`, `db`, `domains`, `importer`, `plugins`, `publish`, `sitebuild`, and `storage`. A package's own subpaths follow it: `flagstage/core/skill-document`, `flagstage/db/schema`, `flagstage/db/migrate`, `flagstage/publish/when`, and `flagstage/auth/password-policy`.
+The root entry is the common API for site code: `registerImporter`, `getImporter`, `listImporters`, `detectImporter`, `runImport`, the importer types, `buildSite`, the blob stores, and `loadConfig`. Every package is also a subpath, named without the scope: `flagstage/ai`, `analytics`, `auth`, `config`, `core`, `db`, `domains`, `importer`, `plugins`, `publish`, `sitebuild`, and `storage`. A package's own subpaths follow it: `flagstage/core/skill-document`, `flagstage/plugins/tags-rules`, `flagstage/db/schema`, `flagstage/db/migrate`, `flagstage/publish/when`, and `flagstage/auth/password-policy`.
 
 Choose this when a site wants Core without selecting packages, or wants one version to bump. The umbrella adds no code of its own. Each subpath re-exports the matching `@flagstage/*` package, so there is one copy of each package in `node_modules` and one importer registry. Do not install `flagstage` and a different version of a `@flagstage/*` package side by side. Mixing is safe only when the versions are equal.
 

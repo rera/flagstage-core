@@ -1,9 +1,41 @@
 import { z } from "zod";
 
+import { adapterModuleSource, getConsentAdapter, listConsentAdapters } from "../consent-adapters";
 import { findRanges } from "../discover";
+import { extractPageFacts } from "../facts";
+import { insertAtBodyStart, insertAtHeadStart, insertIntoDocument, insertIntoHead } from "../head";
+import { SCOPE_META } from "../islands";
 import { registerPlugin } from "../registry";
-import type { Claim, ClientModule, ConsentCategory } from "../types";
-import { collectCustomTags, customTagFrom, tagKey, type FoundTag } from "./tags-import";
+import type { Claim, ClientModule, ConsentCategory, HostRule, SiteInfo } from "../types";
+import {
+  conditionsSchema,
+  hasHostConditions,
+  hasPageConditions,
+  hostPattern,
+  hostRule,
+  pageInfo,
+  pageMatches,
+  type Conditions
+} from "./tags-conditions";
+import { googleConsentModeSource } from "./tags-consent";
+import {
+  SCRIPT,
+  collectCustomTags,
+  customTagFrom,
+  tagKey,
+  unlivePlaces,
+  type FoundTag
+} from "./tags-import";
+import {
+  MAX_INLINE,
+  PLACEMENTS,
+  TAG_CONSENT,
+  TAG_ID,
+  TAG_ID_MESSAGE,
+  TAG_TIMING,
+  isHttpsUrl,
+  type Placement
+} from "./tags-rules";
 
 export const TAGS_PLUGIN_ID = "tags";
 
@@ -20,15 +52,24 @@ const optionalId = (pattern: RegExp, hint: string) =>
     .default("")
     .refine((value) => value === "" || pattern.test(value), hint);
 
+const PLATFORM_IDS = [
+  "gtm",
+  "ga4",
+  "meta-pixel",
+  "tiktok-pixel",
+  "linkedin-insight",
+  "amplitude"
+] as const;
+
 const customTag = z.object({
-  id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, "Use lowercase letters, digits, and dashes."),
+  id: z.string().regex(TAG_ID, TAG_ID_MESSAGE),
   name: z.string().default(""),
-  src: z
-    .string()
-    .url()
-    .refine((value) => value.startsWith("https://"), "A script address must be https.")
-    .optional(),
-  inline: z.string().max(20_000).optional(),
+  enabled: z
+    .boolean()
+    .default(true)
+    .describe("A disabled tag is kept in the settings and never runs."),
+  src: z.string().url().refine(isHttpsUrl, "A script address must be https.").optional(),
+  inline: z.string().max(MAX_INLINE).optional(),
   attrs: z
     .record(
       z.string().regex(/^[a-zA-Z_:][-a-zA-Z0-9_:.]*$/, "Use a plain attribute name."),
@@ -36,9 +77,16 @@ const customTag = z.object({
     )
     .refine((value) => !("src" in value), "Set the script address in src, not in attrs.")
     .optional(),
-  consent: z.enum(["functional", "analytics", "marketing"]).default("marketing"),
-  when: z.enum(["load", "idle"]).default("load"),
-  order: z.number().int().default(0)
+  consent: z.enum(TAG_CONSENT).default("marketing"),
+  when: z.enum(TAG_TIMING).default("load"),
+  placement: z
+    .enum(PLACEMENTS)
+    .default("head")
+    .describe(
+      "Where the script element is added once the tag may run: the end of the head, the start of the body, or the end of the body."
+    ),
+  order: z.number().int().default(0),
+  conditions: conditionsSchema
 });
 
 const settingsSchema = z
@@ -48,6 +96,26 @@ const settingsSchema = z
       .default("opt-in")
       .describe(
         "opt-in: analytics and marketing tags wait until the visitor agrees. opt-out: they run until the visitor declines."
+      ),
+    consentPlatform: z
+      .string()
+      .default("")
+      .refine(
+        (value) => value === "" || getConsentAdapter(value) !== undefined,
+        () => ({
+          message: `Use one of ${listConsentAdapters()
+            .map((adapter) => adapter.id)
+            .join(", ")}, or leave it empty.`
+        })
+      )
+      .describe(
+        "The consent platform whose banner the site uses: onetrust, cookiebot, cookieyes, or tcf for any IAB TCF v2 platform. Its choices decide which tags run. Leave it empty to call flagstage.consent.set() yourself."
+      ),
+    googleConsentMode: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Set Google Consent Mode v2 before any Google tag runs, and update it when the visitor chooses. Turn it on if the site serves visitors in the EEA, the UK, or Switzerland."
       ),
     gtmContainerId: optionalId(
       /^GTM-[A-Z0-9]{4,10}$/,
@@ -79,7 +147,19 @@ const settingsSchema = z
       .array(customTag)
       .default([])
       .describe(
-        "Other tags, such as chat widgets and popups. Each has an id, a script address or inline code, optional script attributes, and a consent category."
+        "Other tags, such as chat widgets and popups. Each has an id, a script address or inline code, optional script attributes, a consent category, a placement, and conditions."
+      ),
+    platformConditions: z
+      .record(z.enum(PLATFORM_IDS), conditionsSchema)
+      .default({})
+      .describe(
+        'Where a platform tag runs, by tag: gtm, ga4, meta-pixel, tiktok-pixel, linkedin-insight, or amplitude. For example {"meta-pixel": {"include": {"paths": ["/landing/*"]}}}. A tag with no entry runs on every page.'
+      ),
+    liveHosts: z
+      .array(hostPattern)
+      .default([])
+      .describe(
+        "Hosts where tags run, one per line, such as www.example.com. Leave it empty to run on every host except the editor's previews and drafts."
       )
   })
   .superRefine((value, ctx) => {
@@ -114,15 +194,29 @@ type Settings = z.output<typeof settingsSchema>;
 
 const q = (value: string) => JSON.stringify(value);
 
-function loadScript(src: string, extra = ""): string {
-  return `var s=document.createElement("script");s.async=true;s.src=${src};${extra}document.head.appendChild(s);`;
+const PLACE: Record<Placement, string> = {
+  head: "document.head.appendChild(s);",
+  "body-open": "var b=document.body||document.head;b.insertBefore(s,b.firstChild);",
+  "body-end": "(document.body||document.head).appendChild(s);"
+};
+
+function loadScript(src: string, extra = "", place: Placement = "head"): string {
+  return `var s=document.createElement("script");s.async=true;s.src=${src};${extra}${PLACE[place]}`;
 }
 
 type Platform = {
-  key: Exclude<keyof Settings, "consentMode" | "customTags">;
-  id: string;
+  key:
+    | "gtmContainerId"
+    | "ga4MeasurementId"
+    | "metaPixelId"
+    | "tiktokPixelId"
+    | "linkedinPartnerId"
+    | "amplitudeApiKey";
+  id: (typeof PLATFORM_IDS)[number];
   consent: ConsentCategory;
   code(value: string): string;
+  /** What a browser without scripts gets in place of the tag. The id is checked by shape, so it is safe in an attribute. */
+  noscript?(id: string): string;
 };
 
 /** Each platform's loader. The id is a quoted string, checked by the settings schema first. */
@@ -134,7 +228,9 @@ const PLATFORMS: Platform[] = [
     code: (id) =>
       `window.dataLayer=window.dataLayer||[];window.dataLayer.push({"gtm.start":Date.now(),event:"gtm.js"});${loadScript(
         `"https://www.googletagmanager.com/gtm.js?id="+encodeURIComponent(${q(id)})`
-      )}`
+      )}`,
+    noscript: (id) =>
+      `<noscript><iframe src="https://www.googletagmanager.com/ns.html?id=${id}" height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>`
   },
   {
     key: "ga4MeasurementId",
@@ -152,7 +248,9 @@ const PLATFORMS: Platform[] = [
     code: (id) =>
       `if(!window.fbq){var n=window.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!window._fbq)window._fbq=n;n.push=n;n.loaded=true;n.version="2.0";n.queue=[];${loadScript(
         '"https://connect.facebook.net/en_US/fbevents.js"'
-      )}}window.fbq("init",${q(id)});window.fbq("track","PageView");`
+      )}}window.fbq("init",${q(id)});window.fbq("track","PageView");`,
+    noscript: (id) =>
+      `<noscript><img height="1" width="1" style="display:none" alt="" src="https://www.facebook.com/tr?id=${id}&amp;ev=PageView&amp;noscript=1"></noscript>`
   },
   {
     key: "tiktokPixelId",
@@ -202,57 +300,158 @@ function customCode(tag: z.output<typeof customTag>): string {
   const attrs = Object.entries(tag.attrs ?? {})
     .map(([name, value]) => `s.setAttribute(${q(name)},${q(value)});`)
     .join("");
-  if (tag.src) return loadScript(q(tag.src), attrs);
-  return `var s=document.createElement("script");${attrs}s.text=${q(tag.inline ?? "")};document.head.appendChild(s);`;
+  if (tag.src) return loadScript(q(tag.src), attrs, tag.placement);
+  return `var s=document.createElement("script");${attrs}s.text=${q(tag.inline ?? "")};${PLACE[tag.placement]}`;
 }
 
-/** The tags a site has set, in the order they load: by consent category, then by their order. */
-export function tagModules(settings: Settings): ClientModule[] {
-  const modules: Array<ClientModule & { rank: number; order: number }> = [];
+const EVERYWHERE: Conditions = conditionsSchema.parse({});
+
+type Entry = {
+  /** The module id, so the loader's id for it is `tags/{id}`. */
+  id: string;
+  consent: ConsentCategory;
+  when: "load" | "idle";
+  order: number;
+  conditions: Conditions;
+  code: string;
+  noscript?: string;
+};
+
+/** The tags a site has on, with what each needs to run, in the order they load: by consent category, then by their order. */
+function entries(settings: Settings): Entry[] {
+  const list: Entry[] = [];
   for (const [position, platform] of PLATFORMS.entries()) {
     const value = settings[platform.key];
     if (!value) continue;
-    modules.push({
+    list.push({
       id: platform.id,
-      source: moduleSource(platform.code(value)),
       consent: platform.consent,
       when: "load",
-      rank: CONSENT_RANK[platform.consent],
-      order: position
+      order: position,
+      conditions: settings.platformConditions[platform.id] ?? EVERYWHERE,
+      code: platform.code(value),
+      ...(platform.noscript ? { noscript: platform.noscript(value) } : {})
     });
   }
   for (const tag of settings.customTags) {
-    modules.push({
+    if (!tag.enabled) continue;
+    list.push({
       id: `custom-${tag.id}`,
-      source: moduleSource(customCode(tag)),
       consent: tag.consent,
       when: tag.when,
-      rank: CONSENT_RANK[tag.consent],
-      order: 100 + tag.order
+      order: 100 + tag.order,
+      conditions: tag.conditions,
+      code: customCode(tag)
     });
   }
-  return modules
-    .sort((a, b) => a.rank - b.rank || a.order - b.order)
-    .map(({ rank: _rank, order: _order, ...module }) => module);
+  return list.sort(
+    (a, b) => CONSENT_RANK[a.consent] - CONSENT_RANK[b.consent] || a.order - b.order
+  );
 }
 
-const SCRIPT = /<script\b[^>]*?(?:\/>|>[\s\S]*?<\/script\s*>)/gi;
-const NOSCRIPT = /<noscript\b[^>]*>[\s\S]*?<\/noscript\s*>/gi;
+function hostOf(origin: string | undefined): string | null {
+  try {
+    return origin ? new URL(origin).hostname.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
 
-/** Where a script is not live: inside a comment, a `noscript`, or a `template`. */
-function unlivePlaces(html: string): Array<[number, number]> {
-  const places: Array<[number, number]> = [];
-  for (const pattern of [
-    /<!--[\s\S]*?(?:-->|$)/g,
-    /<noscript\b[^>]*>[\s\S]*?(?:<\/noscript\s*>|$)/gi,
-    /<template\b[^>]*>[\s\S]*?(?:<\/template\s*>|$)/gi
-  ]) {
-    for (const match of html.matchAll(pattern)) {
-      places.push([match.index, match.index + match[0].length]);
+/**
+ * Where tags may run at all. The app's own host serves the editor's previews
+ * and drafts, so it is left out. `liveHosts` limits
+ * tags to the hosts it names.
+ */
+function environmentRule(settings: Settings, site: SiteInfo): HostRule | null {
+  const app = hostOf(site.appOrigin);
+  const live = settings.liveHosts.map((host) => host.toLowerCase());
+  if (!app && live.length === 0) return null;
+  return { ...(app ? { out: [app] } : {}), ...(live.length > 0 ? { in: live } : {}) };
+}
+
+/** The tags a site has set, in the order they load. The consent platform's adapter comes first, so a choice the visitor made earlier reaches the tags before any of them starts. */
+export function tagModules(settings: Settings, site: SiteInfo = {}): ClientModule[] {
+  const environment = environmentRule(settings, site);
+  const modules: ClientModule[] = [];
+  const adapter = settings.consentPlatform
+    ? getConsentAdapter(settings.consentPlatform)
+    : undefined;
+  if (adapter) {
+    modules.push({
+      id: "consent-platform",
+      source: adapterModuleSource(adapter),
+      consent: "necessary",
+      when: "load"
+    });
+  }
+  for (const entry of entries(settings)) {
+    const hosts = [environment, hostRule(entry.conditions)].filter(
+      (rule): rule is HostRule => rule !== null
+    );
+    modules.push({
+      id: entry.id,
+      source: moduleSource(entry.code),
+      consent: entry.consent,
+      when: entry.when,
+      ...(hosts.length > 0 ? { hosts } : {}),
+      ...(hasPageConditions(entry.conditions) ? { scoped: true } : {})
+    });
+  }
+  return modules;
+}
+
+const CONSENT_MODE_ATTR = 'data-flagstage-tags="consent-mode"';
+
+/**
+ * What a page needs from the tags on it, written by the build. Google Consent
+ * Mode comes first in the head, ahead of every script the page has, and the
+ * loader is added after all of this. A tag whose conditions depend on the page
+ * is listed in a meta tag when this page is one it is for, and the loader
+ * leaves it off every other page. The `noscript` fallbacks of the platforms
+ * that have one go at the start of the body.
+ */
+function transformPage(
+  html: string,
+  page: { path: string; url: string },
+  settings: Settings
+): string {
+  const list = entries(settings);
+  if (list.length === 0 && !settings.consentPlatform) return html;
+  let out = html;
+  if (settings.googleConsentMode) {
+    const script = `<script ${CONSENT_MODE_ATTR}>${googleConsentModeSource(settings.consentMode === "opt-out")}</script>`;
+    out = insertAtHeadStart(out, script) ?? insertIntoDocument(out, script);
+  }
+  const scoped = list.filter((entry) => hasPageConditions(entry.conditions));
+  const info =
+    scoped.length > 0 || list.some((entry) => entry.noscript)
+      ? pageInfo(page.url, extractPageFacts(page.path, html))
+      : null;
+  if (info && scoped.length > 0) {
+    const here = scoped.filter((entry) => pageMatches(entry.conditions, info));
+    if (here.length > 0) {
+      const meta = `<meta name="${SCOPE_META}" content="${here.map((entry) => `tags/${entry.id}`).join(" ")}">`;
+      out = insertIntoHead(out, meta) ?? insertIntoDocument(out, meta);
     }
   }
-  return places;
+  if (info && settings.consentMode === "opt-out" && settings.liveHosts.length === 0) {
+    const fallbacks = list
+      .filter(
+        (entry) =>
+          entry.noscript !== undefined &&
+          !hasHostConditions(entry.conditions) &&
+          pageMatches(entry.conditions, info)
+      )
+      .map((entry) => entry.noscript);
+    if (fallbacks.length > 0) {
+      const text = fallbacks.join("\n");
+      out = insertAtBodyStart(out, text) ?? insertIntoDocument(out, text);
+    }
+  }
+  return out;
 }
+
+const NOSCRIPT = /<noscript\b[^>]*>[\s\S]*?<\/noscript\s*>/gi;
 
 type Found = { key: Platform["key"]; label: string; id: string };
 
@@ -289,13 +488,15 @@ export const tagsPlugin = registerPlugin({
   label: "Tags",
   description:
     "Third-party tags from marketing and social platforms, such as Google Tag Manager, Meta and TikTok pixels, Amplitude, chat widgets, and popups. Each loads after the visitor agrees to its category.",
+  version: "3",
   settings: settingsSchema,
   hooks: {
     adminPage: {
       description:
         "Paste a platform id to add its tag. Analytics and marketing tags wait for the visitor's consent."
     },
-    client: ({ settings }) => tagModules(settings as Settings),
+    client: ({ settings, site }) => tagModules(settings as Settings, site),
+    transform: (html, page, { settings }) => transformPage(html, page, settings as Settings),
     consentDefaults: ({ settings }) =>
       (settings as Settings).consentMode === "opt-out"
         ? { functional: true, analytics: true, marketing: true }
@@ -310,7 +511,7 @@ export const tagsPlugin = registerPlugin({
             const tag =
               pattern === SCRIPT &&
               !skip.some(([from, to]) => region.start >= from && region.start < to)
-                ? customTagFrom(match[0], ctx.sourceUrl)
+                ? customTagFrom(match[0], ctx.sourceUrl, page.path)
                 : null;
             if (!tag) continue;
             claims.push({
@@ -399,7 +600,9 @@ export const tagsPlugin = registerPlugin({
           "",
           "- Tracking and marketing scripts are managed by the Tags plugin. Do not paste a vendor snippet into a page or an include.",
           "- To add one, use the Tags tool with the platform and its id. Other tags go in the plugin's custom tags, with a consent category.",
-          "- Analytics and marketing tags run only after the visitor agrees. Do not add a tag to the necessary category unless the site owner says it is needed to run the site."
+          "- Analytics and marketing tags run only after the visitor agrees. Do not add a tag to the necessary category unless the site owner says it is needed to run the site.",
+          "- Scripts found when a site was imported are custom tags that start off. Do not turn one on until the site owner has reviewed it.",
+          "- A custom tag can be limited to some pages with conditions, and tags do not run on the editor's previews."
         ].join("\n")
       }
     ]

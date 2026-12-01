@@ -24,6 +24,7 @@
     "./sitebuild": "./src/sitebuild.ts",
     "./storage": "./src/storage.ts",
     "./core/skill-document": "./src/core-skill-document.ts",
+    "./plugins/tags-rules": "./src/plugins-tags-rules.ts",
     "./db/schema": "./src/db-schema.ts",
     "./db/migrate": "./src/db-migrate.ts",
     "./publish/when": "./src/publish-when.ts",
@@ -96,6 +97,10 @@
       "./core/skill-document": {
         "types": "./dist/core-skill-document.d.ts",
         "default": "./dist/core-skill-document.js"
+      },
+      "./plugins/tags-rules": {
+        "types": "./dist/plugins-tags-rules.d.ts",
+        "default": "./dist/plugins-tags-rules.js"
       },
       "./db/schema": {
         "types": "./dist/db-schema.d.ts",

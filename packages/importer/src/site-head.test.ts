@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { PLUGINS_PATH, emptyAssetMap, parsePluginsFile, seoSettingsFrom } from "@flagstage/plugins";
+import {
+  PLUGINS_PATH,
+  PluginBuild,
+  emptyAssetMap,
+  parsePluginsFile,
+  seoSettingsFrom
+} from "@flagstage/plugins";
 
 import { discoverForImport } from "./discovery";
 import { extractSharedBlocks } from "./extract";
@@ -146,7 +152,8 @@ describe("the head of an imported site", () => {
     expect(settings).toMatchObject({
       siteName: "Acme Harbor",
       twitterSite: "@acmeharbor",
-      defaultImage: "https://www.example.com/img/share.png"
+      defaultImage: "https://www.example.com/img/share.png",
+      preferDefaultImage: true
     });
     for (const path of Object.keys(SITE)) {
       const source = textOf(out, path);
@@ -162,6 +169,36 @@ describe("the head of an imported site", () => {
         )
         .map((claim) => claim.label)
     ).toEqual(["Site name", "Twitter handle", "Default share image"]);
+  });
+
+  it("keeps the shared share image for imported pages that have content images of their own", () => {
+    const include = textOf(out, "_inc/site-head.html");
+    const build = PluginBuild.create({
+      configText: textOf(out, PLUGINS_PATH),
+      readFile: () => null
+    });
+    const share = (path: string, withImage: boolean) => {
+      const html = textOf(out, path)
+        .replace('<!--#include virtual="/_inc/site-head.html" -->', include)
+        .replace("<main>", `<main>${withImage ? '<img src="/img/first.png" alt="First">' : ""}`);
+      const built = build?.page(path, html) ?? "";
+      return /<meta property="og:image" content="([^"]*)">/.exec(built)?.[1];
+    };
+    expect(share("p1/index.html", true)).toBe("https://www.example.com/img/share.png");
+    expect(share("p2/index.html", false)).toBe("https://www.example.com/img/share.png");
+    expect(share("p4/index.html", true)).toBe("/img/own.png");
+  });
+
+  it("does not change preferDefaultImage when a person already chose it", () => {
+    const chosen = run(SITE, {
+      version: 1,
+      plugins: { seo: { enabled: true, source: "manual", settings: { preferDefaultImage: false } } }
+    });
+    const settings = seoSettingsFrom(textOf(chosen, PLUGINS_PATH));
+    expect(settings).toMatchObject({
+      defaultImage: "https://www.example.com/img/share.png",
+      preferDefaultImage: false
+    });
   });
 
   it("puts every other shared head tag in one include, and keeps each page's own", () => {

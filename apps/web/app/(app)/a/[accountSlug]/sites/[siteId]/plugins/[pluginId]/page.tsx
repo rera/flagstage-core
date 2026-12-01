@@ -18,6 +18,7 @@ import {
   manageAction,
   readAction
 } from "../../../../../../../../src/plugin-config";
+import { TagsEditor } from "../../../../../../../../src/tags-editor";
 
 function show(value: unknown, type: string): string {
   if (value === undefined || value === null) return "";
@@ -183,6 +184,16 @@ export default async function PluginPage({
         {row.fields.map((field) => {
           const name = `setting:${field.name}`;
           const value = row.settings[field.name] ?? field.defaultValue;
+          if (row.id === "tags" && field.name === "customTags") {
+            return (
+              <TagsEditor
+                key={field.name}
+                name={name}
+                tags={Array.isArray(value) ? value : []}
+                disabled={!canManage}
+              />
+            );
+          }
           if (field.type === "boolean") {
             return (
               <label key={field.name} className="flex items-center gap-3 text-sm">

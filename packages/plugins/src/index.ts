@@ -48,16 +48,27 @@ export {
   type ParsedOrigin
 } from "./edge";
 export {
+  findBodyStart,
   findHead,
   findHeadOrBodyEnd,
+  findHeadStart,
   headReadEnd,
   findLastEndTag,
   insertAt,
+  insertAtBodyStart,
+  insertAtHeadStart,
   insertIntoDocument,
   insertIntoHead,
   insertIntoHeadOrCreate,
   type HeadSpan
 } from "./head";
+export {
+  adapterModuleSource,
+  getConsentAdapter,
+  listConsentAdapters,
+  registerConsentAdapter,
+  type ConsentAdapter
+} from "./consent-adapters";
 export {
   LOADER_PATH,
   LOADER_SOURCE,
@@ -83,6 +94,7 @@ export {
 } from "./discover";
 export { AREA_ATTRIBUTE, findAreas, type Area } from "./areas";
 export { detached } from "./facts";
+export { syncThirdPartyScripts, type SyncScript } from "./builtin/tags-import";
 export { pluginClaimedPaths } from "./claimed";
 export { pluginSkillFiles, pluginSkillPath } from "./skills";
 export {

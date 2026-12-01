@@ -241,6 +241,38 @@ export function insertAt(html: string, at: number, text: string): string {
   return `${html.slice(0, at)}${text}\n${html.slice(at)}`;
 }
 
+/** Where the page's head starts: just past its `<head>` tag. Null when the page has no head tag. */
+export function findHeadStart(html: string): number | null {
+  if (!findHead(html)) return null;
+  for (const token of tokens(html)) {
+    if (token.kind === "start" && token.name === "head") return token.end;
+  }
+  return null;
+}
+
+/**
+ * Where the page's body starts: just past its `<body>` tag, else where the
+ * body begins without one, after the head. Null when the page has neither.
+ */
+export function findBodyStart(html: string): number | null {
+  for (const token of tokens(html)) {
+    if (token.kind === "start" && token.name === "body") return token.end;
+  }
+  return findHead(html)?.after ?? null;
+}
+
+/** Put `text` first in the page's head, so it runs before the scripts after it. Null when the page has no head tag. */
+export function insertAtHeadStart(html: string, text: string): string | null {
+  const at = findHeadStart(html);
+  return at === null ? null : insertAt(html, at, text);
+}
+
+/** Put `text` first in the page's body. Null when the page has no body and no head. */
+export function insertAtBodyStart(html: string, text: string): string | null {
+  const at = findBodyStart(html);
+  return at === null ? null : insertAt(html, at, text);
+}
+
 /** Put `text` at the end of the page's head. Null when the page has no head. */
 export function insertIntoHead(html: string, text: string): string | null {
   const head = findHead(html);
