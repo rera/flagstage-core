@@ -146,6 +146,23 @@ export async function materializeOutput(input: {
           files[key] = sha256(rewritten);
         }
       );
+      // A page nothing changed is not rebuilt, so one that still holds a link
+      // for an embed is read again here, as it was published.
+      const retry = await stage.retryPages((path) => Object.hasOwn(files, path));
+      await mapLimit(
+        retry.filter((path) => !next.outputs.has(path)),
+        IMAGE_CONCURRENCY,
+        async (key) => {
+          const object = await input.store.get(blobKey(pool, files[key] as string));
+          if (!object) return;
+          const html = Buffer.from(object.body).toString("utf8");
+          const resolved = await stage.retry(key, html);
+          if (resolved === html) return;
+          const rewritten = Buffer.from(resolved, "utf8");
+          next.outputs.set(key, rewritten);
+          files[key] = sha256(rewritten);
+        }
+      );
       next.manifest = withVariants(files, stage);
       next.diff = diffManifests({ files: previous.files }, next.manifest);
       await stage.finish();
@@ -241,6 +258,16 @@ class PageStage {
   async page(path: string, html: string): Promise<string> {
     const sized = this.images ? await this.images.page(path, html) : html;
     return this.embeds ? this.embeds.page(path, sized) : sized;
+  }
+
+  /** Pages from an earlier build that still hold a link worth resolving again. */
+  async retryPages(exists: (path: string) => boolean): Promise<string[]> {
+    return this.embeds ? this.embeds.retryPages(exists) : [];
+  }
+
+  /** A page already published goes through the embed step only: its images are done. */
+  async retry(path: string, html: string): Promise<string> {
+    return this.embeds ? this.embeds.page(path, html) : html;
   }
 
   variants(): Record<string, string> {

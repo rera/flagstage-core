@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 
-import { publicFetch, type PublicResponse } from "@flagstage/core";
+import { publicFetch, type PublicRequest, type PublicResponse } from "@flagstage/core";
 import {
   PENDING_ATTRIBUTE,
+  canonicalEmbedUrl,
   PLUGINS_PATH,
   discoverOembedEndpoint,
   discoveredFrameHosts,
@@ -28,8 +29,15 @@ export const EMBED_ASSET_DIR = "assets/embed";
 /** An answer is reused this long. Past it, the next build asks again and keeps the old answer if the service is down. */
 export const EMBED_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** The most addresses one build asks a service about. The rest keep a link and are asked about next time. */
+/**
+ * The most requests to services one build makes for embeds: each address it
+ * asks about, and each thumbnail it downloads again for an answer it kept.
+ * The rest keep a link, and a later build finishes them.
+ */
 export const MAX_EMBED_LOOKUPS = 200;
+
+/** An address that did not answer is not picked up for a retry by itself until this long after. */
+export const EMBED_RETRY_AFTER_MS = 24 * 60 * 60 * 1000;
 
 const LOOKUP_CONCURRENCY = 4;
 const MAX_ANSWER_BYTES = 1024 * 1024;
@@ -37,15 +45,29 @@ const MAX_THUMBNAIL_BYTES = 2 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 8000;
 const USER_AGENT = "FlagstageEmbeds";
 
-export type EmbedFetch = (url: string) => Promise<PublicResponse>;
+export type EmbedFetch = (url: string, request?: PublicRequest) => Promise<PublicResponse>;
 
 type CacheEntry = {
   at: number;
   embed: ResolvedEmbed;
   thumbnail?: { sha256: string; ext: string };
+  /** When the thumbnail last failed to download. It is not tried again by itself until {@link EMBED_RETRY_AFTER_MS} after. */
+  thumbnailFailedAt?: number;
 };
 
-type CacheFile = { version: 1; entries: Record<string, CacheEntry> };
+type CacheFile = {
+  version: 1;
+  entries: Record<string, CacheEntry>;
+  /** Pages that still hold a link for an address, with those addresses. Only these are read again to finish the links. */
+  pages?: Record<string, string[]>;
+  /** When each address last went unanswered. */
+  failed?: Record<string, number>;
+};
+
+/** Own properties only: an address or path such as `constructor` is not a key of the object. */
+function own<T>(record: Record<string, T> | undefined, key: string): T | undefined {
+  return record && Object.hasOwn(record, key) ? record[key] : undefined;
+}
 
 export type EmbedStageStats = {
   pages: number;
@@ -107,6 +129,9 @@ function validEntry(value: unknown): value is CacheEntry {
   if (typeof embed.url !== "string" || typeof embed.title !== "string") return false;
   if (typeof embed.provider?.name !== "string") return false;
   if (embed.player && typeof embed.player.src !== "string") return false;
+  if (entry.thumbnailFailedAt !== undefined && typeof entry.thumbnailFailedAt !== "number") {
+    return false;
+  }
   const thumb = entry.thumbnail;
   return (
     thumb === undefined ||
@@ -123,11 +148,17 @@ function validEntry(value: unknown): value is CacheEntry {
  *
  * Feed it each built HTML page. A page with no embed costs one string search.
  * An address is asked about once however many pages use it, and not again
- * until its answer is a month old. At most {@link MAX_EMBED_LOOKUPS} addresses
- * are asked about per build, four at a time, so a publish takes bounded time
- * and a service that is down costs a timeout per address and not the publish.
- * Pages are not kept, so memory follows the number of distinct addresses.
+ * until its answer is a month old. At most {@link MAX_EMBED_LOOKUPS} requests
+ * to services are made per build, four at a time, so a publish takes bounded
+ * time and a service that is down costs a timeout per address and not the
+ * publish. Pages are not kept, so memory follows the number of distinct
+ * addresses.
  * It is safe to call {@link EmbedStage.page} concurrently.
+ *
+ * An address that is not answered, or is left for a later build by the limit,
+ * keeps a link in its page. An incremental build does not rebuild a page
+ * nothing changed, so the stage remembers which pages still hold a link and
+ * {@link EmbedStage.retryPages} names the ones worth reading again.
  *
  * Every request goes through the public-address guard the importer uses, and
  * a build is the only place a request is made: a published page never asks a
@@ -137,7 +168,10 @@ export class EmbedStage {
   private cache: Promise<CacheFile> | null = null;
   private readonly views = new Map<string, Promise<EmbedView | null>>();
   private readonly used = new Map<string, string>();
+  private readonly written = new Set<string>();
   private readonly failed = new Map<string, string>();
+  private readonly cleared = new Set<string>();
+  private readonly leftover = new Map<string, string[]>();
   private readonly counters = { pages: 0, rewritten: 0, resolved: 0, cached: 0, deferred: 0 };
   private started = 0;
   private active = 0;
@@ -160,9 +194,12 @@ export class EmbedStage {
   }
 
   async page(path: string, html: string): Promise<string> {
-    if (!isHtmlPath(path) || !html.includes(PENDING_ATTRIBUTE)) return html;
-    const requests = pendingEmbeds(html);
-    if (requests.length === 0) return html;
+    if (!isHtmlPath(path)) return html;
+    const requests = html.includes(PENDING_ATTRIBUTE) ? pendingEmbeds(html) : [];
+    if (requests.length === 0) {
+      this.cleared.add(path);
+      return html;
+    }
     this.counters.pages += 1;
     const views = new Map<string, EmbedView | null>();
     await Promise.all(
@@ -174,16 +211,81 @@ export class EmbedStage {
       privacy: this.options.settings.privacy
     });
     if (out !== html) this.counters.rewritten += 1;
+    const left = [
+      ...new Set(
+        pendingEmbeds(out)
+          .map((request) => request.url)
+          .filter((url) => canonicalEmbedUrl(url) !== null)
+      )
+    ].sort();
+    if (left.length > 0) this.leftover.set(path, left);
+    else this.cleared.add(path);
     return out;
   }
 
-  /** Keep the answers this build learned for the next one. A failure to save never fails the publish. */
+  /**
+   * Pages an earlier build left with a link for an address that is worth
+   * asking about again now: one this build can answer from what it kept, one a
+   * limit left unasked, or one that did not answer more than
+   * {@link EMBED_RETRY_AFTER_MS} ago. Feed each, as it was published, to
+   * {@link EmbedStage.page}. `exists` says whether the site still has a page.
+   * The pages named hold at most as many addresses to ask about as the limit
+   * allows, so a build reads a bounded number of pages.
+   */
+  async retryPages(exists: (path: string) => boolean): Promise<string[]> {
+    const file = await this.loadCache();
+    const pages = file.pages ?? {};
+    const now = this.now();
+    const budget = this.options.maxLookups ?? MAX_EMBED_LOOKUPS;
+    const chosen = new Set<string>();
+    const retry: string[] = [];
+    for (const path of Object.keys(pages).sort()) {
+      if (!exists(path)) {
+        delete pages[path];
+        this.dirty = true;
+        continue;
+      }
+      let take = false;
+      for (const url of own(pages, path) ?? []) {
+        const known = own(file.entries, url);
+        if (known && now - known.at < EMBED_CACHE_TTL_MS) take = true;
+        else if (chosen.has(url)) take = true;
+        else if (chosen.size < budget) {
+          const failedAt = own(file.failed, url);
+          if (failedAt !== undefined && now - failedAt < EMBED_RETRY_AFTER_MS) continue;
+          chosen.add(url);
+          take = true;
+        }
+      }
+      if (take) retry.push(path);
+    }
+    return retry;
+  }
+
+  /** Keep what this build learned for the next one. A failure to save never fails the publish. */
   async finish(): Promise<void> {
-    if (!this.dirty || !this.cache) return;
-    const file = await this.cache;
+    if (!this.cache && this.cleared.size === 0 && this.leftover.size === 0) return;
+    const file = await this.loadCache();
+    const pages = (file.pages ??= {});
+    for (const path of this.cleared) {
+      if (Object.hasOwn(pages, path)) {
+        delete pages[path];
+        this.dirty = true;
+      }
+    }
+    for (const [path, urls] of this.leftover) {
+      if (own(pages, path)?.join("\n") !== urls.join("\n")) {
+        pages[path] = urls;
+        this.dirty = true;
+      }
+    }
+    if (!this.dirty) return;
     const now = this.now();
     for (const [url, entry] of Object.entries(file.entries)) {
       if (now - entry.at > EMBED_CACHE_TTL_MS * 2) delete file.entries[url];
+    }
+    for (const [url, at] of Object.entries(file.failed ?? {})) {
+      if (now - at > EMBED_CACHE_TTL_MS) delete file.failed?.[url];
     }
     try {
       await this.options.store.put(
@@ -214,57 +316,76 @@ export class EmbedStage {
     return pending;
   }
 
+  /** Take one of this build's requests to services. False when they are used up. */
+  private reserve(): boolean {
+    if (this.started >= (this.options.maxLookups ?? MAX_EMBED_LOOKUPS)) return false;
+    this.started += 1;
+    return true;
+  }
+
+  private defer(url: string): void {
+    this.counters.deferred += 1;
+    this.failed.set(url, "Not asked about in this build. The limit on lookups was reached.");
+  }
+
   private async load(url: string): Promise<EmbedView | null> {
+    if (canonicalEmbedUrl(url) === null) {
+      this.failed.set(url, "The address of this embed is not a web address.");
+      return null;
+    }
     const cache = await this.loadCache();
-    const known = cache.entries[url];
+    const known = own(cache.entries, url);
     if (known && this.now() - known.at < EMBED_CACHE_TTL_MS) {
       this.counters.cached += 1;
-      return this.viewOf(known);
+      const view = await this.viewOf(known);
+      if (!view) this.defer(url);
+      return view;
     }
-    if (this.started >= (this.options.maxLookups ?? MAX_EMBED_LOOKUPS)) {
-      this.counters.deferred += 1;
-      this.failed.set(url, "Not asked about in this build. The limit on lookups was reached.");
+    if (!this.reserve()) {
+      this.defer(url);
       return known ? this.viewOf(known) : null;
     }
-    this.started += 1;
     try {
       const embed = await this.slot(() => this.resolve(url));
       if (!embed) {
-        this.failed.set(url, "The service did not answer with oEmbed data.");
+        this.noAnswer(cache, url, "The service did not answer with oEmbed data.");
         return known ? this.viewOf(known) : null;
       }
       const entry: CacheEntry = { at: this.now(), embed };
-      try {
-        const thumbnail = await this.slot(() => this.copyThumbnail(embed));
-        if (thumbnail) entry.thumbnail = thumbnail;
-      } catch (error) {
-        this.log(`${url} thumbnail: ${messageOf(error)}`);
-      }
+      await this.slot(() => this.fetchThumbnail(entry));
       cache.entries[url] = entry;
+      if (cache.failed && Object.hasOwn(cache.failed, url)) delete cache.failed[url];
       this.dirty = true;
       this.counters.resolved += 1;
       return this.viewOf(entry);
     } catch (error) {
       const reason = messageOf(error);
-      this.failed.set(url, reason);
+      this.noAnswer(cache, url, reason);
       this.log(`${url}: ${reason}`);
       return known ? this.viewOf(known) : null;
     }
   }
 
-  private async viewOf(entry: CacheEntry): Promise<EmbedView> {
+  private noAnswer(cache: CacheFile, url: string, reason: string): void {
+    this.failed.set(url, reason);
+    (cache.failed ??= {})[url] = this.now();
+    this.dirty = true;
+  }
+
+  /**
+   * The facade for an answer. A thumbnail the pool does not hold is downloaded
+   * again, which uses one of the build's requests, and one that failed is not
+   * tried again until {@link EMBED_RETRY_AFTER_MS} later. Null when the limit
+   * leaves no request for it, so the page keeps its link and a later build
+   * finishes it.
+   */
+  private async viewOf(entry: CacheEntry): Promise<EmbedView | null> {
     let thumbnail = entry.thumbnail;
-    if (thumbnail && !this.options.stored.has(thumbnail.sha256)) thumbnail = undefined;
-    if (!thumbnail && entry.embed.thumbnailUrl) {
-      try {
-        thumbnail = (await this.slot(() => this.copyThumbnail(entry.embed))) ?? undefined;
-        if (thumbnail) {
-          entry.thumbnail = thumbnail;
-          this.dirty = true;
-        }
-      } catch (error) {
-        this.log(`${entry.embed.url} thumbnail: ${messageOf(error)}`);
-      }
+    if (thumbnail && !this.holds(thumbnail.sha256)) thumbnail = undefined;
+    if (!thumbnail && entry.embed.thumbnailUrl && !this.recentlyFailed(entry)) {
+      if (!this.reserve()) return null;
+      await this.slot(() => this.fetchThumbnail(entry));
+      thumbnail = entry.thumbnail;
     }
     if (!thumbnail) return { embed: entry.embed };
     const key = `${EMBED_ASSET_DIR}/${thumbnail.sha256.slice(0, 16)}.${thumbnail.ext}`;
@@ -278,9 +399,33 @@ export class EmbedStage {
     return { embed: entry.embed, thumbnail: stored };
   }
 
+  private holds(sha256: string): boolean {
+    return this.options.stored.has(sha256) || this.written.has(sha256);
+  }
+
+  private recentlyFailed(entry: CacheEntry): boolean {
+    return (
+      entry.thumbnailFailedAt !== undefined &&
+      this.now() - entry.thumbnailFailedAt < EMBED_RETRY_AFTER_MS
+    );
+  }
+
+  private async fetchThumbnail(entry: CacheEntry): Promise<void> {
+    try {
+      const thumbnail = await this.copyThumbnail(entry.embed);
+      if (!thumbnail) return;
+      entry.thumbnail = thumbnail;
+      delete entry.thumbnailFailedAt;
+    } catch (error) {
+      entry.thumbnailFailedAt = this.now();
+      this.log(`${entry.embed.url} thumbnail: ${messageOf(error)}`);
+    }
+    this.dirty = true;
+  }
+
   private async loadCache(): Promise<CacheFile> {
     this.cache ??= (async () => {
-      const empty: CacheFile = { version: 1, entries: {} };
+      const empty: CacheFile = { version: 1, entries: {}, pages: {}, failed: {} };
       const object = await this.options.store.get(embedCacheKey(this.options.siteId));
       if (!object) return empty;
       try {
@@ -289,10 +434,20 @@ export class EmbedStage {
           return empty;
         }
         for (const [url, entry] of Object.entries(parsed.entries)) {
-          if (validEntry(entry)) empty.entries[url] = entry;
+          if (canonicalEmbedUrl(url) !== null && validEntry(entry)) empty.entries[url] = entry;
+        }
+        for (const [path, urls] of Object.entries(parsed.pages ?? {})) {
+          if (isHtmlPath(path) && Array.isArray(urls) && urls.every((u) => typeof u === "string")) {
+            (empty.pages ??= {})[path] = urls;
+          }
+        }
+        for (const [url, at] of Object.entries(parsed.failed ?? {})) {
+          if (canonicalEmbedUrl(url) !== null && typeof at === "number") {
+            (empty.failed ??= {})[url] = at;
+          }
         }
       } catch {
-        return empty;
+        return { version: 1, entries: {}, pages: {}, failed: {} };
       }
       return empty;
     })();
@@ -323,7 +478,8 @@ export class EmbedStage {
         frameHosts: provider.frameHosts
       });
     }
-    const page = await this.options.fetch(url);
+    // Only the start of the page is read to find its oEmbed link, so a page over the limit is cut and not refused.
+    const page = await this.options.fetch(url, { truncate: true });
     if (page.status !== 200) throw new Error(`The page answered ${page.status}.`);
     const endpoint = discoverOembedEndpoint(decoder.decode(page.body), page.url);
     if (!endpoint) throw new Error("The page does not advertise an oEmbed endpoint.");
@@ -355,6 +511,7 @@ export class EmbedStage {
     const hash = sha256(response.body);
     const key = `${EMBED_ASSET_DIR}/${hash.slice(0, 16)}.${ext}`;
     await this.options.write(key, response.body);
+    this.written.add(hash);
     return { sha256: hash, ext };
   }
 }
