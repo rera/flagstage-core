@@ -77,10 +77,10 @@ const intWithDefault = (fallback: number) =>
   );
 
 const boundedIntWithDefault = (fallback: number, min: number, max: number) =>
-  z.preprocess(
-    (value) => (value === undefined || value === "" ? String(fallback) : value),
-    z.coerce.number().int().min(min).max(max)
-  );
+  z.preprocess((value) => {
+    const present = blankToUndefined(value);
+    return present === undefined ? String(fallback) : present;
+  }, z.coerce.number().int().min(min).max(max));
 
 export const envSchema = z
   .object({

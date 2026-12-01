@@ -56,6 +56,11 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...valid, IMPORT_HOST_INTERVAL_MS: "60000" }).IMPORT_HOST_INTERVAL_MS).toBe(
       60_000
     );
+    for (const blank of [" ", "\t", "  \n"]) {
+      expect(loadConfig({ ...valid, IMPORT_HOST_INTERVAL_MS: blank }).IMPORT_HOST_INTERVAL_MS).toBe(
+        200
+      );
+    }
     for (const bad of ["-1", "1.5", "abc", "60001"]) {
       expect(() => loadConfig({ ...valid, IMPORT_HOST_INTERVAL_MS: bad })).toThrow(
         /IMPORT_HOST_INTERVAL_MS/
