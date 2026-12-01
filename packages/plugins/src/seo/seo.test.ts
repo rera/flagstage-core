@@ -178,6 +178,155 @@ describe("the defaults a page with no SEO fields gets", () => {
   });
 });
 
+describe("the head a page's defaults go in", () => {
+  const body = "<h1>Harbor hours</h1><p>" + PARAGRAPH + "</p>";
+
+  it("is the real head, past a </head> in a comment, script, or string", () => {
+    for (const [open, before, close] of [
+      ["<head>", "<!-- once </head> -->", "</head>"],
+      ["<head>", "<script>var h = '</head>';</script>", "</head>"],
+      ["<head>", '<meta name="note" content="</head>">', "</head>"],
+      ["<HEAD>", "<!-- </HEAD> -->", "</HEAD>"]
+    ] as const) {
+      const out = enhanceHtml(
+        `<!doctype html><html>${open}${before}${close}<body>${body}</body></html>`,
+        "hours.html",
+        settings(),
+        "publish"
+      );
+      const realEnd = out.indexOf("<body>") - close.length;
+      expect(out.slice(realEnd, realEnd + close.length)).toBe(close);
+      const head = out.slice(0, realEnd);
+      expect(head.startsWith(`<!doctype html><html>${open}${before}`)).toBe(true);
+      expect(head).toContain("<title>Harbor hours</title>");
+      expect(head).toContain('<link rel="canonical"');
+      expect(out.indexOf("<title>")).toBeGreaterThan(out.indexOf(before) + before.length - 1);
+    }
+  });
+
+  it("is the head even when it was never closed", () => {
+    const out = enhanceHtml(
+      `<html><head><meta charset="utf-8"><body>${body}</body></html>`,
+      "hours.html",
+      settings(),
+      "publish"
+    );
+    expect(out.indexOf("<title>Harbor hours</title>")).toBeLessThan(out.indexOf("<body>"));
+    expect(out.indexOf("<title>")).toBeGreaterThan(out.indexOf("<head>"));
+  });
+
+  it("keeps the author's title when a stray element closed the head early", () => {
+    const html =
+      '<head><meta charset="utf-8"><div id="fb-root"></div><title>Author Title</title></head><body><h1>Generated Heading</h1></body>';
+    for (const mode of ["publish", "import"] as const) {
+      const out = enhanceHtml(html, "hours.html", settings(), mode);
+      expect(out.match(/<title/g)).toHaveLength(1);
+      expect(out).toContain("<title>Author Title</title>");
+      expect(metas(out).get("og:title")).toBe("Author Title");
+      expect(out).not.toContain("Generated Heading</title>");
+      expect(out.indexOf('<meta property="og:title"')).toBeLessThan(out.indexOf("<div"));
+    }
+  });
+
+  it("fills an empty title or description that sits past a stray element in the head", () => {
+    const html =
+      '<head><meta charset="utf-8"><div id="fb-root"></div><title></title><meta name="description" content=""></head><body><h1>Generated Heading</h1><p>' +
+      PARAGRAPH +
+      "</p></body>";
+    const out = enhanceHtml(html, "hours.html", settings(), "publish");
+    expect(out.match(/<title/g)).toHaveLength(1);
+    expect(out).toContain("<title>Generated Heading</title>");
+    expect(out.match(/name="description"/g)).toHaveLength(1);
+    expect(metas(out).get("description")).toBe(PARAGRAPH);
+  });
+
+  it("reads a shared head file's title when a stray element precedes the include", () => {
+    const html =
+      '<head><div id="fb-root"></div><!--#include virtual="/_inc/head.html" --></head><body><h1>Generated Heading</h1></body>';
+    const out = enhanceHtml(html, "hours.html", settings(), "import", (virtual) =>
+      virtual === "/_inc/head.html" ? "<title>Shared Title</title>" : null
+    );
+    expect(out).not.toContain("<title>");
+    expect(metas(out).get("og:title")).toBe("Shared Title");
+  });
+
+  it("is absent from a page with no head, which is left as it is", () => {
+    for (const html of [`<main>${body}</main>`, `<body><!-- <head></head> -->${body}</body>`]) {
+      expect(enhanceHtml(html, "hours.html", settings(), "publish")).toBe(html);
+    }
+  });
+
+  it("leaves a fake </head> in an attribute out of the page's content", () => {
+    const fake =
+      '<meta name="note" content="</head><p>A fake paragraph, long enough to be taken for the page summary.</p>">';
+    const out = enhanceHtml(
+      `<head>${fake}<title>Hours</title></head><body>${body}</body>`,
+      "hours.html",
+      settings(),
+      "publish"
+    );
+    expect(out).toContain(`<meta name="description" content="${PARAGRAPH}">`);
+  });
+});
+
+describe("the sitemap and canonical addresses", () => {
+  const page = (url: string, canonical: string): PageFacts =>
+    ({
+      path: `${url.replace(/^\/|\/$/g, "")}/index.html`,
+      url,
+      title: "",
+      description: "",
+      date: "",
+      section: "",
+      tags: [],
+      image: "",
+      fields: { seo: { noindex: false, canonical, types: [], kind: "", lang: "", modified: "" } }
+    }) as unknown as PageFacts;
+  const locs = (pages: PageFacts[], patch: Record<string, unknown> = {}): string[] => {
+    const { files } = sitemapFiles({ pages }, settings({ news: false, ...patch }), 0);
+    return [...String(files[0]?.body).matchAll(/<loc>([^<]*)<\/loc>/g)].map((m) => m[1] ?? "");
+  };
+
+  it("lists a page whose canonical says http when the site is https", () => {
+    expect(
+      locs([
+        page("/a/", "http://www.example.com/a/"),
+        page("/b/", "https://www.example.com/b/"),
+        page("/c/", "/c/"),
+        page("/d/", "")
+      ])
+    ).toEqual([`${ORIGIN}/a/`, `${ORIGIN}/b/`, `${ORIGIN}/c/`, `${ORIGIN}/d/`]);
+  });
+
+  it("lists a page whose canonical is the other scheme, in either direction", () => {
+    const http = { origin: "http://www.example.com" };
+    expect(locs([page("/a/", "https://www.example.com/a/")], http)).toEqual([
+      "http://www.example.com/a/"
+    ]);
+  });
+
+  it("leaves out a page whose canonical is not a web address", () => {
+    expect(
+      locs([
+        page("/a/", "ftp://www.example.com/a/"),
+        page("/b/", "mailto:team@example.com"),
+        page("/c/", "javascript:void(0)")
+      ])
+    ).toEqual([]);
+  });
+
+  it("still leaves out a page whose canonical is another host or another page", () => {
+    expect(
+      locs([
+        page("/a/", "http://other.example/a/"),
+        page("/b/", "https://www.example.com/elsewhere/"),
+        page("/c/", "http://www.example.com/elsewhere/"),
+        page("/d/", "http://www.example.com:8080/d/")
+      ])
+    ).toEqual([]);
+  });
+});
+
 describe("what a page already says is never changed", () => {
   const own = bare(
     "<h1>Visible heading</h1><p>Body text that would make a perfectly good description of the page.</p>",
@@ -601,6 +750,35 @@ describe("a page's own SEO", () => {
     expect(() => setPageSeo(page, { title: " " })).toThrow(PageSeoError);
     expect(() => setPageSeo(page, { image: "ferry.jpg" })).toThrow(PageSeoError);
     expect(() => setPageSeo("<p>no head</p>", { title: "x" })).toThrow(PageSeoError);
+  });
+
+  it("puts its tags at the head's real end, past a </head> in a comment, script, or string", () => {
+    const body = "<h1>Hours</h1><p>" + PARAGRAPH + "</p>";
+    for (const [open, before, close] of [
+      ["<head>", "<!-- old </head> --><title>Hours</title>", "</head>"],
+      ["<head>", "<script>var h = '</head>';</script><title>Hours</title>", "</head>"],
+      ["<head>", '<meta name="note" content="</head>"><title>Hours</title>', "</head>"],
+      ["<HEAD>", "<TITLE>Hours</TITLE>", "</HEAD>"]
+    ] as const) {
+      const out = setPageSeo(`${open}${before}${close}<body>${body}</body>`, {
+        description: "When the ferries run.",
+        canonical: "/hours/",
+        noindex: true
+      });
+      const end = out.indexOf(close, out.indexOf('<meta name="robots"'));
+      const head = out.slice(0, end);
+      expect(head.startsWith(`${open}${before}`)).toBe(true);
+      expect(head).toContain('<meta name="description" content="When the ferries run.">');
+      expect(head).toContain('<link rel="canonical" href="/hours/">');
+      expect(head).toContain('<meta name="robots" content="noindex">');
+      expect(out.slice(end)).toBe(`${close}<body>${body}</body>`);
+    }
+  });
+
+  it("puts a new title at the head's real end, not in a comment", () => {
+    expect(setPageSeo("<head><!-- </head> --></head><body></body>", { title: "Hours" })).toBe(
+      '<head><!-- </head> --><title>Hours</title>\n<meta property="og:title" content="Hours">\n</head><body></body>'
+    );
   });
 
   it("is read with the defaults filled in", () => {

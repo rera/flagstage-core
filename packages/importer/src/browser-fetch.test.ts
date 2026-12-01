@@ -150,6 +150,21 @@ describe.skipIf(!available)("browser fetch", () => {
     expect(html).toContain('src="/img/hero.png"');
   });
 
+  it("records the data a page asks its own origin for, and not the page, scripts, or images", async () => {
+    const rendered = await browser.fetch(fixture.origin);
+    expect(rendered?.rendering).toEqual({
+      rendered: true,
+      requests: [{ method: "GET", path: "/api/items", via: "fetch" }]
+    });
+  });
+
+  it("lists a repeated request once", async () => {
+    const result = await browser.fetch(`${fixture.origin}/busy`);
+    expect(result?.rendering?.rendered && result.rendering.requests).toEqual([
+      { method: "GET", path: "/ping", via: "fetch" }
+    ]);
+  });
+
   it("sends the crawler user agent", async () => {
     await browser.fetch(`${fixture.origin}/p/one`);
     const agents = new Set(fixture.pageAgents);
@@ -230,9 +245,11 @@ describe.skipIf(!available)("browser fetch", () => {
       const result = await spinning.fetch(`${fixture.origin}/spin`);
       expect(TEXT.decode(result?.body)).toContain("Spins after load");
       expect(Date.now() - started).toBeLessThan(15_000);
-      expect(spinning.stats().fellBack).toBe(1);
+      expect(result?.rendering).toMatchObject({ rendered: false });
+      expect(spinning.stats()).toMatchObject({ fellBack: 1, recycled: 1 });
       const next = await spinning.fetch(`${fixture.origin}/p/one`);
       expect(TEXT.decode(next?.body)).toContain("Client rendered detail one");
+      expect(next?.rendering?.rendered).toBe(true);
     } finally {
       await spinning.close();
     }
@@ -291,6 +308,7 @@ describe.skipIf(!available)("browser fetch", () => {
       expect(html).toContain('data-own="loaded"');
       expect(html).toContain('data-internal="blocked"');
       expect(html).not.toContain('data-internal="loaded"');
+      expect(page?.rendering).toEqual({ rendered: true, requests: [] });
       const refusedAfterScript = guarded.stats().refused;
       expect(refusedAfterScript).toBeGreaterThanOrEqual(1);
 
@@ -301,6 +319,19 @@ describe.skipIf(!available)("browser fetch", () => {
       expect(guarded.stats().refused).toBeGreaterThan(refusedAfterScript);
     } finally {
       await guarded.close();
+    }
+  });
+
+  it("renders on after it replaces a context", async () => {
+    const short = await openBrowserFetch({ ...options, recycleAfterPages: 2 });
+    try {
+      for (const name of ["one", "two", "one", "two", "one"]) {
+        const result = await short.fetch(`${fixture.origin}/p/${name}`);
+        expect(TEXT.decode(result?.body)).toContain(`Client rendered detail ${name}`);
+      }
+      expect(short.stats()).toMatchObject({ rendered: 5, fellBack: 0, recycled: 2 });
+    } finally {
+      await short.close();
     }
   });
 

@@ -496,6 +496,50 @@ describe("media in a crawl", () => {
     expect(home).toContain("https://signed.example.org/img/token=w1280");
   });
 
+  it("scans the pages and stylesheets an interrupted crawl already captured", async () => {
+    const store = memoryStore();
+    const prefix = "imports/resumed-media/";
+    await saveProgress(store, prefix, {
+      version: 1,
+      origin,
+      pages: ["/"],
+      assets: ["/css/site.css"],
+      skipped: [],
+      missingAssets: [],
+      cssBackgrounds: []
+    });
+    await store.put(
+      captureFileKey(prefix, "index.html"),
+      new TextEncoder().encode(
+        `<!doctype html><link rel="stylesheet" href="/css/site.css"><img src="https://signed.example.org/a.png">`
+      ),
+      "text/html; charset=utf-8"
+    );
+    await store.put(
+      captureFileKey(prefix, "css/site.css"),
+      new TextEncoder().encode(".a{background:url(https://signed.example.org/bg.png)}"),
+      "text/css"
+    );
+    const scanned: string[] = [];
+    const fetchPage: PageFetch = async (url) => {
+      const path = new URL(url).pathname;
+      if (path === "/robots.txt") return text("User-agent: *\nAllow: /", "text/plain");
+      return { status: 404, body: new Uint8Array(), contentType: "text/html" };
+    };
+    await crawl({
+      sourceUrl: origin,
+      concurrency: 1,
+      store,
+      capturePrefix: prefix,
+      fetchPage,
+      media: { scan: (scannedText, kind) => scanned.push(`${kind}:${scannedText}`) }
+    });
+    expect(scanned.filter((item) => item.startsWith("html:"))).toHaveLength(1);
+    expect(scanned.filter((item) => item.startsWith("css:"))).toEqual([
+      "css:.a{background:url(https://signed.example.org/bg.png)}"
+    ]);
+  });
+
   it("keeps a srcset address that has a comma in it whole", async () => {
     const remote = "https://res.example.org/upload/c_fill,w_200/a.jpg";
     const page = `<!doctype html><title>home</title><img srcset="${remote} 1x,/wide.png 2x">`;
@@ -541,5 +585,127 @@ describe("pacing", () => {
   it("makes its requests together when the interval is zero", async () => {
     const times = await paced(0);
     expect((times.at(-1) ?? 0) - (times[0] ?? 0)).toBeLessThan(70);
+  });
+});
+
+describe("render report", () => {
+  const origin = "https://render.example";
+  const sitemap = (paths: string[]) =>
+    text(
+      `<urlset>${paths.map((path) => `<url><loc>${origin}${path}</loc></url>`).join("")}</urlset>`,
+      "application/xml"
+    );
+  const withRendering = (body: string, rendering: Fetched["rendering"]): Fetched => ({
+    ...html(body),
+    ...(rendering ? { rendering } : {})
+  });
+  const fetchPage: PageFetch = async (url) => {
+    const path = new URL(url).pathname;
+    if (path === "/sitemap.xml") return sitemap(["/", "/live", "/plain", "/more"]);
+    return { status: 404, body: new Uint8Array(), contentType: "text/html" };
+  };
+
+  it("counts pages read without scripts and lists the data pages request, per page and in total", async () => {
+    const renderPage: PageFetch = async (url) => {
+      const path = new URL(url).pathname;
+      if (path === "/live") {
+        return withRendering("<p>live</p>", {
+          rendered: true,
+          requests: [{ method: "GET", path: "/api/items", via: "fetch" }]
+        });
+      }
+      if (path === "/plain") return withRendering("<p>plain</p>", { rendered: true, requests: [] });
+      if (path === "/more") {
+        return withRendering("<p>more</p>", {
+          rendered: true,
+          requests: [],
+          requestsOmitted: 3
+        });
+      }
+      return withRendering("<p>home</p>", {
+        rendered: false,
+        reason: "Chromium failed to start 3 times."
+      });
+    };
+    const result = await crawl({ sourceUrl: origin, seeds: ["/"], fetchPage, renderPage });
+    expect(result.stats.render).toEqual({
+      rendered: 3,
+      unrendered: 1,
+      unrenderedPages: [{ path: "/", reason: "Chromium failed to start 3 times." }],
+      pagesWithRuntimeRequests: 2,
+      runtimeRequests: [
+        {
+          method: "GET",
+          path: "/api/items",
+          via: "fetch",
+          pages: 1,
+          samplePages: ["/live"]
+        }
+      ],
+      runtimeRequestsOmitted: 1
+    });
+    expect(result.report.unrendered).toEqual({
+      total: 1,
+      pages: [
+        {
+          page: "/",
+          kind: "unrendered",
+          detail: "Read without running its scripts: Chromium failed to start 3 times."
+        }
+      ]
+    });
+  });
+
+  it("reports nothing when no browser read the pages", async () => {
+    const result = await crawl({
+      sourceUrl: origin,
+      seeds: ["/"],
+      fetchPage: async (url) => {
+        const path = new URL(url).pathname;
+        if (path === "/sitemap.xml") return sitemap(["/", "/live"]);
+        return html(`<p>${path}</p>`);
+      }
+    });
+    expect(result.pages).toHaveLength(2);
+    expect(result.stats.render).toBeUndefined();
+    expect(result.report.unrendered).toBeUndefined();
+  });
+
+  it("keeps the pages an interrupted crawl already counted", async () => {
+    const store = memoryStore();
+    const prefix = "imports/render-resume/";
+    await saveProgress(store, prefix, {
+      version: 1,
+      origin,
+      pages: ["/"],
+      assets: [],
+      skipped: [],
+      missingAssets: [],
+      cssBackgrounds: [],
+      render: {
+        rendered: 0,
+        unrendered: 1,
+        unrenderedPages: [{ path: "/", reason: "Render failed." }],
+        pagesWithRuntimeRequests: 0,
+        runtimeRequests: [],
+        runtimeRequestsOmitted: 0
+      }
+    });
+    await store.put(
+      captureFileKey(prefix, "index.html"),
+      new TextEncoder().encode("<p>home</p>"),
+      "text/html; charset=utf-8"
+    );
+    const result = await crawl({
+      sourceUrl: origin,
+      seeds: [],
+      store,
+      capturePrefix: prefix,
+      fetchPage,
+      renderPage: async () => withRendering("<p>live</p>", { rendered: true, requests: [] })
+    });
+    expect(result.stats.render?.unrendered).toBe(1);
+    expect(result.stats.render?.rendered).toBe(3);
+    expect(result.report.unrendered?.pages.map((item) => item.page)).toEqual(["/"]);
   });
 });

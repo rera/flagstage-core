@@ -18,6 +18,40 @@ describe("injectLoader", () => {
     const once = injectLoader("<head></head>");
     expect(injectLoader(once)).toBe(once);
   });
+
+  it("goes before the head's real end tag, whatever a comment, script, or string holds", () => {
+    const tag = '<script src="/_flagstage/islands.js" defer></script>';
+    expect(
+      injectLoader("<html><head><!-- </head> --><title>x</title></head><body></body></html>")
+    ).toBe(`<html><head><!-- </head> --><title>x</title>${tag}\n</head><body></body></html>`);
+    const inline = "<script>document.write('</head>')</script>";
+    expect(injectLoader(`<head>${inline}</head><body></body>`)).toBe(
+      `<head>${inline}${tag}\n</head><body></body>`
+    );
+    expect(injectLoader('<head><meta content="</head>"></head>')).toBe(
+      `<head><meta content="</head>">${tag}\n</head>`
+    );
+  });
+
+  it("finds an upper-case head, and a body when a comment holds the only </head>", () => {
+    const tag = '<script src="/_flagstage/islands.js" defer></script>';
+    expect(injectLoader("<HTML><HEAD></HEAD><BODY></BODY></HTML>")).toBe(
+      `<HTML><HEAD>${tag}\n</HEAD><BODY></BODY></HTML>`
+    );
+    expect(injectLoader("<body><!-- </head> --><p>x</p></BODY>")).toBe(
+      `<body><!-- </head> --><p>x</p>${tag}\n</BODY>`
+    );
+  });
+
+  it("falls back to the body or the end of the page without a head, even with a </body> in a comment", () => {
+    const tag = '<script src="/_flagstage/islands.js" defer></script>';
+    expect(injectLoader("<body><!-- </body> -->x</body>")).toBe(
+      `<body><!-- </body> -->x${tag}\n</body>`
+    );
+    expect(injectLoader("<p><!-- </head></body> --></p>")).toBe(
+      `<p><!-- </head></body> --></p>\n${tag}`
+    );
+  });
 });
 
 describe("buildClientModules", () => {

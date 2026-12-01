@@ -7,6 +7,7 @@ import {
   saveProgress,
   type CrawlProgress
 } from "./capture";
+import { addRendering, emptyRenderTally, renderReport } from "./render-report";
 import {
   allowAll,
   collectSitemapPages,
@@ -241,6 +242,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const knownPages = new Set<string>();
   const claimed = new Set<string>();
   const assetCss = new Map<string, boolean>();
+  const rescanned = new Set<string>();
   let assetSlots = progress.assets.length;
   let visited = progress.pages.length + progress.skipped.length;
   let writing = Promise.resolve();
@@ -258,7 +260,8 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       assets: [...progress.assets],
       skipped: progress.skipped.map((item) => ({ ...item })),
       missingAssets: [...progress.missingAssets],
-      cssBackgrounds: [...progress.cssBackgrounds]
+      cssBackgrounds: [...progress.cssBackgrounds],
+      ...(progress.render ? { render: structuredClone(progress.render) } : {})
     };
     writing = writing.then(() => saveProgress(store, prefix, copy));
     return writing;
@@ -274,7 +277,14 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   };
 
   const enqueueAsset = (path: string, fromCss: boolean) => {
-    if (!path || !robots.allowed(path) || doneAssets.has(path)) return;
+    if (!path || !robots.allowed(path)) return;
+    if (doneAssets.has(path)) {
+      if (input.media && /\.css$/i.test(path) && !rescanned.has(path)) {
+        rescanned.add(path);
+        jobs.push({ kind: "asset", path });
+      }
+      return;
+    }
     const previous = assetCss.get(path);
     if (previous != null) {
       if (fromCss) assetCss.set(path, true);
@@ -307,9 +317,13 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     if (claimed.has(path)) return;
     claimed.add(path);
     if (donePages.has(path)) {
-      if (mode === "links") {
+      if (mode === "links" || input.media) {
         const stored = await store.get(captureFileKey(prefix, storagePath(path)));
-        if (stored) rememberLinks(TEXT.decode(stored.body), depth);
+        if (stored) {
+          const html = TEXT.decode(stored.body);
+          input.media?.scan(html, "html");
+          if (mode === "links") rememberLinks(html, depth);
+        }
       }
       return;
     }
@@ -346,6 +360,9 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     );
     progress.pages.push(path);
     donePages.add(path);
+    if (response.rendering) {
+      addRendering((progress.render ??= emptyRenderTally()), path, response.rendering);
+    }
     await persist();
     const html = TEXT.decode(response.body);
     input.media?.scan(html, "html");
@@ -379,7 +396,13 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   };
 
   const processAsset = async (path: string) => {
-    if (doneAssets.has(path)) return;
+    if (doneAssets.has(path)) {
+      if (input.media && /\.css$/i.test(path)) {
+        const stored = await store.get(captureFileKey(prefix, storagePath(path)));
+        if (stored) input.media.scan(TEXT.decode(stored.body), "css");
+      }
+      return;
+    }
     await pace();
     const response = await fetchPage(new URL(path, origin).toString());
     if (!response || response.status >= 400) {
@@ -448,6 +471,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const pages = await filesFor(store, prefix, progress.pages, external, "text/html; charset=utf-8");
   const assets = await assetFiles(store, prefix, progress.assets, external);
   const pagesProcessed = progress.pages.length + progress.skipped.length;
+  const render = progress.render ? renderReport(progress.render) : undefined;
   return {
     pages,
     assets,
@@ -457,7 +481,19 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       plugins,
       missingAssets: progress.missingAssets,
       cssBackgrounds: progress.cssBackgrounds,
-      uncertain: []
+      uncertain: [],
+      ...(render
+        ? {
+            unrendered: {
+              total: render.unrendered,
+              pages: render.unrenderedPages.map((item): FidelityItem => ({
+                page: item.path,
+                kind: "unrendered",
+                detail: `Read without running its scripts: ${item.reason}`
+              }))
+            }
+          }
+        : {})
     },
     forms: mapped,
     stats: {
@@ -467,7 +503,8 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       pagesFound: pagesFound(),
       pagesDone: pagesProcessed,
       pagesProcessed,
-      skipped: progress.skipped
+      skipped: progress.skipped,
+      ...(render ? { render } : {})
     },
     ...(external ? { capturePrefix: prefix } : {})
   };

@@ -7,8 +7,8 @@ import { isActiveContent } from "./asset-download";
 import { imageSize } from "./image-size";
 import type { PreviousSource } from "./interface";
 import { mediaRefsIn, type MediaKind } from "./media-refs";
-import { MAX_PUBLIC_FETCH_BYTES } from "./public-fetch";
-import type { CapturedFile, PageFetch } from "./types";
+import { MAX_PUBLIC_FETCH_BYTES, PublicFetchTooLarge } from "./public-fetch";
+import type { CapturedFile, Fetched, PageFetch } from "./types";
 
 export const HOSTED_ROOT = "assets/hosted";
 
@@ -22,6 +22,12 @@ export const MAX_HOSTED_TOTAL_BYTES = 256 * 1024 * 1024;
 const TRACKING_PIXEL_SIDE = 2;
 const DOWNLOAD_CONCURRENCY = 6;
 const FRAGMENT = /#.*$/;
+/**
+ * Content types a server gives to a file it does not name a type for. A font
+ * is often served this way. The file still loads from its host, so it is not
+ * reported as a missing asset.
+ */
+const UNTYPED = new Set(["application/octet-stream", "binary/octet-stream"]);
 
 export type MediaClass = "image" | "font" | "av";
 
@@ -258,6 +264,7 @@ export class MediaDownloads implements MediaScanner {
   readonly skipHosts: ReadonlySet<string>;
   private readonly origin: string | null;
   private readonly answers = new Map<string, Promise<MediaResult>>();
+  private readonly stop = new AbortController();
   private readonly limit: <T>(task: () => Promise<T>) => Promise<T>;
   private prior: Promise<AssetMap> | undefined;
   private started = 0;
@@ -329,10 +336,41 @@ export class MediaDownloads implements MediaScanner {
   request(key: string): Promise<MediaResult> {
     let answer = this.answers.get(key);
     if (!answer) {
-      answer = this.fetch(key).catch(() => fail("The file did not download."));
+      answer = this.fetch(key).catch((error: unknown) =>
+        fail(
+          error instanceof PublicFetchTooLarge
+            ? `The file is larger than the ${megabytes(error.limit)} limit.`
+            : "The file did not download."
+        )
+      );
       this.answers.set(key, answer);
     }
     return answer;
+  }
+
+  /**
+   * Ends the import's downloads: the ones in flight are aborted, the ones
+   * waiting for a turn never start, and every kept answer, which holds a
+   * file's bytes, is dropped. Call it once the asset step has returned or the
+   * import has failed, so nothing the pages no longer need keeps downloading.
+   */
+  close(): void {
+    this.stop.abort();
+    this.answers.clear();
+  }
+
+  private download(key: string): Promise<Fetched | null> {
+    if (this.stop.signal.aborted) return Promise.resolve(null);
+    return this.options.fetchPage(key, {
+      signal: this.stop.signal,
+      maxBytes: (contentType) => this.capFor(contentType)
+    });
+  }
+
+  private capFor(contentType: string): number {
+    return mediaClass(contentType) === "av"
+      ? (this.options.maxMediaBytes ?? MAX_HOSTED_MEDIA_BYTES)
+      : (this.options.maxFileBytes ?? MAX_HOSTED_FILE_BYTES);
   }
 
   private isOwn(url: URL): boolean {
@@ -366,23 +404,27 @@ export class MediaDownloads implements MediaScanner {
     const url = new URL(key);
     const own = this.isOwn(url);
     const named = this.isNamed(key);
-    const response = await this.limit(() => this.options.fetchPage(key));
+    const response = await this.limit(() => this.download(key));
     if (!response || response.status < 200 || response.status >= 300) {
       return fail("The file did not download.");
     }
     const contentType = response.contentType || "";
     const kind = mediaClass(contentType);
+    const type = essence(contentType);
+    if (type === "image/svg+xml") {
+      return fail("An SVG file is not copied into the site, so it stays on its host.", false);
+    }
     if (!kind && !named) {
-      return fail("The response is not an image, font, video, or audio file.", !own);
+      return fail(
+        "The response is not an image, font, video, or audio file.",
+        !own && !UNTYPED.has(type)
+      );
     }
     if (isActiveContent(contentType)) {
       return fail("The file type is not safe to publish on the site.");
     }
     const size = response.body.byteLength;
-    const cap =
-      kind === "av"
-        ? (this.options.maxMediaBytes ?? MAX_HOSTED_MEDIA_BYTES)
-        : (this.options.maxFileBytes ?? MAX_HOSTED_FILE_BYTES);
+    const cap = this.capFor(contentType);
     if (size > cap) return fail(`The file is larger than the ${megabytes(cap)} limit.`);
     if (kind === "image") {
       const dimensions = imageSize(response.body);

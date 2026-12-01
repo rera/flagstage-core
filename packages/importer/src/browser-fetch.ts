@@ -1,4 +1,4 @@
-import type { Browser, BrowserContext } from "playwright-core";
+import type { Browser, BrowserContext, Page, Request, Response } from "playwright-core";
 
 import { MAX_IMPORT_RENDER_IDLE_MS } from "@flagstage/config";
 import { MAX_PUBLIC_FETCH_BYTES, publicAddresses } from "@flagstage/core";
@@ -6,12 +6,15 @@ import { MAX_PUBLIC_FETCH_BYTES, publicAddresses } from "@flagstage/core";
 import { CRAWLER_USER_AGENT } from "./discover";
 import { startGuardProxy, type GuardProxy, type GuardProxyOptions } from "./guard-proxy";
 import { publicFetch } from "./public-fetch";
-import type { Fetched, PageFetch } from "./types";
+import type { Fetched, PageFetch, RuntimeRequest } from "./types";
 
 export const DEFAULT_RENDER_CONCURRENCY = 4;
 export const MAX_RENDER_CONCURRENCY = 16;
 export const DEFAULT_RENDER_IDLE_TIMEOUT_MS = 10_000;
 export const DEFAULT_RENDER_NAVIGATION_TIMEOUT_MS = 30_000;
+export const DEFAULT_RECYCLE_AFTER_PAGES = 100;
+/** Distinct runtime requests listed for one page. The rest are counted. */
+export const MAX_RUNTIME_REQUESTS_PER_PAGE = 50;
 
 /** Pages one import renders at once, kept between 1 and 16. */
 export function resolveRenderConcurrency(value: number | undefined): number {
@@ -53,6 +56,11 @@ export type BrowserFetchOptions = {
   userAgent?: string;
   /** Reads a URL the browser cannot render, or fails to. Defaults to the plain public fetch. */
   fallback?: PageFetch;
+  /**
+   * Pages one browser context renders before it is closed and replaced by a
+   * fresh one. A context is also replaced after a page fails to render. Default 100.
+   */
+  recycleAfterPages?: number;
   /** Largest rendered page to keep. Default 32 MB. */
   maxBytes?: number;
   /**
@@ -67,7 +75,10 @@ export type BrowserFetchOptions = {
 
 export type BrowserFetchStats = {
   rendered: number;
+  /** Pages read without scripts because the browser could not render them. */
   fellBack: number;
+  /** Browser contexts closed and replaced, after their page limit or a failed page. */
+  recycled: number;
   /** Requests the browser made to a host that is not a public address. */
   refused: number;
 };
@@ -127,9 +138,12 @@ function browserEnvironment(): Record<string, string> {
 /**
  * A page fetch that renders each page in headless Chromium.
  *
- * Every page is opened in one shared browser context, so scripts, styles, and
- * fonts the pages have in common come from the browser's cache after the
- * first. The page counts as loaded when its network has been quiet for half a
+ * Pages are opened in a shared browser context, so scripts, styles, and fonts
+ * the pages have in common come from the browser's cache after the first. The
+ * context is replaced after `recycleAfterPages` pages and after a page that
+ * fails to render, so a long crawl does not carry one context's memory, or a
+ * wedged one, to the end. Pages still rendering in the old context finish
+ * there. The page counts as loaded when its network has been quiet for half a
  * second, or after `idleTimeoutMs`, and the result is the DOM at that moment,
  * serialized as HTML. The crawl reads asset links from that HTML, so images and
  * stylesheets a script adds are found.
@@ -143,8 +157,13 @@ function browserEnvironment(): Record<string, string> {
  * page makes for its own scripts and data are not filtered by `robots.txt`,
  * the same as in any browser.
  *
- * A page that cannot be rendered is read with `fallback`. A browser that
- * cannot start is an error.
+ * A page that cannot be rendered is read with `fallback`, and the result says
+ * so in `rendering`, so the crawl can report it. A browser that cannot start
+ * is an error. After 3 failed launches later in the run, every page falls back.
+ *
+ * Each rendered page lists the requests it made to its own origin for data
+ * (fetch, XHR, JSON, API paths) in `rendering.requests`. They are recorded and
+ * nothing more: the responses are not kept.
  */
 export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promise<BrowserFetch> {
   const concurrency = resolveRenderConcurrency(options.concurrency);
@@ -154,68 +173,104 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
   const maxBytes = options.maxBytes ?? MAX_PUBLIC_FETCH_BYTES;
   const fallback = options.fallback ?? publicFetch();
   const turns = semaphore(concurrency);
-  const stats: BrowserFetchStats = { rendered: 0, fellBack: 0, refused: 0 };
+  const recycleAfterPages = Math.max(
+    1,
+    Math.floor(options.recycleAfterPages ?? DEFAULT_RECYCLE_AFTER_PAGES) ||
+      DEFAULT_RECYCLE_AFTER_PAGES
+  );
+  const stats: BrowserFetchStats = { rendered: 0, fellBack: 0, recycled: 0, refused: 0 };
 
   let proxy: GuardProxy | undefined;
   let browser: Browser | undefined;
-  let context: BrowserContext | undefined;
-  let starting: Promise<BrowserContext> | undefined;
+  let current: Lease | undefined;
+  let starting: Promise<Lease> | undefined;
   let launchFailures = 0;
   let closed = false;
 
-  const launch = async (): Promise<BrowserContext> => {
-    let launched: Browser | undefined;
+  const launchBrowser = async (): Promise<Browser> => {
+    const { chromium } = await import("playwright-core");
+    proxy ??= await startGuardProxy(options.guard);
+    const launched = await chromium.launch({
+      headless: true,
+      ...(options.executablePath ? { executablePath: options.executablePath } : {}),
+      chromiumSandbox: !options.noSandbox,
+      env: browserEnvironment(),
+      proxy: { server: proxy.url, bypass: "<-loopback>" },
+      args: [
+        "--disable-dev-shm-usage",
+        "--disable-background-networking",
+        "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+        ...(options.loadImages ? [] : ["--blink-settings=imagesEnabled=false"])
+      ]
+    });
+    launched.on("disconnected", () => {
+      if (browser === launched) {
+        browser = undefined;
+        current = undefined;
+      }
+    });
+    return launched;
+  };
+
+  const openLease = async (): Promise<Lease> => {
     try {
-      const { chromium } = await import("playwright-core");
-      proxy ??= await startGuardProxy(options.guard);
-      launched = await chromium.launch({
-        headless: true,
-        ...(options.executablePath ? { executablePath: options.executablePath } : {}),
-        chromiumSandbox: !options.noSandbox,
-        env: browserEnvironment(),
-        proxy: { server: proxy.url, bypass: "<-loopback>" },
-        args: [
-          "--disable-dev-shm-usage",
-          "--disable-background-networking",
-          "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
-          ...(options.loadImages ? [] : ["--blink-settings=imagesEnabled=false"])
-        ]
-      });
-      const created = await launched.newContext({
+      browser ??= await launchBrowser();
+      const context = await browser.newContext({
         userAgent,
         serviceWorkers: "block",
         acceptDownloads: false
       });
-      created.on("page", (page) => {
+      context.on("page", (page) => {
         void page.opener().then((opener) => (opener ? page.close() : undefined));
       });
-      launched.on("disconnected", () => {
-        if (browser === launched) {
-          browser = undefined;
-          context = undefined;
-        }
-      });
-      browser = launched;
-      context = created;
       launchFailures = 0;
-      return created;
+      current = { context, active: 0, served: 0, retired: false };
+      return current;
     } catch (error) {
       launchFailures += 1;
-      await launched?.close().catch(() => undefined);
+      const broken = browser;
+      browser = undefined;
+      current = undefined;
+      await broken?.close().catch(() => undefined);
       throw new BrowserUnavailableError(error);
     }
   };
 
-  const ensureContext = async (): Promise<BrowserContext> => {
-    if (context) return context;
-    starting ??= launch().finally(() => {
+  const ensureLease = async (): Promise<Lease> => {
+    if (current && !current.retired) return current;
+    starting ??= openLease().finally(() => {
       starting = undefined;
     });
     return starting;
   };
 
+  const closeLease = (lease: Lease) => void lease.context.close().catch(() => undefined);
+
+  const retire = (lease: Lease) => {
+    if (lease.retired) return;
+    lease.retired = true;
+    stats.recycled += 1;
+  };
+
+  const acquireLease = async (): Promise<Lease> => {
+    for (;;) {
+      const lease = await ensureLease();
+      if (lease.retired) continue;
+      lease.active += 1;
+      lease.served += 1;
+      if (lease.served >= recycleAfterPages) retire(lease);
+      return lease;
+    }
+  };
+
+  const releaseLease = (lease: Lease, failed: boolean) => {
+    lease.active -= 1;
+    if (failed) retire(lease);
+    if (lease.retired && lease.active === 0) closeLease(lease);
+  };
+
   try {
-    await ensureContext();
+    await ensureLease();
   } catch (error) {
     await proxy?.close().catch(() => undefined);
     throw error;
@@ -225,8 +280,9 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
   // the main thread busy stalls them for good. Closing the page ends them.
   const renderDeadlineMs = navigationTimeoutMs + 2 * idleTimeoutMs + 5_000;
 
-  const render = async (url: string): Promise<Fetched | null> => {
-    const page = await (await ensureContext()).newPage();
+  const renderIn = async (context: BrowserContext, url: string): Promise<Fetched | null> => {
+    const page = await context.newPage();
+    const runtime = recordRuntimeRequests(page, new URL(url).origin);
     let timedOut = false;
     const deadline = setTimeout(() => {
       timedOut = true;
@@ -256,13 +312,36 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
       const body = new TextEncoder().encode(html);
       if (body.byteLength > maxBytes) return null;
       stats.rendered += 1;
-      return { status, body, contentType: "text/html; charset=utf-8" };
+      const { requests, omitted } = runtime.result();
+      return {
+        status,
+        body,
+        contentType: "text/html; charset=utf-8",
+        rendering: {
+          rendered: true,
+          requests,
+          ...(omitted > 0 ? { requestsOmitted: omitted } : {})
+        }
+      };
     } catch (error) {
       if (timedOut) throw new Error(`The page did not finish rendering in ${renderDeadlineMs} ms.`);
       throw error;
     } finally {
       clearTimeout(deadline);
       await page.close().catch(() => undefined);
+    }
+  };
+
+  const render = async (url: string): Promise<Fetched | null> => {
+    const lease = await acquireLease();
+    let failed = false;
+    try {
+      return await renderIn(lease.context, url);
+    } catch (error) {
+      failed = true;
+      throw error;
+    } finally {
+      releaseLease(lease, failed);
     }
   };
 
@@ -278,37 +357,116 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
     await turns.acquire();
     try {
       if (closed) throw new Error("The browser is closed.");
+      let reason = `Chromium failed to start ${launchFailures} times.`;
       if (launchFailures < MAX_LAUNCH_FAILURES) {
         try {
           return await render(url);
         } catch (error) {
+          reason =
+            error instanceof Error
+              ? error.message.split("\n")[0] || "Render failed."
+              : String(error);
           options.log?.warn(
-            { url, err: error instanceof Error ? error.message.split("\n")[0] : String(error) },
+            { url, err: reason },
             "page could not be rendered, reading it without scripts"
           );
         }
       }
       stats.fellBack += 1;
-      return await fallback(url);
+      const fetched = await fallback(url);
+      return fetched ? { ...fetched, rendering: { rendered: false, reason } } : null;
     } finally {
       turns.release();
     }
   };
 
+  const currentStats = (): BrowserFetchStats => ({
+    ...stats,
+    refused: stats.refused + (proxy?.refused() ?? 0)
+  });
+
   return {
     fetch,
     concurrency,
-    stats: () => ({ ...stats, refused: stats.refused + (proxy?.refused() ?? 0) }),
+    stats: currentStats,
     async close() {
       if (closed) return;
       closed = true;
-      await context?.close().catch(() => undefined);
+      await current?.context.close().catch(() => undefined);
       await browser?.close().catch(() => undefined);
       await proxy?.close().catch(() => undefined);
-      options.log?.info(
-        { ...stats, refused: stats.refused + (proxy?.refused() ?? 0) },
-        "renderer closed"
-      );
+      options.log?.info(currentStats(), "renderer closed");
     }
   };
+}
+
+/** A browser context and the pages using it. `retired` means no new page opens in it. */
+type Lease = {
+  context: BrowserContext;
+  active: number;
+  served: number;
+  retired: boolean;
+};
+
+const STATIC_TYPES = new Set(["document", "image", "stylesheet", "font", "media", "script"]);
+/** Longest recorded request path. A longer one is cut. */
+export const MAX_RUNTIME_PATH_LENGTH = 512;
+const API_PATH = /(^|\/)(api|graphql|wp-json|rest|ajax)(\/|$)|\/_next\/data\//i;
+
+/**
+ * Listens on a page for the requests it makes to its own origin for data. The
+ * page's origin is the one its latest top-level navigation went to, so a
+ * redirect to another host does not turn that host's requests into third-party
+ * ones. Queries and path parameters such as `;jsessionid=...` are dropped,
+ * because they can carry tokens, and a path is cut at 512 characters.
+ *
+ * A listener that throws would surface as an error in the page's render, so
+ * a request that cannot be read is skipped.
+ */
+function recordRuntimeRequests(page: Page, requestedOrigin: string) {
+  let origin = requestedOrigin;
+  const found = new Map<string, RuntimeRequest>();
+  let omitted = 0;
+  const add = (request: Request, via: RuntimeRequest["via"]) => {
+    let target: URL;
+    try {
+      target = new URL(request.url());
+    } catch {
+      return;
+    }
+    if (target.origin !== origin) return;
+    const path = target.pathname.replace(/;[^/]*/g, "").slice(0, MAX_RUNTIME_PATH_LENGTH) || "/";
+    const key = `${request.method()} ${path}`;
+    if (found.has(key)) return;
+    if (found.size >= MAX_RUNTIME_REQUESTS_PER_PAGE) {
+      omitted += 1;
+      return;
+    }
+    found.set(key, { method: request.method(), path, via });
+  };
+  page.on("request", (request) => {
+    try {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame()) {
+        origin = new URL(request.url()).origin;
+        return;
+      }
+      const type = request.resourceType();
+      if (type === "fetch" || type === "xhr") return add(request, type);
+      if (!STATIC_TYPES.has(type) && API_PATH.test(new URL(request.url()).pathname)) {
+        add(request, "api-path");
+      }
+    } catch {
+      // Recording is best effort and must not fail the render.
+    }
+  });
+  page.on("response", (response: Response) => {
+    try {
+      const request = response.request();
+      if (STATIC_TYPES.has(request.resourceType())) return;
+      if (/json/i.test(response.headers()["content-type"] ?? "")) add(request, "json");
+    } catch {
+      // Recording is best effort and must not fail the render.
+    }
+  });
+  return { result: () => ({ requests: [...found.values()], omitted }) };
 }

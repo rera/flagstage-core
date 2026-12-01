@@ -1,4 +1,5 @@
 import { escapeHtml, extractPageFacts, isHtmlPath, publicUrl } from "../facts";
+import { headReadEnd, insertIntoHead } from "../head";
 import {
   clip,
   contentRegion,
@@ -38,7 +39,6 @@ export type EnhanceMode = "import" | "publish";
 
 const TITLE = /<title\b([^>]*)>([\s\S]*?)<\/title\s*>/i;
 const TITLE_TEXT = /<title\b[^>]*>([\s\S]*?)<\/title\s*>/i;
-const HEAD_END = /<\/head\s*>/i;
 const INCLUDE = /<!--#include\b/i;
 const INCLUDE_DIRECTIVE = /<!--#include\s+virtual="([^"]+)"[^>]*?-->/gi;
 
@@ -70,7 +70,7 @@ function metaTag(kind: "name" | "property", key: string, value: string): string 
  * Null when the head has none.
  */
 function fillEmpty(html: string, key: string, tag: string): string | null {
-  const end = HEAD_END.exec(html)?.index ?? 0;
+  const end = headReadEnd(html) ?? 0;
   let filled = false;
   const head = html.slice(0, end).replace(tagPattern("meta"), (existing, raw: string) => {
     const entry = metaEntry(raw);
@@ -104,16 +104,18 @@ export function enhanceHtml(
   mode: EnhanceMode,
   includes?: IncludeReader
 ): string {
-  const headEnd = HEAD_END.exec(html);
-  if (!headEnd || !isHtmlPath(path) || isErrorPage(path) || isPrivatePath(path)) return html;
-  const head = html.slice(0, headEnd.index);
+  const readEnd = headReadEnd(html);
+  if (readEnd === null || !isHtmlPath(path) || isErrorPage(path) || isPrivatePath(path)) {
+    return html;
+  }
+  const head = html.slice(0, readEnd);
   let seen = html;
   if (mode === "import" && INCLUDE.test(head)) {
-    const expanded = includes ? expandHead(html, headEnd.index, includes) : null;
+    const expanded = includes ? expandHead(html, readEnd, includes) : null;
     if (expanded === null) return html;
     seen = expanded;
   }
-  const seenHead = seen.slice(0, HEAD_END.exec(seen)?.index ?? 0);
+  const seenHead = seen.slice(0, headReadEnd(seen) ?? 0);
   const url = publicUrl(path);
   const seo = readFacts(path, seen, settings);
   const meta = metaMap(seen);
@@ -149,7 +151,7 @@ export function enhanceHtml(
           TITLE,
           (_all, attrs: string) => `<title${attrs}>${escapeHtml(title)}</title>`
         );
-        out = filled + html.slice(headEnd.index);
+        out = filled + html.slice(readEnd);
       } else parts.push(`<title>${escapeHtml(title)}</title>`);
     }
     if (description && !meta.has("description")) {
@@ -226,5 +228,5 @@ export function enhanceHtml(
   }
 
   if (parts.length === 0) return out;
-  return out.replace(HEAD_END, (close) => `${parts.join("\n")}\n${close}`);
+  return insertIntoHead(out, parts.join("\n")) ?? out;
 }

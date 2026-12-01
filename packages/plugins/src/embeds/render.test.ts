@@ -116,6 +116,33 @@ describe("pending embeds", () => {
     expect(injectEmbedStyle(out)).toBe(out);
   });
 
+  it("adds the styles at the head's real end, past a </head> in a comment, script, or string", () => {
+    const style = (html: string) => injectEmbedStyle(html);
+    const body = "<body><p>x</p></body>";
+    for (const head of [
+      "<head><!-- </head> --></head>",
+      "<head><script>var h = '</head>';</script></head>",
+      '<head><meta content="</head>"></head>',
+      "<HEAD></HEAD>"
+    ]) {
+      const out = style(`${head}${body}`);
+      const at = out.indexOf("<style data-flagstage-embed-style>");
+      expect(at).toBeGreaterThan(-1);
+      expect(out.slice(0, at)).toBe(head.slice(0, head.lastIndexOf("</")));
+      expect(out.slice(out.indexOf("</style>") + "</style>".length)).toBe(
+        `\n${head.slice(head.lastIndexOf("</"))}${body}`
+      );
+    }
+  });
+
+  it("puts the styles before the first embed when there is no head, and leaves a page with none alone", () => {
+    const embed = renderPending(youtube.url, "");
+    const out = injectEmbedStyle(`<body><!-- </head> -->${embed}</body>`);
+    expect(out.indexOf("data-flagstage-embed-style")).toBeLessThan(out.indexOf('class="fs-embed"'));
+    expect(out.startsWith("<body><!-- </head> --><style")).toBe(true);
+    expect(injectEmbedStyle("<p>no embeds</p>")).toBe("<p>no embeds</p>");
+  });
+
   it("changes nothing when nothing resolved", () => {
     const html = `<body>${renderPending(youtube.url, "")}</body>`;
     expect(upgradeEmbeds(html, () => null, { privacy: true })).toBe(html);

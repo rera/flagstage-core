@@ -1,5 +1,7 @@
 import { z } from "zod/v4";
 
+import { insertIntoDocument } from "./head";
+
 /** Version of the alerts JSON file. Bump it when a field's meaning changes. */
 export const ALERTS_FORMAT_VERSION = 1;
 
@@ -276,9 +278,5 @@ export const ALERTS_SCRIPT_SOURCE = `(function () {
 export function injectAlertsScript(html: string): string {
   if (html.includes(ALERTS_SCRIPT_URL) || !/<[a-z!]/i.test(html)) return html;
   const tag = `<script src="${ALERTS_SCRIPT_URL}" defer></script>`;
-  const head = /<\/head\s*>/i.exec(html);
-  if (head) return `${html.slice(0, head.index)}${tag}\n${html.slice(head.index)}`;
-  const body = /<\/body\s*>/i.exec(html);
-  if (body) return `${html.slice(0, body.index)}${tag}\n${html.slice(body.index)}`;
-  return `${html}\n${tag}`;
+  return insertIntoDocument(html, tag);
 }
