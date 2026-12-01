@@ -143,9 +143,16 @@ export const embedsPlugin = registerPlugin({
         }
       ];
     },
-    discover(page) {
+    discover(page, ctx) {
+      const settings = embedSettingsSchema.safeParse(ctx.existing ?? {});
       const claims = [];
       for (const item of findEmbedIframes(page.html)) {
+        if (
+          settings.success &&
+          !providerAllowed(settings.data, item.provider.id, new URL(item.url).hostname)
+        ) {
+          continue;
+        }
         claims.push({
           confidence: 0.9,
           region: { kind: "range" as const, start: item.start, end: item.end },

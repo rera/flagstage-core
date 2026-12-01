@@ -324,6 +324,32 @@ describe("a limit chosen per response", () => {
     await expect(run(1024)).rejects.toBeInstanceOf(PublicFetchTooLarge);
   });
 
+  it("keeps the start of a body over the limit when the caller asks to truncate", async () => {
+    const chunks = [new Uint8Array(600).fill(1), new Uint8Array(600).fill(2)];
+    let cancelled = false;
+    const make = () =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          pull(controller) {
+            const next = chunks.shift();
+            if (next) controller.enqueue(next);
+          },
+          cancel() {
+            cancelled = true;
+          }
+        }),
+        { headers: { "content-length": "1200" } }
+      );
+    const read = publicFetch({ fetch: async () => make(), resolve, env: {}, maxBytes: 1000 });
+    const kept = await read("https://www.example.com/page", { truncate: true });
+    expect(kept.body.byteLength).toBe(1000);
+    expect([...kept.body.slice(598, 602)]).toEqual([1, 1, 2, 2]);
+    expect(cancelled).toBe(true);
+
+    chunks.push(new Uint8Array(600), new Uint8Array(600));
+    await expect(read("https://www.example.com/page")).rejects.toBeInstanceOf(PublicFetchTooLarge);
+  });
+
   it("passes the caller's signal to the request", async () => {
     let seen: AbortSignal | null | undefined;
     const fetch = async (_url: string, init: RequestInit) => {

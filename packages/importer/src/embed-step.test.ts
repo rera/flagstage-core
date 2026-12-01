@@ -64,6 +64,14 @@ describe("the embed step", () => {
     expect(out).toContain("maps.example.com");
   });
 
+  it("converts a SoundCloud share dialog player, so it does not load before consent", () => {
+    const out = run(
+      '<iframe width="100%" height="166" src="https://w.soundcloud.com/player/?url=https%3A//api.soundcloud.com/tracks/1234567&color=%23ff5500" title="SoundCloud player"></iframe>'
+    );
+    expect(out).toContain('<!--#embed url="https://api.soundcloud.com/tracks/1234567" -->');
+    expect(out).not.toContain("<iframe");
+  });
+
   it("does nothing until the site's Embeds plugin is on", () => {
     expect(run(YOUTUBE, null)).toContain("<iframe");
     expect(run(YOUTUBE, { enabled: false })).toContain("<iframe");

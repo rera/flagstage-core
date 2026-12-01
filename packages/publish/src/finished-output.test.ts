@@ -75,10 +75,11 @@ async function home(store: CountingBlobStore, prefix: string): Promise<string> {
   return decoder.decode(object?.body);
 }
 
-async function recordedCount(store: CountingBlobStore, prefix: string): Promise<unknown> {
+/** The pages the build index says still hold an embed link, or undefined when it records none. */
+async function recordedPages(store: CountingBlobStore, prefix: string) {
   const object = await store.get(buildIndexKey(prefix));
-  return (JSON.parse(decoder.decode(object?.body)) as { unresolvedEmbeds?: number })
-    .unresolvedEmbeds;
+  return (JSON.parse(decoder.decode(object?.body)) as { embedPages?: Record<string, string[]> })
+    .embedPages;
 }
 
 describe("ensureFinishedOutput", () => {
@@ -87,7 +88,7 @@ describe("ensureFinishedOutput", () => {
     serviceUp = true;
     const store = new CountingBlobStore(new MemoryBlobStore());
     const prefix = await snapshot(store, "resolved");
-    expect(await recordedCount(store, prefix)).toBe(0);
+    expect(await recordedPages(store, prefix)).toEqual({});
 
     store.reset();
     requests.length = 0;
@@ -102,13 +103,13 @@ describe("ensureFinishedOutput", () => {
     serviceUp = false;
     const store = new CountingBlobStore(new MemoryBlobStore());
     const prefix = await snapshot(store, "down");
-    expect(await recordedCount(store, prefix)).toBe(1);
+    expect(await recordedPages(store, prefix)).toEqual({ "index.html": [VIDEO] });
     expect(await home(store, prefix)).toContain('data-embed="link"');
 
     serviceUp = true;
     await ensureFinishedOutput({ store, siteId: SITE, storagePrefix: prefix });
     expect(await home(store, prefix)).toContain('data-embed="facade"');
-    expect(await recordedCount(store, prefix)).toBe(0);
+    expect(await recordedPages(store, prefix)).toEqual({});
   });
 
   it("builds again when the build index has no count, as it did before counts were recorded", async () => {
@@ -118,13 +119,13 @@ describe("ensureFinishedOutput", () => {
     const prefix = await snapshot(store, "uncounted");
     const object = await store.get(buildIndexKey(prefix));
     const stored = JSON.parse(decoder.decode(object?.body)) as Record<string, unknown>;
-    delete stored.unresolvedEmbeds;
+    delete stored.embedPages;
     await store.put(buildIndexKey(prefix), encoder.encode(JSON.stringify(stored)));
 
     store.reset();
     await ensureFinishedOutput({ store, siteId: SITE, storagePrefix: prefix });
     expect(store.counts.get).toBeGreaterThan(2);
-    expect(await recordedCount(store, prefix)).toBe(0);
+    expect(await recordedPages(store, prefix)).toEqual({});
   });
 
   it("builds a snapshot that has no output", async () => {
