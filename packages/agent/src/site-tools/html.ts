@@ -1,3 +1,5 @@
+import { findHead } from "@flagstage/plugins";
+
 const VOID = new Set([
   "area",
   "base",
@@ -819,8 +821,8 @@ function retagMeta(html: string, add?: string, remove?: string): string {
   const tag = `<meta property="article:tag" content="${escapeAttr(add.trim())}">`;
   const last = [...again].reverse().find((element) => metaContent(element) !== undefined);
   if (last) return next.slice(0, last.end) + "\n" + tag + next.slice(last.end);
-  const head = next.toLowerCase().indexOf("</head>");
-  if (head >= 0) return next.slice(0, head) + tag + "\n" + next.slice(head);
+  const head = findHead(next);
+  if (head) return next.slice(0, head.end) + tag + "\n" + next.slice(head.end);
   return tag + "\n" + next;
 }
 
