@@ -267,6 +267,11 @@ describe("generated corpus", () => {
     console.log(
       `sitebuild ${PAGE_COUNT} pages: generate ${generateMs.toFixed(0)}ms, stitch ${first.ms.toFixed(0)}ms, header edit ${secondMs.toFixed(0)}ms, one page ${thirdMs.toFixed(0)}ms, verify ${checkMs.toFixed(0)}ms, import review ${reviewMs.toFixed(0)}ms, later review ${laterMs.toFixed(0)}ms`
     );
+    // Positive control: a bound on counted reads means nothing if reads bypass the wrapper.
+    expect(
+      first.reads.some((path) => path.endsWith(join("_inc", "header.html"))),
+      "the full stitch did not read _inc/header.html through the counted readFileSync"
+    ).toBe(true);
     expectBoundedReads("full stitch", first.reads);
     expectBoundedReads("header restitch", secondReads);
     expectBoundedReads("one-page restitch", thirdReads);
