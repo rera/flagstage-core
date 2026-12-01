@@ -2,7 +2,7 @@ import {
   PLUGINS_PATH,
   SEO_PLUGIN_ID,
   emptyPluginsFile,
-  findHead,
+  headReadEnd,
   parsePluginsFile,
   readAttributes,
   serializePluginsFile,
@@ -84,9 +84,9 @@ export function mapSiteMetas(result: ImportResult): ImportResult {
 
   const found: Found[] = [];
   for (const [index, html] of pages) {
-    const head = findHead(html);
-    if (!head) continue;
-    for (const match of html.slice(0, head.end).matchAll(META)) {
+    const readEnd = headReadEnd(html);
+    if (readEnd === null) continue;
+    for (const match of html.slice(0, readEnd).matchAll(META)) {
       const attrs = readAttributes(match[1] ?? "");
       const key = (attrs.get("property") ?? attrs.get("name") ?? "").toLowerCase();
       if (!MAPPINGS.some((mapping) => mapping.key === key)) continue;

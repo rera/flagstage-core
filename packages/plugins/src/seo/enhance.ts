@@ -1,5 +1,5 @@
 import { escapeHtml, extractPageFacts, isHtmlPath, publicUrl } from "../facts";
-import { findHead, insertIntoHead } from "../head";
+import { headReadEnd, insertIntoHead } from "../head";
 import {
   clip,
   contentRegion,
@@ -70,7 +70,7 @@ function metaTag(kind: "name" | "property", key: string, value: string): string 
  * Null when the head has none.
  */
 function fillEmpty(html: string, key: string, tag: string): string | null {
-  const end = findHead(html)?.end ?? 0;
+  const end = headReadEnd(html) ?? 0;
   let filled = false;
   const head = html.slice(0, end).replace(tagPattern("meta"), (existing, raw: string) => {
     const entry = metaEntry(raw);
@@ -104,16 +104,18 @@ export function enhanceHtml(
   mode: EnhanceMode,
   includes?: IncludeReader
 ): string {
-  const headEnd = findHead(html);
-  if (!headEnd || !isHtmlPath(path) || isErrorPage(path) || isPrivatePath(path)) return html;
-  const head = html.slice(0, headEnd.end);
+  const readEnd = headReadEnd(html);
+  if (readEnd === null || !isHtmlPath(path) || isErrorPage(path) || isPrivatePath(path)) {
+    return html;
+  }
+  const head = html.slice(0, readEnd);
   let seen = html;
   if (mode === "import" && INCLUDE.test(head)) {
-    const expanded = includes ? expandHead(html, headEnd.end, includes) : null;
+    const expanded = includes ? expandHead(html, readEnd, includes) : null;
     if (expanded === null) return html;
     seen = expanded;
   }
-  const seenHead = seen.slice(0, findHead(seen)?.end ?? 0);
+  const seenHead = seen.slice(0, headReadEnd(seen) ?? 0);
   const url = publicUrl(path);
   const seo = readFacts(path, seen, settings);
   const meta = metaMap(seen);
@@ -149,7 +151,7 @@ export function enhanceHtml(
           TITLE,
           (_all, attrs: string) => `<title${attrs}>${escapeHtml(title)}</title>`
         );
-        out = filled + html.slice(headEnd.end);
+        out = filled + html.slice(readEnd);
       } else parts.push(`<title>${escapeHtml(title)}</title>`);
     }
     if (description && !meta.has("description")) {

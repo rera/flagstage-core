@@ -49,6 +49,19 @@ describe("mapSiteMetas, finding the head", () => {
     expect(out.get("p1/index.html")).toContain("var h = '</head>';");
   });
 
+  it("reads the head's tags past a stray element that closed it early", () => {
+    const stray = '<div id="fb-root"></div>';
+    const out = run([
+      `<head><meta charset="utf-8">${stray}${SITE_NAME}<title>A</title></head>`,
+      `<head><meta charset="utf-8">${stray}${SITE_NAME}<title>B</title></head>`
+    ]);
+    expect(out.get(PLUGINS_PATH)).toContain("Acme Harbor");
+    for (const path of ["p0/index.html", "p1/index.html"]) {
+      expect(out.get(path)).not.toContain("og:site_name");
+      expect(out.get(path)).toContain(stray);
+    }
+  });
+
   it("leaves a tag in the body alone, and a page with no head as it is", () => {
     const out = run([`<head><title>A</title></head>`, `<head><title>B</title></head>`], SITE_NAME);
     expect(out.get("p0/index.html")).toContain(SITE_NAME);

@@ -131,6 +131,22 @@ describe("withAlertsScript, where the head really ends", () => {
     expect(Buffer.concat([out.subarray(0, at), out.subarray(at + TAG.length)])).toEqual(page);
   });
 
+  it("finds the head of a page that starts with a UTF-8 byte order mark", () => {
+    const bom = Buffer.from([0xef, 0xbb, 0xbf]);
+    const page = Buffer.concat([
+      bom,
+      Buffer.from("<!doctype html><html><head></head><body></body></html>")
+    ]);
+    const out = withAlertsScript(page);
+    expect(out.subarray(0, 3)).toEqual(bom);
+    expect(out.toString("utf8", 3)).toBe(
+      `<!doctype html><html><head>${TAG}</head><body></body></html>`
+    );
+    const bare = Buffer.concat([bom, Buffer.from("<p>x</p>")]);
+    expect(withAlertsScript(bare).subarray(0, 3)).toEqual(bom);
+    expect(withAlertsScript(bare).toString("utf8", 3)).toBe(`<p>x</p>\n${TAG}`);
+  });
+
   it("falls back to the body's real end, then the end of the page, with no head", () => {
     expect(place("<body><!-- </body> -->x</body>")).toBe(`<body><!-- </body> -->x${TAG}</body>`);
     expect(place("<p><!-- </head></body> --></p>")).toBe(`<p><!-- </head></body> --></p>\n${TAG}`);

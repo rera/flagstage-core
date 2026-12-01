@@ -111,7 +111,12 @@ function scriptEnd(html: string, from: number): number {
     const text = mark[0].toLowerCase();
     if (text === "<!--") {
       const next = mark.index + 4;
-      escaped = html[next] !== ">" && !html.startsWith("->", next);
+      if (html[next] === ">" || html.startsWith("->", next)) {
+        escaped = false;
+        double = false;
+      } else {
+        escaped = true;
+      }
     } else if (text === "-->") {
       escaped = false;
       double = false;
@@ -199,6 +204,23 @@ export function findHead(html: string): HeadSpan | null {
   return inHead ? { end: html.length, after: html.length } : null;
 }
 
+/**
+ * How far to read a page's head tags. The same as where the head ends, unless
+ * the head closed implicitly, as when a stray `<div>` sits among its tags. Then
+ * the author's own `</head>` still bounds the tags they wrote, so it is the
+ * farther of the two. Insert at {@link findHead}'s `end`, and read to this.
+ * Null when the page has no head.
+ */
+export function headReadEnd(html: string): number | null {
+  const head = findHead(html);
+  if (!head) return null;
+  if (head.after !== head.end) return head.end;
+  for (const token of tokens(html)) {
+    if (token.kind === "end" && token.name === "head") return Math.max(head.end, token.start);
+  }
+  return head.end;
+}
+
 /** Where the last `</name>` tag that is real markup starts, or null when there is none. */
 export function findLastEndTag(html: string, name: string): number | null {
   let found: number | null = null;
@@ -234,11 +256,16 @@ export function insertIntoDocument(html: string, text: string): string {
   return at === null ? `${html}\n${text}` : insertAt(html, at, text);
 }
 
-/** Where a head that the page lacks goes: after the `<html>` tag, else after the doctype, else at the start. */
+/**
+ * Where a head that the page lacks goes: after the `<html>` tag, else where the
+ * first markup starts. A doctype, comment, or include before it stays first,
+ * since anything ahead of the doctype puts a browser in quirks mode.
+ */
 function newHeadAt(html: string): number {
   const first = tokens(html).next().value;
-  if (first?.kind === "start" && first.name === "html") return first.end;
-  return /^\s*<!doctype[^>]*>/i.exec(html)?.[0].length ?? 0;
+  return first?.kind === "start" && first.name === "html"
+    ? first.end
+    : (first?.start ?? html.length);
 }
 
 /**

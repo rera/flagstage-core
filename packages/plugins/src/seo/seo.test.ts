@@ -215,6 +215,41 @@ describe("the head a page's defaults go in", () => {
     expect(out.indexOf("<title>")).toBeGreaterThan(out.indexOf("<head>"));
   });
 
+  it("keeps the author's title when a stray element closed the head early", () => {
+    const html =
+      '<head><meta charset="utf-8"><div id="fb-root"></div><title>Author Title</title></head><body><h1>Generated Heading</h1></body>';
+    for (const mode of ["publish", "import"] as const) {
+      const out = enhanceHtml(html, "hours.html", settings(), mode);
+      expect(out.match(/<title/g)).toHaveLength(1);
+      expect(out).toContain("<title>Author Title</title>");
+      expect(metas(out).get("og:title")).toBe("Author Title");
+      expect(out).not.toContain("Generated Heading</title>");
+      expect(out.indexOf('<meta property="og:title"')).toBeLessThan(out.indexOf("<div"));
+    }
+  });
+
+  it("fills an empty title or description that sits past a stray element in the head", () => {
+    const html =
+      '<head><meta charset="utf-8"><div id="fb-root"></div><title></title><meta name="description" content=""></head><body><h1>Generated Heading</h1><p>' +
+      PARAGRAPH +
+      "</p></body>";
+    const out = enhanceHtml(html, "hours.html", settings(), "publish");
+    expect(out.match(/<title/g)).toHaveLength(1);
+    expect(out).toContain("<title>Generated Heading</title>");
+    expect(out.match(/name="description"/g)).toHaveLength(1);
+    expect(metas(out).get("description")).toBe(PARAGRAPH);
+  });
+
+  it("reads a shared head file's title when a stray element precedes the include", () => {
+    const html =
+      '<head><div id="fb-root"></div><!--#include virtual="/_inc/head.html" --></head><body><h1>Generated Heading</h1></body>';
+    const out = enhanceHtml(html, "hours.html", settings(), "import", (virtual) =>
+      virtual === "/_inc/head.html" ? "<title>Shared Title</title>" : null
+    );
+    expect(out).not.toContain("<title>");
+    expect(metas(out).get("og:title")).toBe("Shared Title");
+  });
+
   it("is absent from a page with no head, which is left as it is", () => {
     for (const html of [`<main>${body}</main>`, `<body><!-- <head></head> -->${body}</body>`]) {
       expect(enhanceHtml(html, "hours.html", settings(), "publish")).toBe(html);
@@ -268,6 +303,16 @@ describe("the sitemap and canonical addresses", () => {
     expect(locs([page("/a/", "https://www.example.com/a/")], http)).toEqual([
       "http://www.example.com/a/"
     ]);
+  });
+
+  it("leaves out a page whose canonical is not a web address", () => {
+    expect(
+      locs([
+        page("/a/", "ftp://www.example.com/a/"),
+        page("/b/", "mailto:team@example.com"),
+        page("/c/", "javascript:void(0)")
+      ])
+    ).toEqual([]);
   });
 
   it("still leaves out a page whose canonical is another host or another page", () => {

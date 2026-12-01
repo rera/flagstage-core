@@ -4,6 +4,7 @@ import {
   findHead,
   findHeadOrBodyEnd,
   findLastEndTag,
+  headReadEnd,
   insertIntoDocument,
   insertIntoHead,
   insertIntoHeadOrCreate
@@ -61,6 +62,18 @@ describe("findHead", () => {
     expect(marked(`<head>${script}</head>`)).toBe(`<head>${script}${TAG}\n</head>`);
     expect(marked("<head><script><!--></script></head>")).toBe(
       `<head><script><!--></script>${TAG}\n</head>`
+    );
+  });
+
+  it("lets a <!--> end the double-escaped state, which clears both script flags", () => {
+    expect(marked("<head><script><!--<script><!--></script></head><body></body>")).toBe(
+      `<head><script><!--<script><!--></script>${TAG}\n</head><body></body>`
+    );
+    expect(marked("<head><script><!--<script><!---></script></head>")).toBe(
+      `<head><script><!--<script><!---></script>${TAG}\n</head>`
+    );
+    expect(marked("<head><script><!--<script>--></script></head>")).toBe(
+      `<head><script><!--<script>--></script>${TAG}\n</head>`
     );
   });
 
@@ -175,10 +188,60 @@ describe("insertIntoHeadOrCreate", () => {
       "<!doctype html><html lang=en>\n<head>\n<b>\n</head>\n<body></body></html>"
     );
     expect(insertIntoHeadOrCreate("<!DOCTYPE html>\n<main></main>", "<b>")).toBe(
-      "<!DOCTYPE html>\n<head>\n<b>\n</head>\n\n<main></main>"
+      "<!DOCTYPE html>\n\n<head>\n<b>\n</head>\n<main></main>"
     );
     expect(insertIntoHeadOrCreate("<main></main>", "<b>")).toBe(
       "\n<head>\n<b>\n</head>\n<main></main>"
     );
+  });
+
+  it("keeps a comment or include ahead of the doctype first, so the page stays out of quirks mode", () => {
+    expect(
+      insertIntoHeadOrCreate("<!-- built by a tool -->\n<!doctype html><main></main>", "<b>")
+    ).toBe("<!-- built by a tool -->\n<!doctype html>\n<head>\n<b>\n</head>\n<main></main>");
+    expect(
+      insertIntoHeadOrCreate(
+        '<!--#include virtual="/_inc/prelude.html" -->\n<!doctype html><html><body></body></html>',
+        "<b>"
+      )
+    ).toBe(
+      '<!--#include virtual="/_inc/prelude.html" -->\n<!doctype html><html>\n<head>\n<b>\n</head>\n<body></body></html>'
+    );
+    expect(
+      insertIntoHeadOrCreate(
+        '<!--#include virtual="/_inc/top.html" --><!doctype html><p>x</p>',
+        "<b>"
+      )
+    ).toBe(
+      '<!--#include virtual="/_inc/top.html" --><!doctype html>\n<head>\n<b>\n</head>\n<p>x</p>'
+    );
+    expect(insertIntoHeadOrCreate("<!doctype html>", "<b>")).toBe(
+      "<!doctype html>\n<head>\n<b>\n</head>\n"
+    );
+  });
+});
+
+describe("headReadEnd", () => {
+  it("is where the head ends when the head has its own closing tag", () => {
+    const html = "<head><title>t</title></head><body></body>";
+    expect(headReadEnd(html)).toBe(html.indexOf("</head>"));
+    expect(headReadEnd("<head><!-- </head> --></head>")).toBe(22);
+  });
+
+  it("reaches the author's </head> when a stray element closed the head early", () => {
+    const html =
+      '<head><meta charset="utf-8"><div id="fb-root"></div><title>T</title></head><body>';
+    expect(findHead(html)?.end).toBe(html.indexOf("<div"));
+    expect(headReadEnd(html)).toBe(html.indexOf("</head>"));
+    const fake =
+      "<head><div></div><!-- </head> --><script>'</head>'</script><title>T</title></head>";
+    expect(headReadEnd(fake)).toBe(fake.lastIndexOf("</head>"));
+  });
+
+  it("stays at the implicit end when no </head> follows, and is null with no head", () => {
+    const html = "<head><meta charset=utf-8><div>x</div></body>";
+    expect(headReadEnd(html)).toBe(html.indexOf("<div>"));
+    expect(headReadEnd("<head><title>t</title>")).toBe("<head><title>t</title>".length);
+    expect(headReadEnd("<p>x</p>")).toBeNull();
   });
 });

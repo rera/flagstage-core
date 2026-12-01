@@ -50,6 +50,7 @@ export {
 export {
   findHead,
   findHeadOrBodyEnd,
+  headReadEnd,
   findLastEndTag,
   insertAt,
   insertIntoDocument,
