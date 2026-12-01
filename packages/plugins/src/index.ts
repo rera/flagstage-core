@@ -63,6 +63,13 @@ export {
   type HeadSpan
 } from "./head";
 export {
+  adapterModuleSource,
+  getConsentAdapter,
+  listConsentAdapters,
+  registerConsentAdapter,
+  type ConsentAdapter
+} from "./consent-adapters";
+export {
   LOADER_PATH,
   LOADER_SOURCE,
   LOADER_URL,
