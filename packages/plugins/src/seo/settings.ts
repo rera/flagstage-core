@@ -71,6 +71,12 @@ export const seoSettingsSchema = z.object({
     .describe(
       "Image shared when a page has none of its own, such as /img/share.jpg. Used for og:image and the Twitter card."
     ),
+  preferDefaultImage: z
+    .boolean()
+    .default(false)
+    .describe(
+      "Share defaultImage on every page that has no og:image of its own, in place of the page's first content image. An import turns it on when it keeps the site's shared share image."
+    ),
   twitterSite: z
     .string()
     .default("")

@@ -49,7 +49,9 @@ function visit(input: {
   const store: Record<string, string> = input.stored
     ? { "flagstage:consent": JSON.stringify(input.stored) }
     : {};
-  const scope = /<meta name="flagstage:scope" content="([^"]*)">/.exec(input.out)?.[1];
+  const scopes = [...input.out.matchAll(/<meta name="flagstage:scope" content="([^"]*)">/g)].map(
+    (match) => ({ getAttribute: () => match[1] })
+  );
   const target = {
     addEventListener: (name: string, listener: Listener) =>
       void listeners.set(name, [...(listeners.get(name) ?? []), listener]),
@@ -78,8 +80,7 @@ function visit(input: {
     ...target,
     readyState: "complete",
     createElement: () => ({ setAttribute: () => undefined }),
-    querySelector: () => (scope === undefined ? null : { getAttribute: () => scope }),
-    querySelectorAll: () => [],
+    querySelectorAll: (selector: string) => (selector.includes("flagstage:scope") ? scopes : []),
     head: node("head"),
     body: node("body")
   };

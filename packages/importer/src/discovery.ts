@@ -13,6 +13,7 @@ import {
 } from "@flagstage/plugins";
 
 import type { CapturedFile, ImportResult } from "./types";
+import { syncScripts } from "./sync-scripts";
 import { unclaimedAreas } from "./unclaimed";
 
 const encoder = new TextEncoder();
@@ -144,7 +145,8 @@ export function discoverForImport(
         ...result.report,
         plugins: [
           ...result.report.plugins,
-          ...unclaimedAreas(discoverPages, found.claims).slice(0, 200)
+          ...unclaimedAreas(discoverPages, found.claims).slice(0, 200),
+          ...syncScripts(discoverPages, found.claims, options.sourceUrl)
         ],
         pluginClaims: found.report.accepted.slice(0, 200).map((claim) => ({
           plugin: claim.plugin,

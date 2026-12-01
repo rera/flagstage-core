@@ -141,6 +141,32 @@ describe("the defaults a page with no SEO fields gets", () => {
     expect(without.get("twitter:card")).toBe("summary");
   });
 
+  it("prefers the site's share image to a page's first content image only when asked, and never to the page's own", () => {
+    const body = '<h1>A</h1><main><img src="/img/own.jpg" alt=""></main>';
+    const image = (extra: Record<string, unknown>, html = bare(body)) =>
+      metas(
+        enhanceHtml(
+          html,
+          "a.html",
+          settings({ defaultImage: "/img/share.png", ...extra }),
+          "publish"
+        )
+      ).get("og:image");
+    expect(image({})).toBe(`${ORIGIN}/img/own.jpg`);
+    expect(image({ preferDefaultImage: true })).toBe(`${ORIGIN}/img/share.png`);
+    expect(
+      image(
+        { preferDefaultImage: true },
+        bare(body, '<meta property="og:image" content="https://cdn.example.net/page.png">')
+      )
+    ).toBe("https://cdn.example.net/page.png");
+    expect(
+      metas(
+        enhanceHtml(bare(body), "a.html", settings({ preferDefaultImage: true }), "publish")
+      ).get("og:image")
+    ).toBe(`${ORIGIN}/img/own.jpg`);
+  });
+
   it("adds structured data: WebSite on the home page, BreadcrumbList below it", () => {
     const home = ld(enhanceHtml(bare("<h1>Acme Harbor</h1>"), "index.html", settings(), "publish"));
     expect(home).toEqual([
