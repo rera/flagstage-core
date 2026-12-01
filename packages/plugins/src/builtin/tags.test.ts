@@ -331,7 +331,7 @@ describe("discovery of other third-party scripts", () => {
   const LOADER =
     "<script>(function(){var s=document.createElement('script');s.src='https://track.vendor.example/t.js';document.head.appendChild(s)})()</script>";
 
-  it("turns a vendor script and a loader snippet into enabled custom tags, in page order, and removes them", () => {
+  it("turns a vendor script and a loader snippet into disabled custom tags, in page order, and removes them", () => {
     const html = `<html><head><script src="/app.js"></script>${CHAT}${LOADER}</head><body><p>Hi</p><script defer src="https://widget.vendor.example/body.js"></script></body></html>`;
     const result = find(html);
     expect(result.config.plugins.tags).toMatchObject({ enabled: true, source: "import" });
@@ -347,6 +347,7 @@ describe("discovery of other third-party scripts", () => {
       consent: "marketing",
       when: "load"
     });
+    expect(custom.map((tag) => tag.enabled)).toEqual([false, false, false]);
     expect(String(custom[1]?.inline)).toContain("track.vendor.example");
     expect(new Set(custom.map((tag) => tag.id)).size).toBe(3);
     expect(result.replaced.get("index.html")).toBe(
@@ -450,9 +451,27 @@ describe("discovery of other third-party scripts", () => {
     expect(result.replaced.get("index.html")).toBe("<head></head>");
   });
 
-  it("builds a tag with its attributes, behind its consent category", () => {
+  it("builds nothing for a found tag until a person turns it on", () => {
     const result = find(`<head>${CHAT}</head>`);
-    const modules = tagModules(settings(result.config.plugins.tags?.settings ?? {}));
+    const found = settings(result.config.plugins.tags?.settings ?? {});
+    expect(tagModules(found)).toEqual([]);
+    const pb = PluginBuild.create({
+      configText: JSON.stringify(result.config),
+      readFile: () => null
+    });
+    const out = pb?.page("index.html", result.replaced.get("index.html") ?? "") ?? "";
+    expect(out).not.toContain("islands.js");
+    expect(out).not.toContain("flagstage:scope");
+  });
+
+  it("builds a tag with its attributes, behind its consent category, once it is on", () => {
+    const result = find(`<head>${CHAT}</head>`);
+    const on = settings({
+      customTags: (result.config.plugins.tags?.settings as { customTags: object[] }).customTags.map(
+        (tag) => ({ ...tag, enabled: true })
+      )
+    });
+    const modules = tagModules(on);
     expect(modules).toHaveLength(1);
     expect(modules[0]?.consent).toBe("marketing");
     const source = modules[0]?.source ?? "";
