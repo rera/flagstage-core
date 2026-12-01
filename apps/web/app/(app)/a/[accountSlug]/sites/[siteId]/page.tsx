@@ -22,6 +22,7 @@ import {
   isActivePublish,
   isStaleGoLive,
   latestPublishRun,
+  retryOf,
   type PublishInput
 } from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
@@ -88,9 +89,11 @@ export default async function SiteOverviewPage({
   const found = { ...swept, status: displayedSiteStatus(swept, publishRun) };
   const publishing = isActivePublish(publishRun);
   const goLiveFailed = publishRun?.status === "failed" && publishRun.kind === "go-live";
-  // Retrying would be refused: the site has published a different version since.
+  // Retrying would be refused: the site has published a different version since. A retry that
+  // only writes the host mapping does not publish the old version, so it stays.
   const goLiveSuperseded =
     goLiveFailed &&
+    retryOf(publishRun)?.kind !== "host-map" &&
     isStaleGoLive(found.currentSnapshotId, (publishRun?.input as PublishInput | null)?.snapshotId);
   const base = `/a/${accountSlug}/sites/${found.id}`;
   const host = liveHost(found.slug);

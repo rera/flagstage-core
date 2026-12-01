@@ -8,9 +8,10 @@ import { publishRun, site } from "@flagstage/db";
 /**
  * What a publish run does. `go-live` is the first publish of an imported site.
  * `draft` publishes the site's draft, `change` publishes an approved chat
- * change, and `restore` points the live site at an older version.
+ * change, and `restore` points the live site at an older version. `host-map`
+ * writes the live site's address at the edge again and does nothing else.
  */
-export const PUBLISH_KINDS = ["go-live", "draft", "change", "restore"] as const;
+export const PUBLISH_KINDS = ["go-live", "draft", "change", "restore", "host-map"] as const;
 export type PublishKind = (typeof PUBLISH_KINDS)[number];
 
 /** The phases of a publish, in the order each kind runs them. A kind skips the ones it does not need. */
@@ -46,7 +47,8 @@ export const PUBLISH_PLAN: Record<PublishKind, readonly PublishStepName[]> = {
     "invalidate-cdn",
     "host-map"
   ],
-  restore: ["switch", "sync-live", "invalidate-cdn", "host-map"]
+  restore: ["switch", "sync-live", "invalidate-cdn", "host-map"],
+  "host-map": ["host-map"]
 };
 
 export type PublishStepName =
@@ -406,6 +408,21 @@ export async function latestPublishRun(
     .orderBy(desc(publishRun.createdAt))
     .limit(1);
   return rows[0];
+}
+
+/**
+ * What Retry should run for a failed run. A run that stopped at the host
+ * mapping already switched the site and copied its files, so running the whole
+ * publish again would redo work that cannot be redone, such as publishing a
+ * draft that is no longer the draft. Only the host mapping runs again.
+ */
+export function retryOf(
+  run: Pick<PublishRunRow, "kind" | "status" | "step" | "input"> | undefined
+): { kind: PublishKind; input: PublishInput } | undefined {
+  if (!run || run.status !== "failed") return undefined;
+  if (!(PUBLISH_KINDS as readonly string[]).includes(run.kind)) return undefined;
+  if (run.step === "host-map") return { kind: "host-map", input: {} };
+  return { kind: run.kind as PublishKind, input: (run.input ?? {}) as PublishInput };
 }
 
 /**

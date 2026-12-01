@@ -53,6 +53,7 @@ export {
   isStaleGoLive,
   latestPublishRun,
   readActivePublishRun,
+  retryOf,
   untimedSteps
 } from "./run";
 export type {
