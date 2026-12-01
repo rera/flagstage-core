@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync } from "node:fs";
 
-import { expect, test, type Browser, type Page, type TestInfo } from "@playwright/test";
+import { expect, test, type Browser, type Page, type TestInfo } from "./test";
 
 const password = "e2e-password-e2e-password";
 const shots = "/opt/cursor/artifacts";

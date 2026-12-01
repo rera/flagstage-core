@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 const stories = `http://127.0.0.1:${process.env.E2E_STORIES_PORT ?? "4004"}/`;
 const livePort = process.env.DEV_SITES_PORT ?? "8088";

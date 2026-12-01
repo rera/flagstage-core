@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 async function expectNoShell(page: Page) {
   await expect(page.getByRole("menuitem", { name: "Sign out" })).toHaveCount(0);
