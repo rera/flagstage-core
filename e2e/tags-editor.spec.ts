@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "./test";
+import { expect, test, type Locator, type Page } from "./test";
 
 const require = createRequire(
   join(dirname(fileURLToPath(import.meta.url)), "../apps/web/package.json")
@@ -85,6 +85,15 @@ async function still(page: Page, testInfo: { project: { name: string } }, name: 
   if (size) await page.setViewportSize(size);
 }
 
+/** A click before React hydrates the editor does nothing, so wait until the button carries React's props. */
+async function hydrated(control: Locator) {
+  await expect
+    .poll(() =>
+      control.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps$")))
+    )
+    .toBe(true);
+}
+
 const IMPORTED = {
   version: 1,
   plugins: {
@@ -126,7 +135,9 @@ test("custom tags are edited in a form that checks each field, and a tag found o
   await expect(found.getByLabel("Turn this tag on")).not.toBeChecked();
   await expect(found.getByText("Script attributes kept from the import: data-site.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Add a custom tag" }).click();
+  const add = page.getByRole("button", { name: "Add a custom tag" });
+  await hydrated(add);
+  await add.click();
   const chat = page.getByRole("group", { name: /^Tag 2/ });
   await chat.getByLabel("Name", { exact: true }).fill("Live chat");
   await expect(chat.getByLabel("Tag ID")).toHaveValue("live-chat");
