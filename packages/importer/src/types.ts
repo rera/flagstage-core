@@ -1,7 +1,29 @@
+/**
+ * A request a page made to its own origin while it rendered, other than the
+ * page itself. `via` is why it counts: the browser's own label (`fetch`,
+ * `xhr`), a JSON response, or an API-looking path. The path has no query, which
+ * can carry tokens.
+ */
+export type RuntimeRequest = {
+  method: string;
+  path: string;
+  via: "fetch" | "xhr" | "json" | "api-path";
+};
+
+/**
+ * How one page was read. `rendered: false` is a page read without running its
+ * scripts because the browser could not render it; `reason` says why.
+ */
+export type PageRendering =
+  | { rendered: true; requests: RuntimeRequest[]; requestsOmitted?: number }
+  | { rendered: false; reason: string };
+
 export type Fetched = {
   status: number;
   body: Uint8Array;
   contentType: string;
+  /** Set by a fetch that renders pages. Absent when the page was read as the server sent it. */
+  rendering?: PageRendering;
 };
 
 export type PageFetch = (url: string) => Promise<Fetched | null>;
@@ -24,7 +46,35 @@ export type FidelityItem = {
   explanation?: string;
 };
 
+/** One imported page and what the browser saw it request from its own origin. */
+export type RuntimeRequestsPage = {
+  page: string;
+  requests: RuntimeRequest[];
+  /** Requests beyond the per-page limit that are not listed. */
+  omitted?: number;
+};
+
+/**
+ * How pages were read, when a browser rendered them. Absent when none was
+ * asked to. Reporting only: the data these requests return is not captured.
+ */
+export type RenderReport = {
+  /** Pages the browser rendered with their scripts. */
+  rendered: number;
+  /** Pages read without scripts because rendering failed. Equal to `unrenderedPages.length`. */
+  unrendered: number;
+  unrenderedPages: Array<{ path: string; reason: string }>;
+  /** Pages that asked their own origin for data at runtime, so they depend on live data. */
+  runtimeRequests: RuntimeRequestsPage[];
+};
+
 export type FidelityReport = {
+  /**
+   * Pages read without running their scripts because the browser could not
+   * render them, so content a script adds is missing. Absent unless a browser
+   * was used. `total` counts every such page.
+   */
+  unrendered?: { total: number; pages: FidelityItem[] };
   forms: FidelityItem[];
   plugins: FidelityItem[];
   missingAssets: string[];
@@ -96,6 +146,7 @@ export type ImportStats = {
   pagesDone?: number;
   pagesProcessed?: number;
   skipped?: SkippedPage[];
+  render?: RenderReport;
 };
 
 export type ImportResult = {

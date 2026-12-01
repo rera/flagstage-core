@@ -13,7 +13,13 @@ import type { BlobStore, StoredObject } from "@flagstage/storage";
 
 import { startRenderFixture } from "./browser-fixture";
 import { publicFetch } from "./public-fetch";
-import { runImport, type RenderMode } from "./index";
+import {
+  runImport,
+  type FidelityReport,
+  type ImportStats,
+  type PageFetch,
+  type RenderMode
+} from "./index";
 
 const LOCAL = { FLAGSTAGE_ALLOW_PRIVATE_FETCH: "1" };
 const TEXT = new TextDecoder();
@@ -186,6 +192,76 @@ describe.skipIf(!available)("import render mode", () => {
       const run = await db.select().from(importRun).where(eq(importRun.id, "run-x"));
       expect(run[0]?.status).toBe("failed");
       expect(run[0]?.error).toMatch(/IMPORT_RENDER=http/);
+    } finally {
+      await client.close();
+      await fixture.close();
+    }
+  }, 60_000);
+});
+
+describe("import render report", () => {
+  it("stores which pages fell back to unrendered and which asked for live data", async () => {
+    const fixture = await startRenderFixture();
+    const { client, db } = await migratedDatabase();
+    try {
+      await db.insert(account).values({ id: "acct-f", name: "Render", slug: "render" });
+      await db.insert(site).values({
+        id: "site-f",
+        accountId: "acct-f",
+        name: "Render",
+        slug: "render",
+        sourceUrl: fixture.origin,
+        status: "importing"
+      });
+      await db.insert(importRun).values({
+        id: "run-f",
+        siteId: "site-f",
+        sourceUrl: fixture.origin,
+        status: "queued"
+      });
+      const read = publicFetch({ env: LOCAL });
+      const renderPage: PageFetch = async (url) => {
+        const page = await read(url);
+        if (!page) return null;
+        const path = new URL(url).pathname;
+        if (path === "/p/one") {
+          return { ...page, rendering: { rendered: false, reason: "Render failed." } };
+        }
+        return {
+          ...page,
+          rendering: {
+            rendered: true,
+            requests: path === "/" ? [{ method: "GET", path: "/api/items", via: "fetch" }] : []
+          }
+        };
+      };
+      const stored = await runImport({
+        db,
+        store: memoryStore(),
+        siteId: "site-f",
+        importRunId: "run-f",
+        sourceUrl: fixture.origin,
+        appOrigin: "http://app.example.com",
+        source: "public",
+        caps: { maxDepth: 3 },
+        urls: [fixture.origin, `${fixture.origin}/p/one`, `${fixture.origin}/p/two`],
+        fetchPage: read,
+        renderPage
+      });
+      expect(stored.snapshotId).toBeTruthy();
+      const run = (await db.select().from(importRun).where(eq(importRun.id, "run-f")))[0];
+      const stats = run?.stats as ImportStats;
+      expect(stats.render).toEqual({
+        rendered: 2,
+        unrendered: 1,
+        unrenderedPages: [{ path: "/p/one", reason: "Render failed." }],
+        runtimeRequests: [
+          { page: "/", requests: [{ method: "GET", path: "/api/items", via: "fetch" }] }
+        ]
+      });
+      const report = run?.fidelityReport as FidelityReport;
+      expect(report.unrendered?.total).toBe(1);
+      expect(report.unrendered?.pages.map((item) => item.page)).toEqual(["/p/one"]);
     } finally {
       await client.close();
       await fixture.close();

@@ -88,7 +88,11 @@ export type {
   ImportStats,
   MappedForm,
   PageFetch,
+  PageRendering,
   RedirectRule,
+  RenderReport,
+  RuntimeRequest,
+  RuntimeRequestsPage,
   SkippedPage,
   SourceData
 } from "./types";

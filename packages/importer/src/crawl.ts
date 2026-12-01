@@ -5,7 +5,8 @@ import {
   loadProgress,
   normalizeCapturePrefix,
   saveProgress,
-  type CrawlProgress
+  type CrawlProgress,
+  type PageRenderRecord
 } from "./capture";
 import {
   allowAll,
@@ -34,7 +35,8 @@ import type {
   ImportResult,
   MappedForm,
   PageFetch,
-  RedirectRule
+  RedirectRule,
+  RenderReport
 } from "./types";
 
 const TEXT = new TextDecoder();
@@ -260,7 +262,8 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       assets: [...progress.assets],
       skipped: progress.skipped.map((item) => ({ ...item })),
       missingAssets: [...progress.missingAssets],
-      cssBackgrounds: [...progress.cssBackgrounds]
+      cssBackgrounds: [...progress.cssBackgrounds],
+      ...(progress.rendering ? { rendering: progress.rendering.map((item) => ({ ...item })) } : {})
     };
     writing = writing.then(() => saveProgress(store, prefix, copy));
     return writing;
@@ -348,6 +351,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     );
     progress.pages.push(path);
     donePages.add(path);
+    if (response.rendering) (progress.rendering ??= []).push({ path, ...response.rendering });
     await persist();
     const html = TEXT.decode(response.body);
     input.media?.scan(html, "html");
@@ -450,6 +454,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const pages = await filesFor(store, prefix, progress.pages, external, "text/html; charset=utf-8");
   const assets = await assetFiles(store, prefix, progress.assets, external);
   const pagesProcessed = progress.pages.length + progress.skipped.length;
+  const render = renderReport(progress.rendering ?? []);
   return {
     pages,
     assets,
@@ -459,7 +464,19 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       plugins,
       missingAssets: progress.missingAssets,
       cssBackgrounds: progress.cssBackgrounds,
-      uncertain: []
+      uncertain: [],
+      ...(render
+        ? {
+            unrendered: {
+              total: render.unrendered,
+              pages: render.unrenderedPages.map((item): FidelityItem => ({
+                page: item.path,
+                kind: "unrendered",
+                detail: `Read without running its scripts: ${item.reason}`
+              }))
+            }
+          }
+        : {})
     },
     forms: mapped,
     stats: {
@@ -469,10 +486,35 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       pagesFound: pagesFound(),
       pagesDone: pagesProcessed,
       pagesProcessed,
-      skipped: progress.skipped
+      skipped: progress.skipped,
+      ...(render ? { render } : {})
     },
     ...(external ? { capturePrefix: prefix } : {})
   };
+}
+
+/** Undefined when no page was read by a browser, so there is nothing to report. */
+function renderReport(records: readonly PageRenderRecord[]): RenderReport | undefined {
+  if (records.length === 0) return undefined;
+  const byPath = (left: { path: string }, right: { path: string }) =>
+    left.path.localeCompare(right.path);
+  const unrenderedPages: RenderReport["unrenderedPages"] = [];
+  const runtimeRequests: RenderReport["runtimeRequests"] = [];
+  let rendered = 0;
+  for (const record of [...records].sort(byPath)) {
+    if (!record.rendered) {
+      unrenderedPages.push({ path: record.path, reason: record.reason });
+      continue;
+    }
+    rendered += 1;
+    if (record.requests.length === 0 && !record.requestsOmitted) continue;
+    runtimeRequests.push({
+      page: record.path,
+      requests: record.requests,
+      ...(record.requestsOmitted ? { omitted: record.requestsOmitted } : {})
+    });
+  }
+  return { rendered, unrendered: unrenderedPages.length, unrenderedPages, runtimeRequests };
 }
 
 async function loadRobots(
