@@ -63,9 +63,11 @@ export const LOADER_SOURCE = `(function () {
   function onPage(id) {
     if (scope === null) {
       scope = {};
-      var meta = document.querySelector && document.querySelector('meta[name="${SCOPE_META}"]');
-      String(meta && meta.getAttribute("content") || "").split(" ").forEach(function (name) {
-        if (name) scope[name] = true;
+      var metas = document.querySelectorAll ? document.querySelectorAll('meta[name="${SCOPE_META}"]') : [];
+      Array.prototype.forEach.call(metas, function (meta) {
+        String(meta.getAttribute("content") || "").split(/\\s+/).forEach(function (name) {
+          if (name) scope[name] = true;
+        });
       });
     }
     return scope[id] === true;
