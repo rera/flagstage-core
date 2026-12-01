@@ -10,7 +10,8 @@
   },
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./tags-rules": "./src/builtin/tags-rules.ts"
   },
   "files": [
     "dist",
@@ -27,6 +28,10 @@
       ".": {
         "types": "./dist/index.d.ts",
         "default": "./dist/index.js"
+      },
+      "./tags-rules": {
+        "types": "./dist/tags-rules.d.ts",
+        "default": "./dist/tags-rules.js"
       }
     }
   },
