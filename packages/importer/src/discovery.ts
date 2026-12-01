@@ -4,6 +4,7 @@ import {
   DISCOVERY_PATH,
   PLUGINS_PATH,
   applyPageEdits,
+  detached,
   discoverPlugins,
   REDIRECT_MAP_KIND,
   parsePluginsFile,
@@ -164,8 +165,8 @@ export function discoverForImport(
         pluginClaims: found.report.accepted.slice(0, 200).map((claim) => ({
           plugin: claim.plugin,
           page: claim.page,
-          ...(claim.label ? { label: claim.label } : {}),
-          ...(claim.evidence ? { evidence: claim.evidence } : {})
+          ...(claim.label ? { label: detached(claim.label) } : {}),
+          ...(claim.evidence ? { evidence: detached(claim.evidence) } : {})
         }))
       }
     }

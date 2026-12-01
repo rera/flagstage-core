@@ -495,43 +495,25 @@ function uncertainItems(
     return found;
   };
 
-  for (const list of bySlot.values()) {
+  // Each slot is planned from the extracted blocks, or from its most common
+  // copy, which takes at most one page read. Reading the text of every other
+  // region comes after, in one pass over the pages in order, so each page is
+  // decoded once however many slots it has. The items are then written slot by
+  // slot, in the order the regions have in their slot.
+  const plans = new Map<string, SlotPlan>();
+  for (const [slot, list] of bySlot) {
     const kept = uniqueKey(list.filter((region) => region.kept));
     if (kept.length > 0) {
-      const refs = kept.map((region) => {
-        const named = names.get(region.key);
-        return { ...keptFacts(region), virtual: named?.virtual ?? "" };
+      plans.set(slot, {
+        mode: "close",
+        list,
+        refs: kept.map((region) => {
+          const named = names.get(region.key);
+          return { ...keptFacts(region), virtual: named?.virtual ?? "" };
+        }),
+        keptKeys: new Set(kept.map((region) => region.key)),
+        verdicts: new Map()
       });
-      const keptKeys = new Set(kept.map((region) => region.key));
-      const verdicts = new Map<string, { kind: string; virtual: string } | null>();
-      for (const region of list) {
-        if (region.kept || region.covered || keptKeys.has(region.key)) continue;
-        let verdict = verdicts.get(region.key);
-        if (verdict === undefined) {
-          const info = factsOfText(textOf(region));
-          let best = 0;
-          let bestCanon = "";
-          let bestVirtual = "";
-          for (const ref of refs) {
-            const score = jaccard(info.tokens, ref.tokens);
-            if (score > best) {
-              best = score;
-              bestCanon = ref.canon;
-              bestVirtual = ref.virtual;
-            }
-          }
-          verdict =
-            best < SIMILAR || !bestVirtual
-              ? null
-              : {
-                  kind: info.canon === bestCanon ? "near-duplicate" : "drift",
-                  virtual: bestVirtual
-                };
-          verdicts.set(region.key, verdict);
-        }
-        if (verdict)
-          items.push(item(region, verdict.kind, closeDetail(region.slot, verdict.virtual)));
-      }
       continue;
     }
 
@@ -557,16 +539,43 @@ function uncertainItems(
     if (!topKey || isMajority(topCount, total)) continue;
     const topRegion = visible.find((region) => region.key === topKey);
     if (!topRegion) continue;
-    const top = factsOfText(textOf(topRegion));
+    plans.set(slot, {
+      mode: "ambiguous",
+      list: visible,
+      topKey,
+      top: factsOfText(textOf(topRegion)),
+      scores: new Map()
+    });
+  }
+
+  for (const region of regions) {
+    const plan = plans.get(region.slot);
+    if (!plan) continue;
+    if (plan.mode === "close") {
+      if (region.kept || region.covered || plan.keptKeys.has(region.key)) continue;
+      if (plan.verdicts.has(region.key)) continue;
+      plan.verdicts.set(region.key, closeVerdict(factsOfText(textOf(region)), plan.refs));
+    } else {
+      if (region.covered || region.key === plan.topKey || plan.scores.has(region.key)) continue;
+      plan.scores.set(region.key, jaccard(tokenSet(textOf(region)), plan.top.tokens));
+    }
+  }
+
+  for (const plan of plans.values()) {
+    if (plan.mode === "close") {
+      for (const region of plan.list) {
+        if (region.kept || region.covered || plan.keptKeys.has(region.key)) continue;
+        const verdict = plan.verdicts.get(region.key);
+        if (verdict) {
+          items.push(item(region, verdict.kind, closeDetail(region.slot, verdict.virtual)));
+        }
+      }
+      continue;
+    }
     const similar: Region[] = [];
     const similarPages = new Set<number>();
-    const scores = new Map<string, number>();
-    for (const region of visible) {
-      let score = region.key === topKey ? 1 : scores.get(region.key);
-      if (score === undefined) {
-        score = jaccard(tokenSet(textOf(region)), top.tokens);
-        scores.set(region.key, score);
-      }
+    for (const region of plan.list) {
+      const score = region.key === plan.topKey ? 1 : (plan.scores.get(region.key) ?? 0);
       if (score < SIMILAR) continue;
       similar.push(region);
       similarPages.add(region.page);
@@ -577,6 +586,48 @@ function uncertainItems(
     }
   }
   return items;
+}
+
+interface Ref {
+  canon: string;
+  tokens: Set<string>;
+  virtual: string;
+}
+
+type CloseVerdict = { kind: string; virtual: string } | null;
+
+/** What a slot's regions are compared with, and the answers so far, by region key. */
+type SlotPlan =
+  | {
+      mode: "close";
+      list: Region[];
+      refs: Ref[];
+      keptKeys: Set<string>;
+      verdicts: Map<string, CloseVerdict>;
+    }
+  | {
+      mode: "ambiguous";
+      list: Region[];
+      topKey: string;
+      top: { canon: string; tokens: Set<string> };
+      scores: Map<string, number>;
+    };
+
+/** How a copy left inline relates to the nearest extracted block of its slot. */
+function closeVerdict(info: { canon: string; tokens: Set<string> }, refs: Ref[]): CloseVerdict {
+  let best = 0;
+  let bestCanon = "";
+  let bestVirtual = "";
+  for (const ref of refs) {
+    const score = jaccard(info.tokens, ref.tokens);
+    if (score > best) {
+      best = score;
+      bestCanon = ref.canon;
+      bestVirtual = ref.virtual;
+    }
+  }
+  if (best < SIMILAR || !bestVirtual) return null;
+  return { kind: info.canon === bestCanon ? "near-duplicate" : "drift", virtual: bestVirtual };
 }
 
 function uniqueKey(list: Region[]): Region[] {

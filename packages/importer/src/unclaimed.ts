@@ -1,4 +1,4 @@
-import { findAreas, type Claim, type DiscoverPage } from "@flagstage/plugins";
+import { detached, findAreas, type Claim, type DiscoverPage } from "@flagstage/plugins";
 
 import type { FidelityItem } from "./types";
 
@@ -31,7 +31,8 @@ export function unclaimedAreas(
       const key = `${area.kind}|${area.id}`;
       const row = rows.get(key);
       if (row) row.more += 1;
-      else rows.set(key, { page: page.path, kind: area.kind, more: 0 });
+      // The rows outlive the page the area was read from.
+      else rows.set(key, { page: page.path, kind: detached(area.kind), more: 0 });
     }
   }
   return [...rows.entries()].map(([key, row]) => ({
