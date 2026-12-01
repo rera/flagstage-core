@@ -1,7 +1,7 @@
 import type { BlobStore } from "@flagstage/storage";
 
-import { readRenderTally, type RenderTally } from "./render-report";
-import type { CapturedFile, ImportResult, SkippedPage } from "./types";
+import { addRendering, emptyRenderTally, readRenderTally, type RenderTally } from "./render-report";
+import type { CapturedFile, ImportResult, PageRendering, SkippedPage } from "./types";
 
 const TEXT = new TextDecoder();
 
@@ -28,6 +28,15 @@ export function progressKey(prefix: string): string {
 
 export function captureFileKey(prefix: string, path: string): string {
   return `${normalizeCapturePrefix(prefix)}files/${path}`;
+}
+
+/**
+ * A page as the site served it. The rewrite step reads it and writes the
+ * rewritten page under `captureFileKey`, so a run that resumes after the
+ * rewrite step began rewrites from the original, not from its own output.
+ */
+export function rawPageKey(prefix: string, path: string): string {
+  return `${normalizeCapturePrefix(prefix)}raw/${path}`;
 }
 
 export function emptyProgress(origin: string): CrawlProgress {
@@ -61,18 +70,30 @@ function skippedList(value: unknown): SkippedPage[] {
   return skipped;
 }
 
-export async function loadProgress(
-  store: BlobStore,
-  prefix: string,
+type ProgressDelta = Partial<Omit<CrawlProgress, "version" | "origin">>;
+
+const SEGMENT_DIR = "progress/";
+const SEGMENT_FILE = /(\d+)\.json$/;
+
+/**
+ * Progress is a base `progress.json` (written by earlier versions, and read
+ * for them) plus numbered segment files, each holding only what was finished
+ * since the one before. Writing a segment costs what changed, where rewriting
+ * one file would cost everything finished so far each time.
+ */
+export function progressSegmentKey(prefix: string, sequence: number): string {
+  return `${normalizeCapturePrefix(prefix)}${SEGMENT_DIR}${String(sequence).padStart(8, "0")}.json`;
+}
+
+function parseProgress(
+  object: { body: Uint8Array } | null,
   origin: string
-): Promise<CrawlProgress> {
-  const object = await store.get(progressKey(prefix));
-  if (!object) return emptyProgress(origin);
+): (ProgressDelta & { origin: string }) | undefined {
+  if (!object) return undefined;
   try {
     const parsed = JSON.parse(TEXT.decode(object.body)) as Partial<CrawlProgress>;
-    if (parsed.version !== 1 || parsed.origin !== origin) return emptyProgress(origin);
+    if (parsed.version !== 1 || parsed.origin !== origin) return undefined;
     return {
-      version: 1,
       origin,
       pages: stringList(parsed.pages),
       assets: stringList(parsed.assets),
@@ -82,8 +103,107 @@ export async function loadProgress(
       ...(parsed.render ? { render: readRenderTally(parsed.render) } : {})
     };
   } catch {
-    return emptyProgress(origin);
+    return undefined;
   }
+}
+
+/**
+ * A skip that another attempt would not change: the site answered that the
+ * page is not there or not for us. Anything else (a server error, a timeout,
+ * no response, a request to slow down) may be gone on the next attempt.
+ */
+export function isPermanentSkip(reason: string): boolean {
+  const status = /^HTTP (\d{3})$/.exec(reason)?.[1];
+  if (!status) return false;
+  const code = Number(status);
+  return code >= 400 && code < 500 && code !== 408 && code !== 429;
+}
+
+type Collected = {
+  pages: Set<string>;
+  assets: Set<string>;
+  missing: Set<string>;
+  css: Set<string>;
+  skipped: Map<string, SkippedPage>;
+  render?: RenderTally;
+};
+
+function collect(into: Collected, delta: ProgressDelta) {
+  for (const path of delta.pages ?? []) into.pages.add(path);
+  for (const path of delta.assets ?? []) into.assets.add(path);
+  for (const path of delta.missingAssets ?? []) into.missing.add(path);
+  for (const path of delta.cssBackgrounds ?? []) into.css.add(path);
+  for (const item of delta.skipped ?? []) {
+    into.skipped.delete(item.path);
+    into.skipped.set(item.path, item);
+  }
+  if (delta.render) into.render = delta.render;
+}
+
+/**
+ * What a resumed crawl treats as finished. A path that was fetched since it
+ * failed is not missing or skipped. A page skipped for a reason that may have
+ * passed is dropped, with the missing-file entry that skip made, so the crawl
+ * fetches it again.
+ */
+function settle(origin: string, collected: Collected): CrawlProgress {
+  const done = (path: string) => collected.pages.has(path) || collected.assets.has(path);
+  const skipped: SkippedPage[] = [];
+  for (const item of collected.skipped.values()) {
+    if (done(item.path)) continue;
+    if (isPermanentSkip(item.reason)) skipped.push(item);
+    else collected.missing.delete(item.path);
+  }
+  return {
+    version: 1,
+    origin,
+    pages: [...collected.pages],
+    assets: [...collected.assets],
+    skipped,
+    missingAssets: [...collected.missing].filter((path) => !done(path)),
+    cssBackgrounds: [...collected.css].filter((path) => !done(path)),
+    ...(collected.render ? { render: collected.render } : {})
+  };
+}
+
+async function readProgress(
+  store: BlobStore,
+  prefix: string,
+  origin: string
+): Promise<{ progress: CrawlProgress; nextSequence: number }> {
+  const collected: Collected = {
+    pages: new Set(),
+    assets: new Set(),
+    missing: new Set(),
+    css: new Set(),
+    skipped: new Map()
+  };
+  const base = parseProgress(await store.get(progressKey(prefix)), origin);
+  if (base) collect(collected, base);
+  let listed: Array<{ key: string; size: number }> = [];
+  try {
+    listed = await store.list(`${normalizeCapturePrefix(prefix)}${SEGMENT_DIR}`);
+  } catch {
+    listed = [];
+  }
+  const segments = listed
+    .map((item) => ({ key: item.key, sequence: Number(SEGMENT_FILE.exec(item.key)?.[1]) }))
+    .filter((item) => Number.isInteger(item.sequence))
+    .sort((left, right) => left.sequence - right.sequence);
+  const read = await mapLimited(segments, async (item) =>
+    parseProgress(await store.get(item.key), origin)
+  );
+  for (const delta of read) if (delta) collect(collected, delta);
+  const last = segments.at(-1);
+  return { progress: settle(origin, collected), nextSequence: last ? last.sequence + 1 : 0 };
+}
+
+export async function loadProgress(
+  store: BlobStore,
+  prefix: string,
+  origin: string
+): Promise<CrawlProgress> {
+  return (await readProgress(store, prefix, origin)).progress;
 }
 
 export async function saveProgress(
@@ -96,6 +216,141 @@ export async function saveProgress(
     new TextEncoder().encode(JSON.stringify(progress)),
     "application/json"
   );
+}
+
+/**
+ * What a crawl has finished, kept in memory and written to the store in
+ * segments of `batch` changes. `missing` and `cssBackground` keep their lists
+ * free of repeats with a set, so recording one costs the same however long the
+ * crawl has been going.
+ */
+export class ProgressJournal {
+  readonly progress: CrawlProgress;
+  private readonly missingSeen: Set<string>;
+  private readonly cssSeen: Set<string>;
+  private pending: Required<Omit<ProgressDelta, "render">> = {
+    pages: [],
+    assets: [],
+    skipped: [],
+    missingAssets: [],
+    cssBackgrounds: []
+  };
+  private renderUnsaved = false;
+  private unsaved = 0;
+  private sequence: number;
+  private writing: Promise<void> = Promise.resolve();
+
+  private constructor(
+    private readonly store: BlobStore,
+    private readonly prefix: string,
+    loaded: { progress: CrawlProgress; nextSequence: number },
+    private readonly batch: number
+  ) {
+    this.progress = loaded.progress;
+    this.sequence = loaded.nextSequence;
+    this.missingSeen = new Set(loaded.progress.missingAssets);
+    this.cssSeen = new Set(loaded.progress.cssBackgrounds);
+  }
+
+  static async open(
+    store: BlobStore,
+    prefix: string,
+    origin: string,
+    batch = 25
+  ): Promise<ProgressJournal> {
+    return new ProgressJournal(store, prefix, await readProgress(store, prefix, origin), batch);
+  }
+
+  page(path: string): Promise<void> {
+    this.progress.pages.push(path);
+    this.pending.pages.push(path);
+    return this.changed();
+  }
+
+  asset(path: string): Promise<void> {
+    this.forget(path);
+    this.progress.assets.push(path);
+    this.pending.assets.push(path);
+    return this.changed();
+  }
+
+  /**
+   * Adds how one page was read. The tally is bounded, so each segment that
+   * follows a change carries all of it and the latest one is the answer.
+   */
+  rendering(path: string, rendering: PageRendering): void {
+    addRendering((this.progress.render ??= emptyRenderTally()), path, rendering);
+    this.renderUnsaved = true;
+  }
+
+  /** A file that failed on an earlier attempt and was fetched this time is no longer missing. */
+  private forget(path: string): void {
+    for (const [seen, list] of [
+      [this.missingSeen, this.progress.missingAssets],
+      [this.cssSeen, this.progress.cssBackgrounds]
+    ] as const) {
+      if (!seen.delete(path)) continue;
+      list.splice(list.indexOf(path), 1);
+    }
+  }
+
+  skip(item: SkippedPage): Promise<void> {
+    this.progress.skipped.push(item);
+    this.pending.skipped.push(item);
+    return this.changed();
+  }
+
+  missing(path: string): Promise<void> {
+    if (this.missingSeen.has(path)) return Promise.resolve();
+    this.missingSeen.add(path);
+    this.progress.missingAssets.push(path);
+    this.pending.missingAssets.push(path);
+    return this.changed();
+  }
+
+  cssBackground(path: string): Promise<void> {
+    if (this.cssSeen.has(path)) return Promise.resolve();
+    this.cssSeen.add(path);
+    this.progress.cssBackgrounds.push(path);
+    this.pending.cssBackgrounds.push(path);
+    return this.changed();
+  }
+
+  /** Counts one finished file. Waits for the store only when a segment is due. */
+  private changed(): Promise<void> {
+    this.unsaved += 1;
+    return this.unsaved >= this.batch ? this.flush() : Promise.resolve();
+  }
+
+  /** Writes what is not saved yet and waits for every earlier write. */
+  flush(): Promise<void> {
+    this.unsaved = 0;
+    const delta = this.pending;
+    const empty = !this.renderUnsaved && Object.values(delta).every((list) => list.length === 0);
+    if (!empty) {
+      const render = this.renderUnsaved ? structuredClone(this.progress.render) : undefined;
+      this.renderUnsaved = false;
+      this.pending = {
+        pages: [],
+        assets: [],
+        skipped: [],
+        missingAssets: [],
+        cssBackgrounds: []
+      };
+      const key = progressSegmentKey(this.prefix, this.sequence);
+      this.sequence += 1;
+      const body = new TextEncoder().encode(
+        JSON.stringify({
+          version: 1,
+          origin: this.progress.origin,
+          ...delta,
+          ...(render ? { render } : {})
+        })
+      );
+      this.writing = this.writing.then(() => this.store.put(key, body, "application/json"));
+    }
+    return this.writing;
+  }
 }
 
 /** Read streamed page and asset bytes back onto the result for extraction and storage. */
@@ -131,13 +386,13 @@ export async function deleteCapture(store: BlobStore, prefix: string | undefined
   } catch {
     return;
   }
-  for (const item of listed) {
+  await mapLimited(listed, async (item) => {
     try {
       await store.delete(item.key);
     } catch {
-      // The snapshot is already stored. A leftover capture object can be removed later.
+      // A leftover capture object can be removed later.
     }
-  }
+  });
 }
 
 async function mapLimited<T, U>(items: readonly T[], fn: (item: T) => Promise<U>): Promise<U[]> {

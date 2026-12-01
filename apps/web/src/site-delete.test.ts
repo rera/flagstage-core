@@ -22,6 +22,7 @@ import {
   thread,
   user
 } from "@flagstage/db";
+import { RUN_STALE_MS } from "@flagstage/importer";
 import { PUBLISH_STALE_MS, memoryRedirectStore } from "@flagstage/publish";
 import { MemoryBlobStore } from "@flagstage/storage";
 
@@ -175,6 +176,26 @@ describe("deleting a site", () => {
 
     expect(await db.select().from(site).where(eq(site.id, siteId))).toHaveLength(1);
     for (const key of owned) expect(await store.get(key)).not.toBeNull();
+  });
+
+  it("deletes a site whose in-process import stopped writing, and clears its capture", async () => {
+    const { db, store, siteId } = await populate();
+    const runId = randomUUID();
+    const long = new Date(Date.now() - RUN_STALE_MS - 60_000);
+    await db.insert(importRun).values({
+      id: runId,
+      siteId,
+      sourceUrl: "https://example.com",
+      status: "running",
+      createdAt: long,
+      updatedAt: long
+    });
+    await store.put(`imports/${runId}/progress/00000000.json`, new Uint8Array([1]));
+
+    expect(await deleteSite({ db, store, siteId })).toEqual({ ok: true, cleanupFailures: 0 });
+
+    expect(await db.select().from(site).where(eq(site.id, siteId))).toHaveLength(0);
+    expect(await store.list(`imports/${runId}/`)).toEqual([]);
   });
 
   it("refuses while a publish is still beating, and removes nothing", async () => {
