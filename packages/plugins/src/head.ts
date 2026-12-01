@@ -215,6 +215,7 @@ export function headReadEnd(html: string): number | null {
   const head = findHead(html);
   if (!head) return null;
   if (head.after !== head.end) return head.end;
+  if (!/<\/head[\s/>]/i.test(html.slice(head.end))) return head.end;
   for (const token of tokens(html)) {
     if (token.kind === "end" && token.name === "head") return Math.max(head.end, token.start);
   }
@@ -276,5 +277,6 @@ export function insertIntoHeadOrCreate(html: string, text: string): string {
   const existing = insertIntoHead(html, text);
   if (existing !== null) return existing;
   const at = newHeadAt(html);
+  if (/<!--#include\b/i.test(html.slice(0, at))) return html;
   return `${html.slice(0, at)}\n<head>\n${text}\n</head>\n${html.slice(at)}`;
 }

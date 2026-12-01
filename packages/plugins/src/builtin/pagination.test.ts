@@ -295,6 +295,17 @@ describe("generated pages", () => {
     expect(page2.indexOf("</head>")).toBeLessThan(page2.indexOf("<body>"));
   });
 
+  it("makes no head after an include, which may supply the page's own head", () => {
+    const template = `<!--#include virtual="/_inc/top.html" --><main><!--#listing item -->{{headline}}<!--#listing /item --><!--#listing pager --></main>`;
+    const page2 =
+      build({ pageSize: 4, origin: "https://www.example.com" }, days(10), {
+        "_templates/listing.html": template
+      }).get("news/page/2/index.html") ?? "";
+    expect(page2.startsWith('<!--#include virtual="/_inc/top.html" --><main>')).toBe(true);
+    expect(page2).not.toContain("<head>");
+    expect(page2).not.toContain('rel="canonical"');
+  });
+
   it("appends the pager before the real </main>, not one in a comment", () => {
     const template = `<html><head></head><body><main><!--#listing item -->{{headline}}<!--#listing /item --><!-- </main> --></main></body></html>`;
     const page =

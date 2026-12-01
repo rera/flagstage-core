@@ -195,29 +195,30 @@ describe("insertIntoHeadOrCreate", () => {
     );
   });
 
-  it("keeps a comment or include ahead of the doctype first, so the page stays out of quirks mode", () => {
+  it("keeps a comment ahead of the doctype first, so the page stays out of quirks mode", () => {
     expect(
       insertIntoHeadOrCreate("<!-- built by a tool -->\n<!doctype html><main></main>", "<b>")
     ).toBe("<!-- built by a tool -->\n<!doctype html>\n<head>\n<b>\n</head>\n<main></main>");
-    expect(
-      insertIntoHeadOrCreate(
-        '<!--#include virtual="/_inc/prelude.html" -->\n<!doctype html><html><body></body></html>',
-        "<b>"
-      )
-    ).toBe(
-      '<!--#include virtual="/_inc/prelude.html" -->\n<!doctype html><html>\n<head>\n<b>\n</head>\n<body></body></html>'
-    );
-    expect(
-      insertIntoHeadOrCreate(
-        '<!--#include virtual="/_inc/top.html" --><!doctype html><p>x</p>',
-        "<b>"
-      )
-    ).toBe(
-      '<!--#include virtual="/_inc/top.html" --><!doctype html>\n<head>\n<b>\n</head>\n<p>x</p>'
-    );
     expect(insertIntoHeadOrCreate("<!doctype html>", "<b>")).toBe(
       "<!doctype html>\n<head>\n<b>\n</head>\n"
     );
+  });
+
+  it("makes no head after an include, which may supply the doctype, <html>, and <head>", () => {
+    for (const html of [
+      '<!--#include virtual="/_inc/top.html" --><main></main>',
+      '<!--#include virtual="/_inc/top.html" --><!doctype html><p>x</p>',
+      '<!--#INCLUDE virtual="/_inc/top.html" -->\n<html><body></body></html>',
+      "<!-- note --><!--#include virtual='/_inc/top.html' --><!doctype html><main></main>"
+    ]) {
+      expect(insertIntoHeadOrCreate(html, "<b>")).toBe(html);
+    }
+  });
+
+  it("still makes a head when the include comes after where the head would go", () => {
+    expect(
+      insertIntoHeadOrCreate('<main><!--#include virtual="/_inc/nav.html" --></main>', "<b>")
+    ).toBe('\n<head>\n<b>\n</head>\n<main><!--#include virtual="/_inc/nav.html" --></main>');
   });
 });
 
@@ -243,5 +244,12 @@ describe("headReadEnd", () => {
     expect(headReadEnd(html)).toBe(html.indexOf("<div>"));
     expect(headReadEnd("<head><title>t</title>")).toBe("<head><title>t</title>".length);
     expect(headReadEnd("<p>x</p>")).toBeNull();
+  });
+});
+
+describe("headReadEnd, for a head that is never closed", () => {
+  it("is the implicit end, whatever a comment or script past it says", () => {
+    const html = `<head><meta charset=utf-8><div>x</div><!-- </head> --><script>'</head>'</script><p>y</p>`;
+    expect(headReadEnd(html)).toBe(html.indexOf("<div>"));
   });
 });
