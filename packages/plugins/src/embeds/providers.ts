@@ -104,10 +104,18 @@ const spotify: EmbedProvider = {
   }
 };
 
+const SOUNDCLOUD_API_PATH = /^\/(?:tracks|playlists)\/\d{1,20}\/?$/;
+
 const soundcloud: EmbedProvider = {
   id: "soundcloud",
   label: "SoundCloud",
-  hosts: ["soundcloud.com", "www.soundcloud.com", "m.soundcloud.com", "w.soundcloud.com"],
+  hosts: [
+    "soundcloud.com",
+    "www.soundcloud.com",
+    "m.soundcloud.com",
+    "w.soundcloud.com",
+    "api.soundcloud.com"
+  ],
   endpoint: "https://soundcloud.com/oembed",
   frameHosts: ["w.soundcloud.com"],
   autoplay: "auto_play=true",
@@ -115,12 +123,14 @@ const soundcloud: EmbedProvider = {
     if (src.hostname !== "w.soundcloud.com" || !src.pathname.startsWith("/player")) return null;
     try {
       const target = new URL(src.searchParams.get("url") ?? "");
-      if (
-        target.protocol !== "https:" ||
-        !["soundcloud.com", "www.soundcloud.com"].includes(target.hostname)
-      ) {
-        return null;
+      if (target.protocol !== "https:") return null;
+      if (target.hostname === "api.soundcloud.com") {
+        // The share dialog's player names the track or playlist by its API address.
+        return SOUNDCLOUD_API_PATH.test(target.pathname)
+          ? `https://api.soundcloud.com${target.pathname.replace(/\/$/, "")}`
+          : null;
       }
+      if (!["soundcloud.com", "www.soundcloud.com"].includes(target.hostname)) return null;
       return target.pathname.length > 1 ? `https://soundcloud.com${target.pathname}` : null;
     } catch {
       return null;
@@ -220,6 +230,33 @@ export function embedForPlayer(src: string): { provider: EmbedProvider; url: str
     if (page) return { provider, url: page };
   }
   return null;
+}
+
+/**
+ * Words a service puts in the title of its own player frame. A title made
+ * only of these and the service's name says nothing about the media, so it
+ * is dropped and the title from oEmbed is used.
+ */
+const GENERIC_WORDS = new Set([
+  "video",
+  "audio",
+  "music",
+  "embed",
+  "embedded",
+  "media",
+  "content",
+  "player",
+  "iframe",
+  "widget"
+]);
+
+export function isGenericTitle(title: string, provider: EmbedProvider | null): boolean {
+  const words = title
+    .toLowerCase()
+    .replace(provider?.label.toLowerCase() ?? "", " ")
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  return words.every((word) => GENERIC_WORDS.has(word));
 }
 
 /** The page address for a provider and id as older directives wrote them. */

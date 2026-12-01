@@ -125,7 +125,8 @@ export function discoverPlugins(options: DiscoveryOptions): DiscoveryResult {
           importer: options.importer,
           sourceUrl: options.sourceUrl,
           siteId: options.siteId,
-          defaults: plugin.settings.parse({})
+          defaults: plugin.settings.parse({}),
+          existing: options.existing?.plugins[plugin.id]?.settings
         });
       } catch (error) {
         if (failures.length < MAX_RECORDED) {

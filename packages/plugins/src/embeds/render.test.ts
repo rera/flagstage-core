@@ -146,6 +146,14 @@ describe("players back to pages", () => {
       "https://soundcloud.com/acme-radio/morning-set"
     ],
     [
+      "https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F1234567&color=%23ff5500",
+      "https://api.soundcloud.com/tracks/1234567"
+    ],
+    [
+      "https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Fplaylists%2F77%2F",
+      "https://api.soundcloud.com/playlists/77"
+    ],
+    [
       "https://www.dailymotion.com/embed/video/x8abc12",
       "https://www.dailymotion.com/video/x8abc12"
     ],
@@ -166,7 +174,9 @@ describe("players back to pages", () => {
     "https://www.youtube.com/embed/../x",
     "https://player.vimeo.com.attacker.test/video/123456789",
     "https://w.soundcloud.com/player/?url=https%3A%2F%2Fevil.example%2Fx",
-    "https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F1",
+    "https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Fusers%2F1",
+    "https://w.soundcloud.com/player/?url=https%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F1%2Fx",
+    "https://w.soundcloud.com/player/?url=http%3A%2F%2Fapi.soundcloud.com%2Ftracks%2F1",
     "https://www.youtube.com/embed/videoseries?list=PLacmeParksTours0123456789",
     "https://www.youtube-nocookie.com/embed/live_stream?channel=UCacmeParks0123456789",
     "https://maps.example.com/embed/xyz",
