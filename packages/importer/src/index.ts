@@ -12,6 +12,7 @@ export {
   MAX_RENDER_CONCURRENCY,
   openBrowserFetch,
   resolveRenderConcurrency,
+  resolveRenderIdleTimeout,
   type BrowserFetch,
   type BrowserFetchOptions,
   type BrowserFetchStats

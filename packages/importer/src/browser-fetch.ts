@@ -1,5 +1,6 @@
 import type { Browser, BrowserContext } from "playwright-core";
 
+import { MAX_IMPORT_RENDER_IDLE_MS } from "@flagstage/config";
 import { MAX_PUBLIC_FETCH_BYTES, publicAddresses } from "@flagstage/core";
 
 import { CRAWLER_USER_AGENT } from "./discover";
@@ -18,6 +19,17 @@ export function resolveRenderConcurrency(value: number | undefined): number {
   return Math.min(MAX_RENDER_CONCURRENCY, Math.max(1, Math.floor(value)));
 }
 
+/**
+ * How long a page may keep making requests before it is taken as it is, in
+ * milliseconds. At most 60 seconds, the Admin limit. A longer value in
+ * `IMPORT_RENDER_TIMEOUT_MS` would let one page that never goes quiet hold a
+ * render worker for minutes, and the deadline on a render grows with it.
+ */
+export function resolveRenderIdleTimeout(value: number | undefined): number {
+  if (value == null || !Number.isFinite(value)) return DEFAULT_RENDER_IDLE_TIMEOUT_MS;
+  return Math.min(MAX_IMPORT_RENDER_IDLE_MS, Math.max(1, Math.floor(value)));
+}
+
 export type BrowserFetchLog = {
   info(fields: Record<string, unknown>, message: string): void;
   warn(fields: Record<string, unknown>, message: string): void;
@@ -26,7 +38,7 @@ export type BrowserFetchLog = {
 export type BrowserFetchOptions = {
   /** Pages rendered at once. Clamped to 1–16. Default 4. */
   concurrency?: number;
-  /** How long to wait for the page to stop making requests before taking it as it is. Default 10 seconds. */
+  /** How long to wait for the page to stop making requests before taking it as it is. Default 10 seconds, at most 60. */
   idleTimeoutMs?: number;
   /** How long to wait for the page to start loading. Default 30 seconds. */
   navigationTimeoutMs?: number;
@@ -136,7 +148,7 @@ function browserEnvironment(): Record<string, string> {
  */
 export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promise<BrowserFetch> {
   const concurrency = resolveRenderConcurrency(options.concurrency);
-  const idleTimeoutMs = options.idleTimeoutMs ?? DEFAULT_RENDER_IDLE_TIMEOUT_MS;
+  const idleTimeoutMs = resolveRenderIdleTimeout(options.idleTimeoutMs);
   const navigationTimeoutMs = options.navigationTimeoutMs ?? DEFAULT_RENDER_NAVIGATION_TIMEOUT_MS;
   const userAgent = options.userAgent ?? CRAWLER_USER_AGENT;
   const maxBytes = options.maxBytes ?? MAX_PUBLIC_FETCH_BYTES;

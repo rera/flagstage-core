@@ -6,6 +6,7 @@ import { startGuardProxy } from "./guard-proxy";
 import {
   openBrowserFetch,
   resolveRenderConcurrency,
+  resolveRenderIdleTimeout,
   type BrowserFetch,
   type BrowserFetchOptions
 } from "./browser-fetch";
@@ -307,5 +308,17 @@ describe.skipIf(!available)("browser fetch", () => {
     await expect(
       openBrowserFetch({ ...options, executablePath: "/nonexistent/chromium" })
     ).rejects.toThrow(/IMPORT_RENDER=http/);
+  });
+});
+
+describe("resolveRenderIdleTimeout", () => {
+  it("defaults to 10 seconds and never waits longer than a minute", () => {
+    expect(resolveRenderIdleTimeout(undefined)).toBe(10_000);
+    expect(resolveRenderIdleTimeout(Number.NaN)).toBe(10_000);
+    expect(resolveRenderIdleTimeout(2_500)).toBe(2_500);
+    expect(resolveRenderIdleTimeout(60_000)).toBe(60_000);
+    expect(resolveRenderIdleTimeout(600_000)).toBe(60_000);
+    expect(resolveRenderIdleTimeout(0)).toBe(1);
+    expect(resolveRenderIdleTimeout(-5)).toBe(1);
   });
 });
