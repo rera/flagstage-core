@@ -142,6 +142,16 @@ export type EdgeRule =
       origin: string;
     };
 
+/**
+ * A rule on the visitor's host name, checked in the browser. `in` and `out`
+ * are exact names or names with `*` for any run of characters, such as
+ * `*.example.com`. The host must match `in`, when given, and not match `out`.
+ */
+export type HostRule = {
+  in?: string[];
+  out?: string[];
+};
+
 export type ClientModule = {
   id: string;
   /**
@@ -159,6 +169,15 @@ export type ClientModule = {
   /** Run when the page loads, when the browser is idle, or when `selector` is on screen. */
   when?: "load" | "idle" | "visible";
   selector?: string;
+  /** The module runs only on a host that passes every rule. */
+  hosts?: HostRule[];
+  /**
+   * The module runs only on a page that lists it. A page lists the modules that
+   * apply to it in `<meta name="flagstage:scope" content="id id">`, where an id
+   * is `pluginId/moduleId`, so a build can leave a module off the pages it is
+   * not for.
+   */
+  scoped?: boolean;
   /** Passed to the module's default export. */
   config?: Json;
 };

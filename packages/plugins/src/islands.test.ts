@@ -116,7 +116,8 @@ function runLoader(
   defaults: Record<string, boolean>,
   stored: Record<string, boolean> = {},
   idleCallbacks?: Array<() => void>,
-  importModule?: (src: string) => Promise<{ default?: () => void }>
+  importModule?: (src: string) => Promise<{ default?: () => void }>,
+  page: { hostname?: string; scope?: string } = {}
 ) {
   const imported: string[] = [];
   const store: Record<string, string> = Object.keys(stored).length
@@ -125,6 +126,7 @@ function runLoader(
   const events: string[] = [];
   const window: Win = {
     __flagstageIslands: { v: 1, defaults, modules },
+    location: { hostname: page.hostname ?? "www.example.com" },
     console,
     setTimeout: (fn: () => void) => {
       fn();
@@ -144,7 +146,11 @@ function runLoader(
       events.push(event.type);
       return true;
     },
-    querySelectorAll: () => []
+    querySelectorAll: () => [],
+    querySelector: (selector: string) =>
+      page.scope !== undefined && selector.includes("flagstage:scope")
+        ? { getAttribute: () => page.scope }
+        : null
   };
   const context = vm.createContext({
     window,
@@ -276,6 +282,66 @@ describe("the loader", () => {
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(imported).toEqual(["/_flagstage/m/first.js", "/_flagstage/m/second.js"]);
     expect(ran).toEqual(["first", "second"]);
+  });
+
+  it("runs a module only on a host that passes every rule, and matches * in a host name", () => {
+    const rules = (hosts: object[]) => [mod("a", "necessary", { hosts })];
+    const on = (hosts: object[], hostname: string) =>
+      runLoader(rules(hosts), {}, {}, undefined, undefined, { hostname }).imported.length === 1;
+    expect(on([{ in: ["www.example.com"] }], "www.example.com")).toBe(true);
+    expect(on([{ in: ["www.example.com"] }], "WWW.Example.com")).toBe(true);
+    expect(on([{ in: ["www.example.com"] }], "preview.example.net")).toBe(false);
+    expect(on([{ in: ["*.example.com"] }], "shop.example.com")).toBe(true);
+    expect(on([{ in: ["*.example.com"] }], "example.com")).toBe(false);
+    expect(on([{ in: ["shop.*.com"] }], "shop.eu.example.com")).toBe(true);
+    expect(on([{ in: ["a*b*c"] }], "a-b-c")).toBe(true);
+    expect(on([{ in: ["a*b*c"] }], "a-c-b")).toBe(false);
+    expect(on([{ out: ["*.localhost", "localhost"] }], "docs.localhost")).toBe(false);
+    expect(on([{ out: ["*.localhost", "localhost"] }], "localhost")).toBe(false);
+    expect(on([{ out: ["*.localhost", "localhost"] }], "www.example.com")).toBe(true);
+    expect(on([{ in: ["www.example.com"], out: ["www.example.com"] }], "www.example.com")).toBe(
+      false
+    );
+    expect(
+      on(
+        [{ out: ["app.example.net"] }, { in: ["a.example.com", "b.example.com"] }],
+        "b.example.com"
+      )
+    ).toBe(true);
+    expect(
+      on(
+        [{ out: ["app.example.net"] }, { in: ["a.example.com", "b.example.com"] }],
+        "c.example.com"
+      )
+    ).toBe(false);
+  });
+
+  it("does not fetch a module whose host rule fails, even after consent", () => {
+    const { imported, window } = runLoader(
+      [mod("b", "analytics", { hosts: [{ in: ["live.example.com"] }] })],
+      {},
+      {},
+      undefined,
+      undefined,
+      { hostname: "preview.example.net" }
+    );
+    window.flagstage?.consent.grant("analytics");
+    expect(imported).toEqual([]);
+  });
+
+  it("runs a scoped module only on a page that lists it", async () => {
+    const modules = [
+      mod("a", "necessary", { id: "tags/a", scoped: true }),
+      mod("b", "necessary", { id: "tags/b", scoped: true }),
+      mod("c", "necessary", { id: "tags/c" })
+    ];
+    const listed = runLoader(modules, {}, {}, undefined, undefined, {
+      scope: "tags/b tags/other"
+    });
+    const unlisted = runLoader(modules, {}, {}, undefined, undefined, {});
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(listed.imported).toEqual(["/_flagstage/m/b.js", "/_flagstage/m/c.js"]);
+    expect(unlisted.imported).toEqual(["/_flagstage/m/c.js"]);
   });
 
   it("never lets a visitor switch off necessary", () => {
