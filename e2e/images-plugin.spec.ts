@@ -4,7 +4,8 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { expect, test, type Locator, type Page } from "./test";
+import { formHydrated } from "./hydrated";
+import { expect, test, type Page } from "./test";
 
 const require = createRequire(
   join(dirname(fileURLToPath(import.meta.url)), "../apps/web/package.json")
@@ -95,23 +96,6 @@ async function signIn(page: Page) {
   await form.getByLabel("Password").fill("e2e-password-e2e-password");
   await form.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/admin\/accounts/);
-}
-
-/**
- * When React hydrates a textarea whose server text is not empty, such as
- * Providers with `[]`, it sets the value back to that text, so anything
- * typed before then is lost and the old value is saved. React hydrates a
- * form's fields before the button that follows them, so once the button
- * carries React's props, every field above it is safe to fill.
- */
-async function formHydrated(lastControl: Locator) {
-  await expect
-    .poll(() =>
-      lastControl.evaluate((node) =>
-        Object.keys(node).some((key) => key.startsWith("__reactProps$"))
-      )
-    )
-    .toBe(true);
 }
 
 async function still(page: Page, testInfo: { project: { name: string } }, name: string) {

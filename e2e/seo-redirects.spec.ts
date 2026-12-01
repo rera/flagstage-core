@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { mkdirSync } from "node:fs";
 
+import { formHydrated } from "./hydrated";
 import { expect, test, type Page } from "./test";
 
 const stories = `http://127.0.0.1:${process.env.E2E_STORIES_PORT ?? "4004"}/`;
@@ -104,6 +105,7 @@ test("SEO files, a wildcard redirect, 404 and 410 pages, noindex, and a moved pa
 
   await page.goto(`${siteBase}/plugins/seo`);
   await expect(page.getByLabel("Origin")).toHaveValue("http://127.0.0.1:4004");
+  await formHydrated(page.getByRole("button", { name: "Save", exact: true }));
   await page.getByLabel("Origin").fill("https://www.example.com");
   await page.getByLabel("Production hosts").fill("www.example.com");
   await page.getByLabel("Site name").fill("Example Stories");
@@ -190,6 +192,7 @@ test("SEO files, a wildcard redirect, 404 and 410 pages, noindex, and a moved pa
   expect(missing.body).toContain("Page not found");
 
   await page.goto(`${siteBase}/plugins/seo`);
+  await formHydrated(page.getByRole("button", { name: "Save", exact: true }));
   await page.getByLabel("Production hosts").fill(`www.example.com\n${host}`);
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("Saved to your draft. Go live to publish the change.")).toBeVisible();
