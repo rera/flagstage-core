@@ -22,7 +22,7 @@ import {
   type StoredObject
 } from "@flagstage/storage";
 
-import type { StepRunner } from "@flagstage/publish";
+import { materializeOutput, type StepRunner } from "@flagstage/publish";
 
 import { addBaseline } from "./baseline";
 import { approveImport, extractSharedBlocks, scaffoldSite, storeImport } from "./index";
@@ -138,6 +138,7 @@ function imported(pages: Array<{ path: string; html: string }>): ImportResult {
 }
 
 /** Replace `index.html` in a stored snapshot, the way a hand-edited source would differ. */
+/** Rewrites the stored snapshot's page and builds its output again, as the code that writes a snapshot does. */
 async function rewritePage(store: BlobStore, siteId: string, snapshotId: string, html: string) {
   const storagePrefix = snapshotPrefix(siteId, snapshotId);
   const files = await readSourceFiles(store, storagePrefix);
@@ -148,6 +149,7 @@ async function rewritePage(store: BlobStore, siteId: string, snapshotId: string,
     parent: await readSourceManifest(store, storagePrefix),
     files
   });
+  await materializeOutput({ store, siteId, storagePrefix });
 }
 
 /** A later snapshot of the site whose `index.html` is `html`, as an edit would write it. */

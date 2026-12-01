@@ -6,6 +6,7 @@ import { analyticsStamp, withAnalytics } from "@flagstage/analytics";
 import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
 import {
+  ensureOutput,
   materializeOutput,
   notePublishChecks,
   reviewStoredPublish,
@@ -154,8 +155,11 @@ export async function approveImport(input: {
   const previous = previousId
     ? await input.db.select().from(snapshot).where(eq(snapshot.id, previousId)).limit(1)
     : [];
+  // The import already built this snapshot's output. Building it again reads
+  // and stitches every page a second time, which is minutes of CPU and over a
+  // gigabyte of heap on a site of 20,000 pages.
   await step("build-output", () =>
-    materializeOutput({
+    ensureOutput({
       store: input.store,
       siteId: input.siteId,
       storagePrefix,
