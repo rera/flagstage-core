@@ -126,7 +126,8 @@ const soundcloud: EmbedProvider = {
       if (target.protocol !== "https:") return null;
       if (target.hostname === "api.soundcloud.com") {
         // The share dialog's player names the track or playlist by its API address.
-        return SOUNDCLOUD_API_PATH.test(target.pathname)
+        // A private one carries a `secret_token` the address would lose, so its iframe stays.
+        return target.search === "" && SOUNDCLOUD_API_PATH.test(target.pathname)
           ? `https://api.soundcloud.com${target.pathname.replace(/\/$/, "")}`
           : null;
       }
@@ -254,9 +255,25 @@ export function isGenericTitle(title: string, provider: EmbedProvider | null): b
   const words = title
     .toLowerCase()
     .replace(provider?.label.toLowerCase() ?? "", " ")
-    .split(/[^a-z0-9]+/)
+    .split(/[^\p{L}\p{N}]+/u)
     .filter(Boolean);
-  return words.every((word) => GENERIC_WORDS.has(word));
+  return words.length > 0 && words.every((word) => GENERIC_WORDS.has(word));
+}
+
+/**
+ * The address a visitor is sent to for an embed's address. A SoundCloud
+ * track or playlist known by its API address has no page a visitor can open,
+ * so the link goes to the service's player for it.
+ */
+export function visibleEmbedAddress(url: string): string {
+  try {
+    if (new URL(url).hostname === "api.soundcloud.com") {
+      return `https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}`;
+    }
+  } catch {
+    return url;
+  }
+  return url;
 }
 
 /** The page address for a provider and id as older directives wrote them. */

@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 
 import { convertEmbedIframes, findEmbedIframes } from "./iframes";
 import type { ResolvedEmbed } from "./oembed";
-import { embedForPlayer, legacyEmbedUrl, playerAddress } from "./providers";
+import {
+  embedForPlayer,
+  isGenericTitle,
+  legacyEmbedUrl,
+  playerAddress,
+  providerById,
+  visibleEmbedAddress
+} from "./providers";
 import {
   injectEmbedStyle,
   pendingEmbeds,
@@ -226,6 +233,75 @@ describe("importing iframes", () => {
     expect(convertEmbedIframes(html, embedSettingsSchema.parse({ providers: ["vimeo"] }))).toBe(
       html
     );
+  });
+});
+
+describe("generic player titles", () => {
+  const youtubeProvider = providerById("youtube");
+
+  it.each(["YouTube video player", "Video player", "Embedded content", "YouTube Embed"])(
+    "treats %j as a generic player name",
+    (title) => {
+      expect(isGenericTitle(title, youtubeProvider)).toBe(true);
+    }
+  );
+
+  it("treats a title with no words in it as not generic, so nothing is dropped by mistake", () => {
+    expect(isGenericTitle("", youtubeProvider)).toBe(false);
+    expect(isGenericTitle("YouTube", youtubeProvider)).toBe(false);
+  });
+
+  it.each([
+    "会場ツアー",
+    "Экскурсия по залу",
+    "جولة في القاعة",
+    "🎬🎵",
+    "🎬 Venue tour",
+    "Video 会場"
+  ])("keeps the title %j, which is not a generic player name", (title) => {
+    expect(isGenericTitle(title, youtubeProvider)).toBe(false);
+    const html = `<iframe src="https://www.youtube.com/embed/dQw4w9WgXcQ" title="${title}"></iframe>`;
+    expect(findEmbedIframes(html)[0]?.title).toBe(title);
+  });
+});
+
+describe("SoundCloud addresses", () => {
+  const player = (url: string) => `https://w.soundcloud.com/player/?url=${encodeURIComponent(url)}`;
+
+  it("leaves the iframe of a private track, whose address carries a secret token, as it was", () => {
+    expect(
+      embedForPlayer(player("https://api.soundcloud.com/tracks/1234567?secret_token=s-AbC123"))
+    ).toBeNull();
+    expect(embedForPlayer(player("https://api.soundcloud.com/tracks/1234567?x="))).toBeNull();
+    const html = `<iframe src="${player("https://api.soundcloud.com/tracks/1234567?secret_token=s-AbC123")}"></iframe>`;
+    expect(convertEmbedIframes(html, embedSettingsSchema.parse({}))).toBe(html);
+  });
+
+  it("links an API address to the service's player, in the build's link and on the resolved card", () => {
+    const api = "https://api.soundcloud.com/tracks/1234567";
+    const link = `https://w.soundcloud.com/player/?url=${encodeURIComponent(api)}`;
+    expect(visibleEmbedAddress(api)).toBe(link);
+    expect(visibleEmbedAddress("https://soundcloud.com/acme-radio/morning-set")).toBe(
+      "https://soundcloud.com/acme-radio/morning-set"
+    );
+    const pending = renderPending(api, "Morning set");
+    expect(pending).toContain(`data-url="${api}"`);
+    expect(pending).toContain(`href="${link}"`);
+    expect(pending).not.toContain('href="https://api.soundcloud.com');
+    const out = upgradeEmbeds(
+      `<body>${pending}</body>`,
+      () => ({
+        embed: {
+          v: 1,
+          url: api,
+          provider: { id: "soundcloud", name: "SoundCloud" },
+          title: "Morning set"
+        }
+      }),
+      { privacy: true }
+    );
+    expect(out).toContain(`href="${link}"`);
+    expect(out).not.toContain('href="https://api.soundcloud.com');
   });
 });
 
