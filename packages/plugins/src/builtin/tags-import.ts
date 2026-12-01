@@ -8,6 +8,8 @@ export type FoundTag = {
   src?: string;
   inline?: string;
   attrs?: Record<string, string>;
+  /** Found tags start off, so a person reviews each one before it runs. */
+  enabled: false;
   order: number;
 };
 
@@ -104,7 +106,8 @@ export function tagKey(tag: Pick<FoundTag, "src" | "inline" | "attrs">): string 
  * comments, JSON-LD and other data blocks, libraries, and consent managers.
  * The result keeps the script's own attributes, so a vendor that reads
  * `data-` settings or needs `crossorigin` still gets them. `async` and
- * `defer` are dropped, because the loader sets timing.
+ * `defer` are dropped, because the loader sets timing. The tag is off, so
+ * nothing runs until a person has looked at it and turned it on.
  */
 export function customTagFrom(element: string, sourceUrl: string | undefined): FoundTag | null {
   const base = siteBase(sourceUrl);
@@ -128,14 +131,14 @@ export function customTagFrom(element: string, sourceUrl: string | undefined): F
     const found = hostOfSrc(rawSrc, base);
     if (!found) return null;
     const tag = { src: found.url, ...withAttrs };
-    return { id: tagId(found.host, tag), name: found.host, ...tag, order: 0 };
+    return { id: tagId(found.host, tag), name: found.host, ...tag, enabled: false, order: 0 };
   }
   const inline = element.slice(open[0].length).replace(SCRIPT_CLOSE, "").trim();
   if (inline === "" || inline.length > MAX_INLINE) return null;
   const host = inlineHost(inline, base);
   if (!host) return null;
   const tag = { inline, ...withAttrs };
-  return { id: tagId(host, tag), name: host, ...tag, order: 0 };
+  return { id: tagId(host, tag), name: host, ...tag, enabled: false, order: 0 };
 }
 
 function tagId(host: string, tag: Pick<FoundTag, "src" | "inline" | "attrs">): string {
