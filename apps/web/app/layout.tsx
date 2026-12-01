@@ -22,14 +22,24 @@ export async function generateMetadata(): Promise<Metadata> {
   return brandMetadata(await currentBrand(), t("app.tagline"), origin);
 }
 
+// Next's development overlay pins an issues badge to the bottom-left corner once a page logs an
+// error, and it sits over the user menu. The browser tests turn it off so a stray dev error cannot
+// make a click on the menu miss. A production build has no overlay, so this does nothing there.
+const hideDevOverlay = process.env.FLAGSTAGE_E2E === "1";
+
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const brand = await currentBrand();
   return (
     <html lang="en" className={`${plexSans.variable} ${plexMono.variable}`}>
       {/* The css is built only from colors that passed the #rrggbb check. */}
-      {brand.css ? (
+      {brand.css || hideDevOverlay ? (
         <head>
-          <style dangerouslySetInnerHTML={{ __html: brand.css }} />
+          {brand.css ? <style dangerouslySetInnerHTML={{ __html: brand.css }} /> : null}
+          {hideDevOverlay ? (
+            <style
+              dangerouslySetInnerHTML={{ __html: "nextjs-portal { display: none !important; }" }}
+            />
+          ) : null}
         </head>
       ) : null}
       <body className={`${plexSans.className} min-h-dvh bg-background text-foreground antialiased`}>

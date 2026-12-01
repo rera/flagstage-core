@@ -16,7 +16,7 @@ export default defineConfig({
     timezoneId: "America/New_York"
   },
   webServer: {
-    command: "node start.mjs",
+    command: `node start.mjs ${process.pid}`,
     url: `http://127.0.0.1:${port}/api/health`,
     reuseExistingServer: false,
     timeout: 180_000

@@ -660,6 +660,7 @@ const env = {
   FLAGSTAGE_CONFIG: join(process.cwd(), "flagstage.e2e.config.json"),
   FLAGSTAGE_ALGOLIA_ENDPOINTS: `http://127.0.0.1:${process.env.E2E_ALGOLIA_PORT ?? "4010"}`,
   NODE_ENV: "development",
+  FLAGSTAGE_E2E: "1",
   LOG_LEVEL: "info",
   NEXT_TELEMETRY_DISABLED: "1"
 };
@@ -693,6 +694,20 @@ function shutdown(code) {
 
 process.on("SIGTERM", () => shutdown(0));
 process.on("SIGINT", () => shutdown(0));
+
+// A runner that is killed outright never sends a signal, and this process and the dev server it
+// started would keep running with the database the next run is about to drop. The runner passes
+// its process id so this process can notice it is gone and stop.
+const runner = Number(process.argv[2]);
+if (Number.isInteger(runner) && runner > 0) {
+  setInterval(() => {
+    try {
+      process.kill(runner, 0);
+    } catch {
+      shutdown(0);
+    }
+  }, 1000).unref();
+}
 
 const prepared = spawnSync(
   "pnpm",

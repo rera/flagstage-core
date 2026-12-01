@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 
 import { cn } from "./cn";
 
@@ -72,7 +72,10 @@ export function Row({ children, className }: { children: ReactNode; className?: 
   );
 }
 
-/** A compact row of figures in one card, such as pages, sections and page types. */
+/**
+ * A compact row of figures in one card, such as pages, sections and page types. Below the `sm`
+ * breakpoint the figures stack in one column with a hairline between them.
+ */
 export function StatRow({
   items,
   className
@@ -83,10 +86,10 @@ export function StatRow({
   return (
     <dl
       className={cn(
-        "grid divide-y divide-border rounded-[10px] border border-border bg-card shadow-sm sm:divide-x sm:divide-y-0",
+        "grid grid-cols-1 divide-y divide-border rounded-[10px] border border-border bg-card shadow-sm sm:[grid-template-columns:repeat(var(--stat-columns),minmax(0,1fr))] sm:divide-x sm:divide-y-0",
         className
       )}
-      style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}
+      style={{ "--stat-columns": items.length } as CSSProperties}
     >
       {items.map((item) => (
         <div key={item.label} className="px-4 py-3">
