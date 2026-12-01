@@ -51,6 +51,7 @@ export {
   finishPublishRun,
   isActivePublish,
   latestPublishRun,
+  retryOf,
   untimedSteps
 } from "./run";
 export type {

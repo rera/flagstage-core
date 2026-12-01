@@ -217,11 +217,22 @@ async function restoreVersion(context: Context): Promise<PublishOutcome> {
   return { status: "succeeded" };
 }
 
+/** Write the live site's address at the edge again, for a site whose publish stopped at that phase. */
+async function remapHost(context: Context): Promise<PublishOutcome> {
+  const { found, host } = context;
+  if (!found.currentSnapshotId) return { status: "failed", error: t("publish.notLive") };
+  const prefix = livePrefix(found.id);
+  writeHostMap(hostMapFileFor(), host, prefix);
+  await updateHostMap(context, prefix);
+  return { status: "succeeded" };
+}
+
 const WORK: Record<PublishKind, (context: Context) => Promise<PublishOutcome>> = {
   "go-live": goLive,
   draft: publishDraft,
   change: publishChange,
-  restore: restoreVersion
+  restore: restoreVersion,
+  "host-map": remapHost
 };
 
 /**

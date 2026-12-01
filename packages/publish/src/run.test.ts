@@ -23,6 +23,7 @@ import {
   failStalePublishRuns,
   finishPublishRun,
   latestPublishRun,
+  retryOf,
   type PublishLog
 } from "./run";
 
@@ -176,6 +177,37 @@ describe("recording a publish", () => {
       ok: false,
       reason: "missing"
     });
+  });
+});
+
+describe("what Retry runs", () => {
+  const failed = { status: "failed", input: { snapshotId: "a" } };
+
+  it("runs the same publish again when it stopped before the host mapping", () => {
+    expect(retryOf({ ...failed, kind: "draft", step: "sync-live" })).toEqual({
+      kind: "draft",
+      input: { snapshotId: "a" }
+    });
+    expect(retryOf({ ...failed, kind: "go-live", step: null })).toEqual({
+      kind: "go-live",
+      input: { snapshotId: "a" }
+    });
+  });
+
+  it("runs only the host mapping when the publish stopped there", () => {
+    for (const kind of ["go-live", "draft", "change", "restore", "host-map"]) {
+      expect(retryOf({ ...failed, kind, step: "host-map" })).toEqual({
+        kind: "host-map",
+        input: {}
+      });
+    }
+  });
+
+  it("offers nothing for a run that did not fail or has an unknown kind", () => {
+    expect(retryOf(undefined)).toBeUndefined();
+    expect(retryOf({ ...failed, status: "blocked", kind: "go-live", step: null })).toBeUndefined();
+    expect(retryOf({ ...failed, status: "succeeded", kind: "draft", step: null })).toBeUndefined();
+    expect(retryOf({ ...failed, kind: "unknown", step: null })).toBeUndefined();
   });
 });
 
