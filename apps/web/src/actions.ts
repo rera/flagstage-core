@@ -702,6 +702,7 @@ export async function saveImporterSettingsAction(formData: FormData) {
   const importTaskCpu = optionalNumber("importTaskCpu");
   const importTaskMemory = optionalNumber("importTaskMemory");
   const idleSeconds = optionalNumber("importRenderIdleSeconds");
+  const hostInterval = optionalNumber("hostIntervalMs");
   const sized = importTaskCpu !== null || importTaskMemory !== null;
   if (
     sized &&
@@ -716,6 +717,7 @@ export async function saveImporterSettingsAction(formData: FormData) {
       decisionModel: { provider: "bedrock", modelId },
       maxPages,
       maxAssets,
+      hostIntervalMs: hostInterval,
       importTaskCpu,
       importTaskMemory,
       importRenderConcurrency: optionalNumber("importRenderConcurrency"),

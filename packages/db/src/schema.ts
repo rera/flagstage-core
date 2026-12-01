@@ -50,6 +50,7 @@ export const importerSettings = pgTable("importer_settings", {
   importTaskMemory: integer("import_task_memory"),
   importRenderConcurrency: integer("import_render_concurrency"),
   importRenderIdleMs: integer("import_render_idle_ms"),
+  hostIntervalMs: integer("host_interval_ms"),
   updatedAt: ts("updated_at").notNull().defaultNow(),
   updatedBy: text("updated_by")
 });

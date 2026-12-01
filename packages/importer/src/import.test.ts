@@ -9,8 +9,9 @@ import { fileURLToPath } from "node:url";
 import { PGlite } from "@electric-sql/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
+import { failureLogger } from "@flagstage/config";
 import { updateImporterSettings, type Principal } from "@flagstage/core";
 import { account, importRun, leadForm, site, siteRedirect, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
@@ -86,7 +87,8 @@ async function applyMigrations(client: PGlite) {
     "0005_importer_settings.sql",
     "0007_snapshot_bytes.sql",
     "0008_import_caps.sql",
-    "0013_import_task_sizing.sql"
+    "0013_import_task_sizing.sql",
+    "0018_import_host_interval.sql"
   ]) {
     const sqlText = readFileSync(join(root, file), "utf8");
     for (const statement of sqlText.split("--> statement-breakpoint")) {
@@ -846,11 +848,13 @@ describe("site import", () => {
     await client.close();
   });
 
-  it("hands the pause between requests to the importer, and leaves it to the importer by default", async () => {
+  it("hands the stored pause between requests to the importer, 200 when none is stored, and lets the run override it", async () => {
     const client = new PGlite();
     await applyMigrations(client);
     const db = drizzle(client, { schema: fullSchema }) as unknown as Database;
     const seen: Array<number | undefined> = [];
+    const log = failureLogger("import-test");
+    const logged = vi.spyOn(log, "info");
     const store = memoryStore();
     registerImporter({
       id: "interval-probe",
@@ -885,18 +889,23 @@ describe("site import", () => {
       sourceUrl: "https://example.test",
       status: "importing"
     });
-    for (const [id, hostIntervalMs] of [
-      ["run-pace-default", undefined],
-      ["run-pace-zero", 0],
-      ["run-pace-slow", 1500]
+    for (const [id, hostIntervalMs, stored] of [
+      ["run-pace-default", undefined, undefined],
+      ["run-pace-stored", undefined, 750],
+      ["run-pace-stored-zero", undefined, 0],
+      ["run-pace-zero", 0, 750],
+      ["run-pace-slow", 1500, 750]
     ] as const) {
+      if (stored !== undefined) {
+        await updateImporterSettings(db, admin, { hostIntervalMs: stored });
+      }
       await db.insert(importRun).values({
         id,
         siteId: "site-pace",
         sourceUrl: "https://example.test",
         status: "queued"
       });
-      const stored = await runImport({
+      const finished = await runImport({
         db,
         store,
         siteId: "site-pace",
@@ -905,11 +914,22 @@ describe("site import", () => {
         appOrigin: "[REDACTED]",
         caps: { maxDepth: 4 },
         source: "interval-probe",
+        log,
         ...(hostIntervalMs === undefined ? {} : { hostIntervalMs })
       });
-      expect(stored.snapshotId).toBeTruthy();
+      expect(finished.snapshotId).toBeTruthy();
     }
-    expect(seen).toEqual([undefined, 0, 1500]);
+    expect(seen).toEqual([200, 750, 0, 0, 1500]);
+    const capsLines = logged.mock.calls
+      .filter(([, message]) => message === "import caps")
+      .map(([fields]) => fields as { hostIntervalMs: number; hostIntervalFrom: string });
+    expect(capsLines.map((line) => [line.hostIntervalMs, line.hostIntervalFrom])).toEqual([
+      [200, "settings"],
+      [750, "settings"],
+      [0, "settings"],
+      [0, "override"],
+      [1500, "override"]
+    ]);
     await client.close();
   });
 });

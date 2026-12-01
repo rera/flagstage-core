@@ -2,12 +2,7 @@ import { buildAgentEnv, postMessage, skillsDirectory, subprocessRunner } from "@
 import { emitFailure, failureLogger, loadConfig, type ImporterSettings } from "@flagstage/config";
 import { getImporterSettings } from "@flagstage/core";
 import { getDb, importRun } from "@flagstage/db";
-import {
-  capOverridesFromConfig,
-  hostIntervalFromConfig,
-  renderOptionsFromConfig,
-  runImport
-} from "@flagstage/importer";
+import { capOverridesFromConfig, renderOptionsFromConfig, runImport } from "@flagstage/importer";
 import { invalidateLive } from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
 import { eq } from "drizzle-orm";
@@ -133,7 +128,6 @@ export async function startImport(job: ImportJob) {
     secretKey: config.BETTER_AUTH_SECRET,
     caps: { maxDepth: config.IMPORT_MAX_DEPTH },
     capOverrides: capOverridesFromConfig(config),
-    hostIntervalMs: hostIntervalFromConfig(config),
     render: renderOptionsFromConfig(config)
   }).catch((error: unknown) => {
     emitFailure(

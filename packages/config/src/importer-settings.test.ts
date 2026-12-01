@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  DEFAULT_IMPORT_HOST_INTERVAL_MS,
   defaultImporterSettings,
+  effectiveHostIntervalMs,
   FARGATE_TASK_SIZES,
   importerSettingsPatchSchema,
   importerSettingsSchema,
@@ -47,6 +49,30 @@ describe("import task size", () => {
     for (const size of FARGATE_TASK_SIZES) {
       expect([...size.memory].sort((a, b) => a - b)).toEqual(size.memory);
     }
+  });
+});
+
+describe("host interval", () => {
+  it("is unset by default, which means 200 ms in code", () => {
+    expect(DEFAULT_IMPORT_HOST_INTERVAL_MS).toBe(200);
+    expect(defaultImporterSettings().hostIntervalMs).toBeNull();
+    expect(effectiveHostIntervalMs(defaultImporterSettings())).toBe(200);
+    expect(effectiveHostIntervalMs({ hostIntervalMs: 0 })).toBe(0);
+    expect(effectiveHostIntervalMs({ hostIntervalMs: 1500 })).toBe(1500);
+  });
+
+  it("takes a whole number of milliseconds from 0 to 60000", () => {
+    for (const value of [null, 0, 1, 200, 60_000])
+      expect(valid({ hostIntervalMs: value })).toBe(true);
+    for (const value of [-1, 60_001, 1.5, Number.NaN, "200"]) {
+      expect(valid({ hostIntervalMs: value })).toBe(false);
+    }
+  });
+
+  it("is a field a patch can set on its own, or clear with null", () => {
+    expect(importerSettingsPatchSchema.safeParse({ hostIntervalMs: 0 }).success).toBe(true);
+    expect(importerSettingsPatchSchema.safeParse({ hostIntervalMs: null }).success).toBe(true);
+    expect(importerSettingsPatchSchema.safeParse({ hostIntervalMs: 60_001 }).success).toBe(false);
   });
 });
 

@@ -29,11 +29,19 @@ export const MAX_IMPORT_MAX_PAGES = 1_000_000;
 /** Largest asset cap an import may use, from Admin settings, the environment, or the CLI. */
 export const MAX_IMPORT_MAX_ASSETS = 10_000_000;
 
-/** Milliseconds the public crawler leaves between two requests to the site it imports. */
+/**
+ * Milliseconds the importer leaves between two requests to the site it imports,
+ * across all of its workers. 200 is at most 5 requests a second.
+ */
 export const DEFAULT_IMPORT_HOST_INTERVAL_MS = 200;
 
-/** Longest interval `IMPORT_HOST_INTERVAL_MS` accepts. Zero turns the pacing off. */
+/** Longest interval an import may use. Zero turns the pacing off. */
 export const MAX_IMPORT_HOST_INTERVAL_MS = 60_000;
+
+/** The pause an import uses: the stored setting, or 200 when none is stored. */
+export function effectiveHostIntervalMs(settings: { hostIntervalMs: number | null }): number {
+  return settings.hostIntervalMs ?? DEFAULT_IMPORT_HOST_INTERVAL_MS;
+}
 
 /** Largest render concurrency the importer honors. Matches the browser renderer's own clamp. */
 export const MAX_IMPORT_RENDER_CONCURRENCY = 16;
@@ -75,6 +83,7 @@ export const decisionModelSchema = z
   .strict();
 
 /**
+ * `null` on `hostIntervalMs` means the code default, `DEFAULT_IMPORT_HOST_INTERVAL_MS`.
  * `null` on the four import task settings means the deployment's own value:
  * the task definition's size, and `IMPORT_RENDER_CONCURRENCY` and
  * `IMPORT_RENDER_TIMEOUT_MS` on the task. They are RunTask overrides, so they
@@ -88,6 +97,7 @@ const importerSettingsFields = z
     maxPages: z.number().int().positive().max(MAX_IMPORT_MAX_PAGES),
     maxAssets: z.number().int().positive().max(MAX_IMPORT_MAX_ASSETS),
     disabledImporters: z.array(z.string().trim().min(1).max(64)).max(64),
+    hostIntervalMs: z.number().int().min(0).max(MAX_IMPORT_HOST_INTERVAL_MS).nullable(),
     importTaskCpu: z.number().int().nullable(),
     importTaskMemory: z.number().int().nullable(),
     importRenderConcurrency: z.number().int().min(1).max(MAX_IMPORT_RENDER_CONCURRENCY).nullable(),
@@ -136,6 +146,7 @@ export function defaultImporterSettings(): ImporterSettings {
     maxPages: DEFAULT_IMPORT_MAX_PAGES,
     maxAssets: DEFAULT_IMPORT_MAX_ASSETS,
     disabledImporters: [],
+    hostIntervalMs: null,
     importTaskCpu: null,
     importTaskMemory: null,
     importRenderConcurrency: null,

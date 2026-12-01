@@ -7,7 +7,6 @@ type ImportEnvironment = Pick<
   Config,
   | "IMPORT_MAX_PAGES"
   | "IMPORT_MAX_ASSETS"
-  | "IMPORT_HOST_INTERVAL_MS"
   | "IMPORT_RENDER"
   | "IMPORT_RENDER_CONCURRENCY"
   | "IMPORT_RENDER_TIMEOUT_MS"
@@ -36,9 +35,4 @@ export function renderOptionsFromConfig(
     idleTimeoutMs: config.IMPORT_RENDER_TIMEOUT_MS,
     noSandbox: config.IMPORT_RENDER_NO_SANDBOX
   };
-}
-
-/** Milliseconds between two requests to the imported site, from `IMPORT_HOST_INTERVAL_MS`. */
-export function hostIntervalFromConfig(config: ImportEnvironment): number {
-  return config.IMPORT_HOST_INTERVAL_MS;
 }
