@@ -1,4 +1,8 @@
-export type MediaKind = "html" | "css";
+/**
+ * `xml` is an RSS or Atom feed, and `manifest` is a web app manifest. Only
+ * their icons are media.
+ */
+export type MediaKind = "html" | "css" | "xml" | "manifest";
 
 /**
  * Called with each address found in a media context, as the page spells it
@@ -11,7 +15,8 @@ export type MediaVisit = (raw: string) => string | null;
 /**
  * The attributes that load media, by tag. `a href`, `iframe src`, and
  * `script src` are not here: a link to another site is not media, and a
- * script is not a file to copy into the site.
+ * script is not a file to copy into the site. A caller that only rewrites
+ * can ask for `a href` as well, to point a link at a file that was copied.
  */
 const MEDIA_ATTRS: Readonly<Record<string, readonly string[]>> = {
   img: ["src", "srcset", "data-src", "data-srcset", "data-original", "data-lazy-src"],
@@ -124,16 +129,116 @@ export function mapSrcsetUrls(raw: string, visit: MediaVisit): string {
   return mapSrcset(raw, { decode: false }, visit);
 }
 
-/** Every `url()` in CSS, except an `@import`, which names a stylesheet. */
+const IMAGE_SET = /(?:-webkit-)?image-set\(/gi;
+const SET_STRING = new RegExp(
+  String.raw`(${QUOTE})((?:(?!&quot;|&#0*39;|&#x0*27;|&apos;)[^"'\s])+)(${QUOTE})`,
+  "g"
+);
+
+/**
+ * The quoted addresses in each `image-set()`. Its entries are strings or
+ * `url()`s, and `mapCss` takes the `url()` ones, so a string that follows
+ * `url(` is left to it. So is the media type in `type()`.
+ */
+function mapImageSets(css: string, text: Text, visit: MediaVisit): string {
+  let out = "";
+  let at = 0;
+  for (const match of css.matchAll(IMAGE_SET)) {
+    const start = match.index + match[0].length;
+    if (start < at) continue;
+    let depth = 1;
+    let end = start;
+    while (end < css.length && depth > 0) {
+      const char = css[end];
+      if (char === "(") depth += 1;
+      else if (char === ")") depth -= 1;
+      end += 1;
+    }
+    if (depth !== 0) break;
+    const body = css
+      .slice(start, end - 1)
+      .replace(
+        SET_STRING,
+        (whole: string, open: string, url: string, close: string, offset: number, all: string) => {
+          if (/(?:url|type)\(\s*$/i.test(all.slice(Math.max(0, offset - 8), offset))) return whole;
+          const next = single(url, text, visit);
+          return next === null ? whole : `${open}${next}${close}`;
+        }
+      );
+    out += css.slice(at, start) + body;
+    at = end - 1;
+  }
+  return out + css.slice(at);
+}
+
+/** Every `url()` in CSS, except an `@import`, which names a stylesheet, and every address in an `image-set()`. */
 function mapCss(css: string, text: Text, visit: MediaVisit): string {
-  return css.replace(
+  return mapImageSets(css, text, visit).replace(
     CSS_URL,
-    (whole: string, open: string, url: string, close: string, offset: number) => {
-      if (/@import\s*$/i.test(css.slice(Math.max(0, offset - 16), offset))) return whole;
+    (whole: string, open: string, url: string, close: string, offset: number, all: string) => {
+      if (/@import\s*$/i.test(all.slice(Math.max(0, offset - 16), offset))) return whole;
       const next = single(url, text, visit);
       return next === null ? whole : `${open}${next}${close}`;
     }
   );
+}
+
+const CDATA = /^<!\[CDATA\[([\s\S]*)\]\]>$/;
+const FEED_ICON = /(<(icon|logo)(?:\s[^>]*)?>)([\s\S]*?)(<\/\2\s*>)/gi;
+const FEED_IMAGE = /(<image(?=[\s>])[^>]*>)([\s\S]*?)(<\/image\s*>)/gi;
+const FEED_IMAGE_URL = /(<url(?:\s[^>]*)?>)([\s\S]*?)(<\/url\s*>)/gi;
+const PODCAST_IMAGE = /(<itunes:image\b[^>]*?\bhref\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi;
+const MANIFEST_SRC = /("src"\s*:\s*)("(?:[^"\\]|\\.)*")/g;
+
+/** Reads the one text node an element holds, plain or CDATA, with the whitespace around it kept as it was. */
+function mapXmlText(inner: string, visit: MediaVisit): string {
+  const text = inner.trim();
+  if (!text) return inner;
+  const cdata = CDATA.exec(text)?.[1];
+  if (cdata === undefined && text.includes("<")) return inner;
+  const next = single(cdata ?? text, { decode: cdata === undefined }, visit);
+  if (next === null) return inner;
+  const start = inner.length - inner.trimStart().length;
+  const end = inner.trimEnd().length;
+  return `${inner.slice(0, start)}${cdata === undefined ? next : `<![CDATA[${next}]]>`}${inner.slice(end)}`;
+}
+
+/** A feed's own icons: Atom `icon` and `logo`, the `url` of an RSS `image`, and a podcast's `itunes:image`. */
+function mapFeed(xml: string, visit: MediaVisit): string {
+  return xml
+    .replace(
+      FEED_ICON,
+      (_whole: string, open: string, _name: string, inner: string, close: string) =>
+        `${open}${mapXmlText(inner, visit)}${close}`
+    )
+    .replace(
+      FEED_IMAGE,
+      (_whole: string, open: string, inner: string, close: string) =>
+        `${open}${inner.replace(
+          FEED_IMAGE_URL,
+          (_url: string, urlOpen: string, text: string, urlClose: string) =>
+            `${urlOpen}${mapXmlText(text, visit)}${urlClose}`
+        )}${close}`
+    )
+    .replace(PODCAST_IMAGE, (whole: string, open: string, double?: string, quoted?: string) => {
+      const next = single(double ?? quoted ?? "", { decode: true }, visit);
+      return next === null ? whole : `${open}"${next}"`;
+    });
+}
+
+/** The `src` of each icon and screenshot in a web app manifest. */
+function mapManifest(json: string, visit: MediaVisit): string {
+  return json.replace(MANIFEST_SRC, (whole: string, key: string, literal: string) => {
+    let value: unknown;
+    try {
+      value = JSON.parse(literal);
+    } catch {
+      return whole;
+    }
+    const raw = typeof value === "string" ? value.trim() : "";
+    const next = raw ? visit(raw) : null;
+    return next === null ? whole : `${key}${JSON.stringify(next)}`;
+  });
 }
 
 type Attribute = { name: string; value: string; start: number; end: number };
@@ -152,24 +257,29 @@ function attributesOf(text: string): Attribute[] {
   return out;
 }
 
-function mediaAttributes(tag: string, attributes: readonly Attribute[]): ReadonlySet<string> {
+function mediaAttributes(
+  tag: string,
+  attributes: readonly Attribute[],
+  links: boolean
+): ReadonlySet<string> {
   const known = MEDIA_ATTRS[tag];
   if (known) return new Set(known);
   const get = (name: string) => attributes.find((item) => item.name === name)?.value ?? "";
+  if (tag === "a") return links ? new Set(["href"]) : new Set();
   if (tag === "meta") {
     const label = (get("property") || get("name")).trim().toLowerCase();
     return SHARE_IMAGES.has(label) ? new Set(["content"]) : new Set();
   }
   if (tag === "link") {
     const rels = get("rel").toLowerCase().split(/\s+/);
-    return rels.some((rel) => ICON_RELS.has(rel)) ? new Set(["href"]) : new Set();
+    if (rels.some((rel) => ICON_RELS.has(rel))) return new Set(["href"]);
   }
   return new Set();
 }
 
-function mapTag(name: string, attributeText: string, visit: MediaVisit): string {
+function mapTag(name: string, attributeText: string, visit: MediaVisit, links: boolean): string {
   const attributes = attributesOf(attributeText);
-  const media = mediaAttributes(name.toLowerCase(), attributes);
+  const media = mediaAttributes(name.toLowerCase(), attributes, links);
   const html: Text = { decode: true };
   const edits: Array<{ start: number; end: number; text: string }> = [];
   for (const attribute of attributes) {
@@ -195,22 +305,32 @@ function mapTag(name: string, attributeText: string, visit: MediaVisit): string 
 }
 
 /**
- * Walks the places a page, template, or stylesheet loads media from and calls
- * `visit` for each address. In HTML: `img`, `source`, `video`, and `audio`
- * sources, `srcset` and the lazy-loading `data-*` attributes, a video's
- * poster, share images in `meta`, icons in `link`, and `url()` in `style`
- * attributes and `<style>` blocks. In CSS: `url()`. It never visits a link
- * (`a href`) or a script.
+ * Walks the places a page, template, stylesheet, feed, or manifest loads media
+ * from and calls `visit` for each address. In HTML: `img`, `source`, `video`,
+ * and `audio` sources, `srcset` and the lazy-loading `data-*` attributes, a
+ * video's poster, share images and icons in `meta` and `link`, and `url()` in
+ * `style` attributes and `<style>` blocks. In CSS: `url()` and the addresses in `image-set()`. In a feed: its
+ * icon and logo. In a web app manifest: the `src` of each icon and screenshot.
+ * It never visits a link (`a href`) or a script, unless `links` is set. Set it
+ * only to rewrite, so a link to an image that was copied points at the copy.
  *
  * Returns the text with each address `visit` replaced. Text `visit` did not
  * replace is returned byte for byte.
  */
-export function mapMediaRefs(text: string, kind: MediaKind, visit: MediaVisit): string {
+export function mapMediaRefs(
+  text: string,
+  kind: MediaKind,
+  visit: MediaVisit,
+  options: { links?: boolean } = {}
+): string {
   if (kind === "css") return mapCss(text, { decode: false }, visit);
+  if (kind === "xml") return mapFeed(text, visit);
+  if (kind === "manifest") return mapManifest(text, visit);
+  const links = options.links === true;
   const tagged = text.replace(
     TAG,
     (whole: string, name: string, attributeText: string) =>
-      `<${name}${mapTag(name, attributeText, visit)}>`
+      `<${name}${mapTag(name, attributeText, visit, links)}>`
   );
   return tagged.replace(
     STYLE_BLOCK,

@@ -95,10 +95,12 @@ export {
 } from "./plugin-secrets";
 export {
   MAX_PUBLIC_FETCH_BYTES,
+  PublicFetchTooLarge,
   isPrivateAddress,
   publicAddresses,
   publicFetch,
   type PublicAddress,
   type PublicFetchOptions,
+  type PublicRequest,
   type PublicResponse
 } from "./public-fetch";

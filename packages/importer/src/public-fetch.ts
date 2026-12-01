@@ -1,5 +1,6 @@
 import {
   MAX_PUBLIC_FETCH_BYTES,
+  PublicFetchTooLarge,
   isPrivateAddress,
   publicFetch as guardedFetch,
   type PublicFetchOptions
@@ -8,7 +9,7 @@ import {
 import { CRAWLER_USER_AGENT } from "./discover";
 import type { PageFetch } from "./types";
 
-export { MAX_PUBLIC_FETCH_BYTES, isPrivateAddress };
+export { MAX_PUBLIC_FETCH_BYTES, PublicFetchTooLarge, isPrivateAddress };
 
 export type { PublicFetchOptions };
 
