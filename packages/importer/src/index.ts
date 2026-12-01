@@ -83,6 +83,7 @@ export type {
 export { approveImport, storeImport } from "./persist";
 export { detectImporter, getImporter, listImporters, registerImporter } from "./registry";
 export { runImport } from "./run";
+export { RUN_PROGRESS_INTERVAL_MS, RUN_STALE_MS } from "./run-progress";
 export { isSealed, openSecret, sealSecret } from "./secrets";
 export type {
   CapturedFile,

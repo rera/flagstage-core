@@ -1,6 +1,6 @@
 import { request as httpRequest } from "node:http";
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 const fixture = `http://127.0.0.1:${process.env.E2E_FIXTURE_PORT ?? "3999"}/`;
 const devSitesPort = Number(process.env.DEV_SITES_PORT ?? 8088);

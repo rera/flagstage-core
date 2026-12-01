@@ -4,7 +4,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { emitFailure, failureLogger } from "@flagstage/config";
 import { importRun, site, type Database } from "@flagstage/db";
-import { isSealed } from "@flagstage/importer";
+import { isSealed, RUN_STALE_MS } from "@flagstage/importer";
 
 type RunRow = typeof importRun.$inferSelect;
 
@@ -17,17 +17,37 @@ export const QUEUED_STUCK_MS = 5 * 60_000;
 export type RetryRefusal = "none" | "live" | "unavailable" | "credentials";
 
 export type RetryAssessment =
-  { ok: true; previous: RunRow; stuck: string[] } | { ok: false; reason: RetryRefusal };
+  { ok: true; previous: RunRow; dead: RunRow[] } | { ok: false; reason: RetryRefusal };
 
-function isStuck(run: RunRow, now: number): boolean {
-  return run.status === "queued" && !run.taskArn && now - run.createdAt.getTime() > QUEUED_STUCK_MS;
+/**
+ * A queued or running run that will not finish, judged without asking the task
+ * platform. It has no recorded task, so it is an in-process import or one
+ * whose task never started or was never recorded. A queued run is dead once
+ * it has waited too long for a start. A running run is dead once its row has
+ * gone unwritten for longer than a running import ever goes (it writes
+ * progress or a heartbeat every few seconds).
+ */
+function isDead(run: RunRow, now: number): boolean {
+  if (run.taskArn) return false;
+  if (run.status === "queued") return now - run.createdAt.getTime() > QUEUED_STUCK_MS;
+  if (run.status === "running") return now - run.updatedAt.getTime() > RUN_STALE_MS;
+  return false;
 }
 
 /** A queued or running import that may still finish, so another one must not start. */
 export function hasLiveRun(runs: RunRow[], now: number): boolean {
   return runs.some(
-    (run) => (run.status === "queued" || run.status === "running") && !isStuck(run, now)
+    (run) => (run.status === "queued" || run.status === "running") && !isDead(run, now)
   );
+}
+
+/**
+ * The run whose captured files the next run continues from: the one the
+ * previous run was itself continuing, or else the previous run.
+ */
+function captureRunOf(previous: RunRow): string {
+  const inherited = (previous.options as { captureRun?: unknown } | null)?.captureRun;
+  return typeof inherited === "string" && inherited ? inherited : previous.id;
 }
 
 function sealedSecretCount(options: unknown): number {
@@ -59,7 +79,7 @@ export function assessRetry(input: {
   const latest = ordered.at(-1);
   if (!latest || !(input.sourceUrl || latest.sourceUrl)) return { ok: false, reason: "none" };
   if (hasLiveRun(ordered, now)) return { ok: false, reason: "live" };
-  if (latest.status !== "failed" && !isStuck(latest, now))
+  if (latest.status !== "failed" && !isDead(latest, now))
     return { ok: false, reason: "unavailable" };
   const source = (latest.options as { source?: unknown } | null)?.source;
   if (source === "contentful" && sealedSecretCount(latest.options) === 0) {
@@ -68,7 +88,7 @@ export function assessRetry(input: {
   return {
     ok: true,
     previous: latest,
-    stuck: ordered.filter((run) => isStuck(run, now)).map((run) => run.id)
+    dead: ordered.filter((run) => isDead(run, now))
   };
 }
 
@@ -104,24 +124,32 @@ export async function retryImport(input: {
     const runs = await tx.select().from(importRun).where(eq(importRun.siteId, siteId));
     const assessed = assessRetry({ sourceUrl: found.sourceUrl, runs, now });
     if (!assessed.ok) return assessed;
-    if (assessed.stuck.length > 0) {
-      await tx
+    for (const status of ["queued", "running"]) {
+      const ids = assessed.dead.filter((run) => run.status === status).map((run) => run.id);
+      if (ids.length === 0) continue;
+      const failed = await tx
         .update(importRun)
         .set({
           status: "failed",
-          error: "The import never started. It was replaced by a retry.",
+          error:
+            status === "queued"
+              ? "The import never started. It was replaced by a retry."
+              : "The import stopped responding. It was replaced by a retry.",
           updatedAt: new Date(now)
         })
-        .where(inArray(importRun.id, assessed.stuck));
+        .where(and(inArray(importRun.id, ids), eq(importRun.status, status)))
+        .returning({ id: importRun.id });
+      if (failed.length < ids.length) return { ok: false as const, reason: "live" as const };
     }
     const runId = randomUUID();
     const sourceUrl = found.sourceUrl || assessed.previous.sourceUrl;
-    const options = assessed.previous.options;
+    const previousOptions = (assessed.previous.options ?? {}) as Record<string, unknown>;
+    const options = { ...previousOptions, captureRun: captureRunOf(assessed.previous) };
     await tx.insert(importRun).values({ id: runId, siteId, sourceUrl, status: "queued", options });
     await tx
       .update(importRun)
       .set({ options: sql`${importRun.options} - 'secrets'` })
-      .where(inArray(importRun.id, [assessed.previous.id, ...assessed.stuck]));
+      .where(inArray(importRun.id, [assessed.previous.id, ...assessed.dead.map((run) => run.id)]));
     await tx.update(site).set({ status: "importing" }).where(eq(site.id, siteId));
     const source = (options as { source?: unknown } | null)?.source;
     return {

@@ -7,7 +7,7 @@ import { BrandMark, buttonVariants, cn, type BrandMarkKind } from "@flagstage/ui
 
 import { SIDEBAR_COOKIE } from "./account-cookie";
 import { ownerChoicesAction } from "./actions";
-import { ContextSwitcher, type SwitcherAccount } from "./context-switcher";
+import { ContextSwitcher, scopeLabel, type SwitcherAccount } from "./context-switcher";
 import { NavIcon } from "./nav-icon";
 import { NewSiteDialog } from "./new-site-dialog";
 import { SidebarBrand } from "./sidebar-brand";
@@ -227,7 +227,7 @@ export function AppShell({
   const rail = collapsed && !open;
   const mark: BrandMarkKind = logoSrc ? "logo" : (markInitial ?? "flagstage");
   const close = () => setOpen(false);
-  const siteLabel = currentSite?.name ?? (current ? "All sites" : "");
+  const siteLabel = scopeLabel(current, currentSite);
   async function startNewSite(account: ShellAccount) {
     close();
     const people = await ownerChoicesAction(account.id).catch(() => []);
@@ -279,7 +279,9 @@ export function AppShell({
           ) : current ? (
             <div className="rounded-[10px] border border-border px-3 py-2 leading-tight">
               <p className="truncate text-xs text-muted-foreground">{current.name}</p>
-              <p className="mt-0.5 truncate text-sm font-semibold">{siteLabel}</p>
+              {siteLabel ? (
+                <p className="mt-0.5 truncate text-sm font-semibold">{siteLabel}</p>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -423,7 +425,9 @@ export function AppShell({
             {adminMode
               ? "Platform admin"
               : current
-                ? `${accounts.length >= 2 || admin ? `${current.name} › ` : ""}${siteLabel}`
+                ? [accounts.length >= 2 || admin ? current.name : "", siteLabel]
+                    .filter(Boolean)
+                    .join(" › ") || current.name
                 : showName
                   ? name
                   : ""}

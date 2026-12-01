@@ -31,7 +31,7 @@ export type ImportOptions = {
   urls?: readonly string[];
   /** Stream each captured file here instead of keeping every body on the result. */
   store?: BlobStore;
-  /** Key prefix for streamed files and `progress.json`. Resume reads this prefix. */
+  /** Key prefix for streamed files and progress segments. Resume reads this prefix. */
   capturePrefix?: string;
   fetchPage?: PageFetch;
   /**

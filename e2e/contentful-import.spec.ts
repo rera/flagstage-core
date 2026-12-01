@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./test";
 
 const published = `http://127.0.0.1:${process.env.E2E_CONTENTFUL_SITE_PORT ?? "4003"}/`;
 const token = process.env.E2E_CONTENTFUL_TOKEN ?? "e2e-contentful-token";
