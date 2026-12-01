@@ -40,14 +40,19 @@ export {
   PUBLISH_KINDS,
   PUBLISH_PLAN,
   PUBLISH_STALE_MS,
+  PublishAborted,
   PublishFailure,
+  activePublishRun,
   createStepRunner,
+  displayedSiteStatus,
   enqueuePublish,
   executePublishRun,
   failStalePublishRuns,
   finishPublishRun,
   isActivePublish,
+  isStaleGoLive,
   latestPublishRun,
+  readActivePublishRun,
   untimedSteps
 } from "./run";
 export type {

@@ -248,6 +248,7 @@
   "publish.changed": "The site changed while you were publishing. Reload and try again.",
   "publish.blocked": "The publish checks stopped this publish. The notes on the edit page say what to fix.",
   "publish.busy": "Another publish is already running for this site. It will finish on its own.",
+  "publish.alreadyLive": "A different version of this site is already live, so Go live was not applied. What is live now is shown below.",
   "publish.retry": "Retry",
   "publish.reviewChecks": "Review the checks"
 }

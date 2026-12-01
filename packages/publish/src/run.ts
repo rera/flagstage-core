@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { and, desc, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, sql } from "drizzle-orm";
 
 import type { Database } from "@flagstage/db";
 import { publishRun, site } from "@flagstage/db";
@@ -73,6 +73,18 @@ export type PublishRunRow = typeof publishRun.$inferSelect;
 export const PUBLISH_STALE_MS = 2 * 60_000;
 export const PUBLISH_HEARTBEAT_MS = 15_000;
 
+/**
+ * Thrown between phases when the run was ended from outside, because its
+ * heartbeat went stale and the run was failed. The work stops at the next phase
+ * so it cannot overlap the run that replaces it.
+ */
+export class PublishAborted extends Error {
+  constructor() {
+    super("The publish run was ended before it finished.");
+    this.name = "PublishAborted";
+  }
+}
+
 export const PUBLISH_INTERRUPTED =
   "The publish was interrupted before it finished. Nothing is lost, so you can try again.";
 
@@ -104,6 +116,8 @@ export const untimedSteps: StepRunner = (_step, work) => work();
 export function createStepRunner(input: {
   context: Record<string, unknown>;
   log: PublishLog;
+  /** Runs before each phase starts. A throw stops the publish without running the phase. */
+  guard?: (step: PublishStepName) => Promise<void>;
   onStart?: (step: PublishStepName) => Promise<void>;
   onFinish?: (step: PublishStepName, ms: number) => Promise<void>;
   now?: () => number;
@@ -118,6 +132,7 @@ export function createStepRunner(input: {
     }
   };
   return async <T>(step: PublishStepName, work: () => Promise<T>): Promise<T> => {
+    await input.guard?.(step);
     const frame = { nestedMs: 0 };
     open.push(frame);
     const started = now();
@@ -145,7 +160,8 @@ export function createStepRunner(input: {
 }
 
 export type EnqueueOutcome =
-  { ok: true; runId: string; coalesced: boolean } | { ok: false; reason: "missing" | "busy" };
+  | { ok: true; runId: string; coalesced: boolean }
+  | { ok: false; reason: "missing" | "busy" | "live" };
 
 function sameInput(left: unknown, right: PublishInput): boolean {
   const read = (value: unknown) => {
@@ -163,42 +179,79 @@ function sameInput(left: unknown, right: PublishInput): boolean {
 const unfinishedFirstPublishStatus = sql<string>`case when ${site.currentSnapshotId} is null then 'preview' else 'live' end`;
 
 /**
- * Fail the site's queued or running publishes that stopped beating. The web
- * process that ran one restarted or died, so the run will not finish on its own.
- * A site that was waiting on the first publish goes back to its draft, or is
- * live when the run died after the switch. Returns how many runs it failed.
+ * Fail the queued or running publishes that stopped beating, for one site or,
+ * with no site, for every site. The web process that ran one restarted or died,
+ * so the run will not finish on its own. A site that was waiting on the first
+ * publish goes back to its draft, or is live when the run died after the
+ * switch. The runs and the site change in one statement, so a reader that sees
+ * a run failed never sees its site still publishing, however many requests
+ * reap at once. Returns how many runs this call failed.
  */
 export async function failStalePublishRuns(
   db: Database,
-  siteId: string,
+  siteId?: string,
   now = Date.now()
 ): Promise<number> {
-  const failed = await db
-    .update(publishRun)
-    .set({ status: "failed", error: PUBLISH_INTERRUPTED, finishedAt: new Date(now) })
-    .where(
-      and(
-        eq(publishRun.siteId, siteId),
-        inArray(publishRun.status, ["queued", "running"]),
-        lt(publishRun.updatedAt, new Date(now - PUBLISH_STALE_MS))
-      )
+  const result = await db.execute<{ failed: number }>(sql`
+    with failed as (
+      update publish_run
+      set status = 'failed', error = ${PUBLISH_INTERRUPTED}, finished_at = ${new Date(now).toISOString()}
+      where status in ('queued', 'running')
+        and updated_at < ${new Date(now - PUBLISH_STALE_MS).toISOString()}
+        and (${siteId ?? null}::text is null or site_id = ${siteId ?? null})
+      returning site_id
+    ), settled as (
+      update site
+      set status = case when current_snapshot_id is null then 'preview' else 'live' end
+      where status = 'publishing' and id in (select site_id from failed)
     )
-    .returning({ id: publishRun.id });
-  if (failed.length > 0) {
-    await db
-      .update(site)
-      .set({ status: unfinishedFirstPublishStatus })
-      .where(and(eq(site.id, siteId), eq(site.status, "publishing")));
-  }
-  return failed.length;
+    select count(*)::int as failed from failed
+  `);
+  return Number(result.rows[0]?.failed ?? 0);
+}
+
+/** The site's queued or running publish. Nothing is reaped, so it takes no run locks. */
+export async function readActivePublishRun(
+  db: Database,
+  siteId: string
+): Promise<PublishRunRow | undefined> {
+  const active = await db
+    .select()
+    .from(publishRun)
+    .where(and(eq(publishRun.siteId, siteId), inArray(publishRun.status, ["queued", "running"])))
+    .limit(1);
+  return active[0];
+}
+
+/** The site's queued or running publish, after failing the ones whose process is gone. */
+export async function activePublishRun(
+  db: Database,
+  siteId: string,
+  now = Date.now()
+): Promise<PublishRunRow | undefined> {
+  await failStalePublishRuns(db, siteId, now);
+  return readActivePublishRun(db, siteId);
+}
+
+/**
+ * A go-live from a page that was opened before the site went live. It would
+ * publish the import snapshot over whatever the site has published since. Going
+ * live again with the version that is already live is allowed: it is how a
+ * first publish that failed after the switch is retried.
+ */
+export function isStaleGoLive(
+  currentSnapshotId: string | null | undefined,
+  snapshotId: string | undefined
+): boolean {
+  return Boolean(currentSnapshotId) && currentSnapshotId !== snapshotId;
 }
 
 /**
  * Record that a site should be published. Nothing is published here, so the
  * request that calls it can return at once.
  *
- * The site row is locked while the runs are read and the new one is written,
- * and the table allows one queued or running run per site. A second click for
+ * Dead runs are failed first, then the site row is locked while the runs are
+ * read and the new one is written, and the table allows one queued or running run per site. A second click for
  * the same publish gets the run that is already going (`coalesced`). A
  * different publish while one is going is refused as `busy`. A first publish
  * puts the site in `publishing` until the run ends.
@@ -214,6 +267,9 @@ export async function enqueuePublish(input: {
   const now = input.now ?? Date.now();
   const payload = input.input ?? {};
   return input.db.transaction(async (tx) => {
+    // Reaping locks the run rows and then the site row, so this transaction takes its locks in
+    // that order too. Locking the site first would deadlock with a reap in another request.
+    await failStalePublishRuns(tx as unknown as Database, input.siteId, now);
     const rows = await tx
       .select()
       .from(site)
@@ -222,19 +278,15 @@ export async function enqueuePublish(input: {
       .limit(1);
     const found = rows[0];
     if (!found) return { ok: false as const, reason: "missing" as const };
-    await failStalePublishRuns(tx as unknown as Database, input.siteId, now);
-    const active = await tx
-      .select()
-      .from(publishRun)
-      .where(
-        and(eq(publishRun.siteId, input.siteId), inArray(publishRun.status, ["queued", "running"]))
-      )
-      .limit(1);
-    if (active[0]) {
-      if (active[0].kind === input.kind && sameInput(active[0].input, payload)) {
-        return { ok: true as const, runId: active[0].id, coalesced: true };
+    const active = await readActivePublishRun(tx as unknown as Database, input.siteId);
+    if (active) {
+      if (active.kind === input.kind && sameInput(active.input, payload)) {
+        return { ok: true as const, runId: active.id, coalesced: true };
       }
       return { ok: false as const, reason: "busy" as const };
+    }
+    if (input.kind === "go-live" && isStaleGoLive(found.currentSnapshotId, payload.snapshotId)) {
+      return { ok: false as const, reason: "live" as const };
     }
     const runId = randomUUID();
     await tx.insert(publishRun).values({
@@ -248,7 +300,6 @@ export async function enqueuePublish(input: {
       updatedAt: new Date(now)
     });
     if (input.kind === "go-live") {
-      // Read the status in the update: reaping a stale run above may have just changed it.
       await tx
         .update(site)
         .set({ status: "publishing" })
@@ -267,6 +318,16 @@ export async function beginPublishRun(db: Database, runId: string): Promise<bool
     .where(and(eq(publishRun.id, runId), eq(publishRun.status, "queued")))
     .returning({ id: publishRun.id });
   return started.length > 0;
+}
+
+/** False once the run was ended from outside, such as failed as stale. */
+export async function isPublishRunRunning(db: Database, runId: string): Promise<boolean> {
+  const rows = await db
+    .select({ status: publishRun.status })
+    .from(publishRun)
+    .where(eq(publishRun.id, runId))
+    .limit(1);
+  return rows[0]?.status === "running";
 }
 
 export async function heartbeatPublishRun(db: Database, runId: string): Promise<void> {
@@ -347,6 +408,20 @@ export async function latestPublishRun(
   return rows[0];
 }
 
+/**
+ * The status to show for a site, given its latest publish run. A site that
+ * says `publishing` while no run is active is one whose dead run was failed by
+ * another request after this one read the site. That request fixed the row, so
+ * the page shows what the row now holds.
+ */
+export function displayedSiteStatus(
+  found: Pick<typeof site.$inferSelect, "status" | "currentSnapshotId">,
+  latest: Pick<PublishRunRow, "status"> | undefined
+): string {
+  if (found.status !== "publishing" || isActivePublish(latest)) return found.status;
+  return found.currentSnapshotId ? "live" : "preview";
+}
+
 export function isActivePublish(run: Pick<PublishRunRow, "status"> | undefined): boolean {
   return run?.status === "queued" || run?.status === "running";
 }
@@ -363,7 +438,9 @@ export type PublishExecution = {
  * `work` runs, records every phase through the step runner, and ends the run
  * with what `work` returned. Anything `work` throws fails the run. A
  * `PublishFailure` carries its own message. Any other error is logged in full
- * and the run says only which phase stopped.
+ * and the run says only which phase stopped. A run that was failed as stale
+ * while this process kept working stops before its next phase, and its row is
+ * left as the reaper wrote it.
  */
 export async function executePublishRun(input: {
   db: Database;
@@ -384,6 +461,13 @@ export async function executePublishRun(input: {
   const step = createStepRunner({
     context,
     log,
+    guard: async () => {
+      const running = await isPublishRunRunning(db, runId).catch((error: unknown) => {
+        log.warn({ ...context, err: error }, "could not check that the publish is still running");
+        return true;
+      });
+      if (!running) throw new PublishAborted();
+    },
     onStart: async (name) => {
       current = name;
       await setPublishStep(db, runId, name);
@@ -401,6 +485,14 @@ export async function executePublishRun(input: {
   try {
     outcome = await input.work({ run, step });
   } catch (error) {
+    if (error instanceof PublishAborted) {
+      clearInterval(beat);
+      log.warn(
+        { ...context, durationMs: Date.now() - started },
+        "publish stopped: its run was ended while it was working"
+      );
+      return { run, status: "failed" };
+    }
     failure = error;
     outcome = {
       status: "failed",

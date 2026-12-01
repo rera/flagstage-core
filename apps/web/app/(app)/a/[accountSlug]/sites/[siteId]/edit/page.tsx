@@ -4,7 +4,12 @@ import { notFound } from "next/navigation";
 import type { Brand } from "@flagstage/config";
 import { Alert, BrandMark, Button, Textarea, t } from "@flagstage/ui";
 import { can } from "@flagstage/core";
-import { failStalePublishRuns, isActivePublish, latestPublishRun } from "@flagstage/publish";
+import {
+  displayedSiteStatus,
+  failStalePublishRuns,
+  isActivePublish,
+  latestPublishRun
+} from "@flagstage/publish";
 import { changeRequest, importRun, message, site, snapshot, thread } from "@flagstage/db";
 
 import {
@@ -95,11 +100,9 @@ export default async function SitePage({
     notFound();
   }
   const db = database();
-  const found =
-    (await failStalePublishRuns(db, siteId)) > 0 && loaded.status === "publishing"
-      ? { ...loaded, status: loaded.currentSnapshotId ? "live" : "preview" }
-      : loaded;
+  await failStalePublishRuns(db, siteId);
   const publishRun = await latestPublishRun(db, siteId);
+  const found = { ...loaded, status: displayedSiteStatus(loaded, publishRun) };
   const publishing = isActivePublish(publishRun);
   // The buttons stay, disabled, until the run ends. The switch to the new version comes
   // before the files are copied, so a button that left at the switch would end early.
