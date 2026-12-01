@@ -1,5 +1,9 @@
 import { createServer, type IncomingMessage, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
+import {
+  createServer as createTcpServer,
+  type AddressInfo,
+  type Server as TcpServer
+} from "node:net";
 import { gzipSync } from "node:zlib";
 
 import { afterEach, describe, expect, it } from "vitest";
@@ -184,6 +188,73 @@ describe("the pinned transport", () => {
     expect(moved.headers.get("location")).toBe("/there");
   });
 
+  describe("with a server that misbehaves", () => {
+    let raw: TcpServer | undefined;
+    const sockets = new Set<import("node:net").Socket>();
+    afterEach(async () => {
+      for (const socket of sockets) socket.destroy();
+      sockets.clear();
+      await new Promise((done) => (raw ? raw.close(done) : done(undefined)));
+      raw = undefined;
+    });
+
+    async function listen(onConnection: (socket: import("node:net").Socket) => void) {
+      raw = createTcpServer((socket) => {
+        sockets.add(socket);
+        socket.on("error", () => undefined);
+        onConnection(socket);
+      });
+      await new Promise<void>((done) => raw?.listen(0, "127.0.0.1", done));
+      return (raw.address() as AddressInfo).port;
+    }
+
+    const address = [{ address: "127.0.0.1", family: 4 }];
+    const quick = { connectMs: 1000, headersMs: 100, bodyMs: 100 };
+
+    it.each([101, 600, 999])(
+      "rejects a status of %i instead of throwing out of the request callback",
+      async (status) => {
+        const port = await listen((socket) => {
+          socket.write(`HTTP/1.1 ${status} Odd\r\ncontent-length: 0\r\nconnection: close\r\n\r\n`);
+        });
+        const uncaught: unknown[] = [];
+        const record = (error: unknown) => uncaught.push(error);
+        process.on("uncaughtException", record);
+        try {
+          await expect(
+            pinnedFetch(`http://pinned.invalid:${port}/`, { headers: {} }, address, quick)
+          ).rejects.toThrow();
+          await new Promise((done) => setTimeout(done, 20));
+        } finally {
+          process.off("uncaughtException", record);
+        }
+        expect(uncaught).toEqual([]);
+      }
+    );
+
+    it("gives up on a server that accepts and never answers", async () => {
+      const port = await listen(() => undefined);
+      const started = Date.now();
+      await expect(
+        pinnedFetch(`http://pinned.invalid:${port}/`, { headers: {} }, address, quick)
+      ).rejects.toThrow(/timed out/);
+      expect(Date.now() - started).toBeLessThan(2000);
+    });
+
+    it("gives up on a body that stops arriving", async () => {
+      const port = await listen((socket) => {
+        socket.write("HTTP/1.1 200 OK\r\ncontent-length: 100\r\n\r\npartial");
+      });
+      const response = await pinnedFetch(
+        `http://pinned.invalid:${port}/`,
+        { headers: {} },
+        address,
+        quick
+      );
+      await expect(response.arrayBuffer()).rejects.toThrow();
+    });
+  });
+
   it("stops when the request aborts", async () => {
     const { port } = await serve(() => [200, {}, Buffer.from("late")]);
     const controller = new AbortController();
@@ -197,6 +268,27 @@ describe("the pinned transport", () => {
 });
 
 describe("a limit chosen per response", () => {
+  it("closes the body of a response whose declared length is over the limit", async () => {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>(
+      {
+        pull() {
+          /* never produces */
+        },
+        cancel() {
+          cancelled = true;
+        }
+      },
+      { highWaterMark: 0 }
+    );
+    const fetch = async () =>
+      new Response(body, { headers: { "content-length": String(2 * 1024 * 1024) } });
+    await expect(
+      publicFetch({ fetch, resolve, env: {}, maxBytes: 1024 * 1024 })("https://www.example.com/a")
+    ).rejects.toBeInstanceOf(PublicFetchTooLarge);
+    expect(cancelled).toBe(true);
+  });
+
   it("refuses a body from its content type and length before reading any of it", async () => {
     let pulled = false;
     const body = new ReadableStream<Uint8Array>(

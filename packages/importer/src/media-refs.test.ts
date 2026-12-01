@@ -188,25 +188,10 @@ describe("rewriting media references", () => {
 });
 
 describe("preloads", () => {
-  it("reads the href and imagesrcset of an image preload, and the href of a font preload", () => {
-    expect(
-      html(
-        `<link rel="preload" as="image" href="https://a.example/h.png" imagesrcset="https://a.example/h1.png 1x, https://a.example/h2.png 2x" imagesizes="100vw"><link rel="preload" href="https://a.example/f.woff2" as="font" type="font/woff2" crossorigin>`
-      )
-    ).toEqual([
-      "https://a.example/h.png",
-      "https://a.example/h1.png",
-      "https://a.example/h2.png",
-      "https://a.example/f.woff2"
-    ]);
-  });
-
-  it("leaves preloads of scripts and styles, and prefetch, alone", () => {
-    expect(
-      html(
-        `<link rel="preload" as="script" href="https://a.example/a.js"><link rel="preload" as="style" href="https://a.example/a.css"><link rel="prefetch" href="https://a.example/p.png"><link rel="preload" href="https://a.example/n.png">`
-      )
-    ).toEqual([]);
+  it("leaves every preload alone, because the stylesheet or script that uses it is not rewritten", () => {
+    const page = `<link rel="preload" as="image" href="https://a.example/h.png" imagesrcset="https://a.example/h1.png 1x"><link rel="preload" as="font" href="https://a.example/f.woff2" crossorigin>`;
+    expect(html(page)).toEqual([]);
+    expect(mapMediaRefs(page, "html", () => "/m/x", { links: true })).toBe(page);
   });
 });
 
@@ -306,5 +291,18 @@ describe("feeds and manifests", () => {
     expect(mapMediaRefs(manifest, "manifest", swap)).toBe(
       manifest.replace("https://a.example/192.png", "/m/192.png")
     );
+  });
+});
+
+describe("feed text nodes", () => {
+  it("reads a long run of whitespace around an address in linear time", () => {
+    const gap = " ".repeat(10_000);
+    const started = performance.now();
+    const feed = `<feed><icon>${gap}https://a.example/i.png${gap}</icon><logo>${gap}<b/></logo></feed>`;
+    expect(mediaRefsIn(feed, "xml")).toEqual(["https://a.example/i.png"]);
+    expect(
+      mapMediaRefs(feed, "xml", (raw) => (raw.endsWith("i.png") ? "/m/i.png" : null))
+    ).toContain(`<icon>${gap}/m/i.png${gap}</icon>`);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });

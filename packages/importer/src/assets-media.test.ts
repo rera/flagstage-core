@@ -246,19 +246,15 @@ describe("media from any host", () => {
     expect(body(out.result, "index.html")).toBe(page);
   });
 
-  it("copies preloaded images and fonts, image-set entries, and the icons in feeds and manifests, and points lightbox links at the copy", async () => {
+  it("copies image-set entries and the icons in feeds and manifests, and points lightbox links at the copy", async () => {
     const net = network({
-      [M("hero.png")]: image(1, 20),
-      [M("hero-2x.png")]: image(2, 21),
-      [M("face.woff2")]: { body: "wOF2", type: "font/woff2" },
       [M("set.png")]: image(3, 22),
       [M("big.png")]: image(4, 23),
       [M("feed-logo.png")]: image(5, 24),
       [M("app-icon.png")]: image(6, 25)
     });
     const page = [
-      `<link rel="preload" as="image" href="${M("hero.png")}" imagesrcset="${M("hero-2x.png")} 2x">`,
-      `<link rel="preload" as="font" href="${M("face.woff2")}" crossorigin>`,
+      `<link rel="preload" as="image" href="${M("hero.png")}">`,
       `<div style="background:image-set(&quot;${M("set.png")}&quot; 1x)"></div>`,
       `<a href="${M("big.png")}"><img src="${M("big.png")}"></a>`,
       `<a href="${M("never-seen.png")}">not copied</a>`
@@ -274,9 +270,8 @@ describe("media from any host", () => {
       { hosts: [], fetchPage: net.fetchPage, maxAssets: 100 }
     );
     const home = body(out.result, "index.html");
-    expect(home).toContain(`href="/${hostedPath(M("hero.png"), "image/png")}"`);
-    expect(home).toContain(`${hostedPath(M("hero-2x.png"), "image/png")} 2x`);
-    expect(home).toContain(`href="/${hostedPath(M("face.woff2"), "font/woff2")}"`);
+    expect(home).toContain(`<link rel="preload" as="image" href="${M("hero.png")}">`);
+    expect(net.requests).not.toContain(M("hero.png"));
     expect(home).toContain(`&quot;/${hostedPath(M("set.png"), "image/png")}&quot; 1x`);
     expect(home).toContain(`<a href="/${hostedPath(M("big.png"), "image/png")}"><img`);
     expect(home).toContain(`<a href="${M("never-seen.png")}">`);

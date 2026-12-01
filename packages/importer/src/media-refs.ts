@@ -25,7 +25,7 @@ const MEDIA_ATTRS: Readonly<Record<string, readonly string[]>> = {
   audio: ["src", "data-src"]
 };
 
-const SRCSET_ATTRS = new Set(["srcset", "data-srcset", "imagesrcset"]);
+const SRCSET_ATTRS = new Set(["srcset", "data-srcset"]);
 
 const SHARE_IMAGES = new Set([
   "og:image",
@@ -36,7 +36,6 @@ const SHARE_IMAGES = new Set([
 ]);
 
 const ICON_RELS = new Set(["icon", "apple-touch-icon", "apple-touch-icon-precomposed"]);
-const PRELOAD_MEDIA = new Set(["image", "font", "video", "audio"]);
 
 const TAG = /<([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^'">])*)>/g;
 const ATTR = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>`=]+)))?/g;
@@ -184,28 +183,24 @@ function mapCss(css: string, text: Text, visit: MediaVisit): string {
   );
 }
 
-const XML_TEXT = /^(\s*)(?:<!\[CDATA\[([\s\S]*?)\]\]>|([^<]*?))(\s*)$/;
+const CDATA = /^<!\[CDATA\[([\s\S]*)\]\]>$/;
 const FEED_ICON = /(<(icon|logo)(?:\s[^>]*)?>)([\s\S]*?)(<\/\2\s*>)/gi;
 const FEED_IMAGE = /(<image(?=[\s>])[^>]*>)([\s\S]*?)(<\/image\s*>)/gi;
 const FEED_IMAGE_URL = /(<url(?:\s[^>]*)?>)([\s\S]*?)(<\/url\s*>)/gi;
 const PODCAST_IMAGE = /(<itunes:image\b[^>]*?\bhref\s*=\s*)(?:"([^"]*)"|'([^']*)')/gi;
 const MANIFEST_SRC = /("src"\s*:\s*)("(?:[^"\\]|\\.)*")/g;
 
+/** Reads the one text node an element holds, plain or CDATA, with the whitespace around it kept as it was. */
 function mapXmlText(inner: string, visit: MediaVisit): string {
-  return inner.replace(
-    XML_TEXT,
-    (
-      whole: string,
-      lead: string,
-      cdata: string | undefined,
-      plain: string | undefined,
-      trail: string
-    ) => {
-      const next = single(cdata ?? plain ?? "", { decode: cdata === undefined }, visit);
-      if (next === null) return whole;
-      return cdata === undefined ? `${lead}${next}${trail}` : `${lead}<![CDATA[${next}]]>${trail}`;
-    }
-  );
+  const text = inner.trim();
+  if (!text) return inner;
+  const cdata = CDATA.exec(text)?.[1];
+  if (cdata === undefined && text.includes("<")) return inner;
+  const next = single(cdata ?? text, { decode: cdata === undefined }, visit);
+  if (next === null) return inner;
+  const start = inner.length - inner.trimStart().length;
+  const end = inner.trimEnd().length;
+  return `${inner.slice(0, start)}${cdata === undefined ? next : `<![CDATA[${next}]]>`}${inner.slice(end)}`;
 }
 
 /** A feed's own icons: Atom `icon` and `logo`, the `url` of an RSS `image`, and a podcast's `itunes:image`. */
@@ -278,9 +273,6 @@ function mediaAttributes(
   if (tag === "link") {
     const rels = get("rel").toLowerCase().split(/\s+/);
     if (rels.some((rel) => ICON_RELS.has(rel))) return new Set(["href"]);
-    if (rels.includes("preload") && PRELOAD_MEDIA.has(get("as").trim().toLowerCase())) {
-      return new Set(["href", "imagesrcset"]);
-    }
   }
   return new Set();
 }
@@ -316,9 +308,8 @@ function mapTag(name: string, attributeText: string, visit: MediaVisit, links: b
  * Walks the places a page, template, stylesheet, feed, or manifest loads media
  * from and calls `visit` for each address. In HTML: `img`, `source`, `video`,
  * and `audio` sources, `srcset` and the lazy-loading `data-*` attributes, a
- * video's poster, share images in `meta`, icons and image, font, video, and
- * audio preloads in `link`, and `url()` in `style` attributes and `<style>`
- * blocks. In CSS: `url()` and the addresses in `image-set()`. In a feed: its
+ * video's poster, share images and icons in `meta` and `link`, and `url()` in
+ * `style` attributes and `<style>` blocks. In CSS: `url()` and the addresses in `image-set()`. In a feed: its
  * icon and logo. In a web app manifest: the `src` of each icon and screenshot.
  * It never visits a link (`a href`) or a script, unless `links` is set. Set it
  * only to rewrite, so a link to an image that was copied points at the copy.

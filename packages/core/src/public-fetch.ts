@@ -111,7 +111,10 @@ function megabytes(bytes: number): string {
 async function responseBody(response: Response, limit: number): Promise<Uint8Array> {
   const tooLarge = () => new PublicFetchTooLarge(limit);
   const length = response.headers.get("content-length");
-  if (length && /^\d+$/.test(length) && Number(length) > limit) throw tooLarge();
+  if (length && /^\d+$/.test(length) && Number(length) > limit) {
+    await response.body?.cancel().catch(() => undefined);
+    throw tooLarge();
+  }
   if (!response.body) return new Uint8Array();
   const chunks: Uint8Array[] = [];
   let total = 0;
@@ -178,26 +181,42 @@ const DECODERS: Readonly<Record<string, () => Transform>> = {
   br: createBrotliDecompress
 };
 
+/** How long a request may take to connect, to answer with headers, and to go quiet while its body arrives. */
+export type PinnedTimeouts = { connectMs: number; headersMs: number; bodyMs: number };
+
+/** The limits the global `fetch` applies: 10 seconds to connect, 300 each for headers and an idle body. */
+const DEFAULT_TIMEOUTS: PinnedTimeouts = { connectMs: 10_000, headersMs: 300_000, bodyMs: 300_000 };
+
 /**
  * Sends a request over a connection to one of `addresses`. The host name still
  * goes to the server, as the Host header and for TLS, but it is never looked up
  * again, so a name that answers the check with a public address and the
- * connection with a private one gets nothing.
+ * connection with a private one gets nothing. A server that does not connect,
+ * answer, or keep sending in time is given up on, whether or not the caller
+ * set a timeout.
  */
 export function pinnedFetch(
   url: string,
   init: RequestInit,
-  addresses: readonly PublicAddress[]
+  addresses: readonly PublicAddress[],
+  timeouts: PinnedTimeouts = DEFAULT_TIMEOUTS
 ): Promise<Response> {
   return new Promise((resolve, reject) => {
     const target = new URL(url);
-    const send = target.protocol === "https:" ? httpsRequest : httpRequest;
+    const secure = target.protocol === "https:";
+    const send = secure ? httpsRequest : httpRequest;
     const pinned: LookupFunction = (_host, options, callback) => {
       const found = addresses.map((item) => ({ address: item.address, family: item.family }));
       const first = found[0];
       if (!first) callback(new Error("No address to connect to."), "", 4);
       else if (options.all) callback(null, found);
       else callback(null, first.address, first.family);
+    };
+    let timer: NodeJS.Timeout | undefined;
+    const within = (ms: number, what: string) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => request.destroy(new Error(`${what} timed out.`)), ms);
+      timer.unref();
     };
     const request = send(
       target,
@@ -209,33 +228,56 @@ export function pinnedFetch(
         ...(init.signal ? { signal: init.signal } : {})
       },
       (incoming) => {
-        const status = incoming.statusCode ?? 0;
-        const headers = new Headers();
-        for (const [name, value] of Object.entries(incoming.headers)) {
-          if (Array.isArray(value)) for (const item of value) headers.append(name, item);
-          else if (value !== undefined) headers.set(name, value);
+        clearTimeout(timer);
+        try {
+          const status = incoming.statusCode ?? 0;
+          if (status < 200 || status > 599) {
+            throw new Error(`The server answered with status ${status}.`);
+          }
+          const headers = new Headers();
+          for (const [name, value] of Object.entries(incoming.headers)) {
+            if (Array.isArray(value)) for (const item of value) headers.append(name, item);
+            else if (value !== undefined) headers.set(name, value);
+          }
+          if (status === 204 || status === 205 || status === 304) {
+            incoming.resume();
+            resolve(new Response(null, { status, headers }));
+            return;
+          }
+          incoming.setTimeout(timeouts.bodyMs, () =>
+            incoming.destroy(new Error("The response body timed out."))
+          );
+          let body: Readable = incoming;
+          const decoder = DECODERS[(headers.get("content-encoding") ?? "").trim().toLowerCase()];
+          if (decoder) {
+            body = pipeline(incoming, decoder(), () => undefined);
+            headers.delete("content-encoding");
+            headers.delete("content-length");
+          }
+          resolve(
+            new Response(Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>, {
+              status,
+              headers
+            })
+          );
+        } catch (error) {
+          incoming.destroy();
+          request.destroy();
+          reject(error);
         }
-        if (status === 204 || status === 205 || status === 304) {
-          incoming.resume();
-          resolve(new Response(null, { status, headers }));
-          return;
-        }
-        let body: Readable = incoming;
-        const decoder = DECODERS[(headers.get("content-encoding") ?? "").trim().toLowerCase()];
-        if (decoder) {
-          body = pipeline(incoming, decoder(), () => undefined);
-          headers.delete("content-encoding");
-          headers.delete("content-length");
-        }
-        resolve(
-          new Response(Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>, {
-            status,
-            headers
-          })
-        );
       }
     );
-    request.on("error", reject);
+    within(timeouts.connectMs, "Connecting");
+    request.on("socket", (socket) => {
+      const connected = () => within(timeouts.headersMs, "Waiting for the response");
+      if (secure) socket.once("secureConnect", connected);
+      else socket.once("connect", connected);
+    });
+    request.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+    request.on("close", () => clearTimeout(timer));
     request.end();
   });
 }
