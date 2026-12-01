@@ -5,6 +5,8 @@ import {
   findHeadOrBodyEnd,
   findLastEndTag,
   headReadEnd,
+  insertAtBodyStart,
+  insertAtHeadStart,
   insertIntoDocument,
   insertIntoHead,
   insertIntoHeadOrCreate
@@ -251,5 +253,53 @@ describe("headReadEnd, for a head that is never closed", () => {
   it("is the implicit end, whatever a comment or script past it says", () => {
     const html = `<head><meta charset=utf-8><div>x</div><!-- </head> --><script>'</head>'</script><p>y</p>`;
     expect(headReadEnd(html)).toBe(html.indexOf("<div>"));
+  });
+});
+
+describe("insertAtHeadStart", () => {
+  it("goes right after the real <head> tag, past attributes, in any case", () => {
+    expect(insertAtHeadStart("<html><head><title>t</title></head><body></body></html>", TAG)).toBe(
+      `<html><head>${TAG}\n<title>t</title></head><body></body></html>`
+    );
+    expect(insertAtHeadStart('<HEAD lang="en" data-x=">"><meta></HEAD>', TAG)).toBe(
+      `<HEAD lang="en" data-x=">">${TAG}\n<meta></HEAD>`
+    );
+  });
+
+  it("is not fooled by a <head> in a comment or script", () => {
+    const html = "<!-- <head> --><head><script>var h = '<head>';</script></head>";
+    expect(insertAtHeadStart(html, TAG)).toBe(
+      `<!-- <head> --><head>${TAG}\n<script>var h = '<head>';</script></head>`
+    );
+  });
+
+  it("is null when the page has no head tag", () => {
+    expect(insertAtHeadStart("<html><body><p>x</p></body></html>", TAG)).toBeNull();
+    expect(insertAtHeadStart("<title>t</title><p>x</p>", TAG)).toBeNull();
+    expect(insertAtHeadStart("<p>x</p><head></head>", TAG)).toBeNull();
+  });
+});
+
+describe("insertAtBodyStart", () => {
+  it("goes right after the <body> tag, whatever its attributes or a comment hold", () => {
+    expect(
+      insertAtBodyStart('<html><head></head><body class="a>b"><p>x</p></body></html>', TAG)
+    ).toBe(`<html><head></head><body class="a>b">${TAG}\n<p>x</p></body></html>`);
+    expect(insertAtBodyStart("<head></head><!-- <body> --><BODY><p>x</p></BODY>", TAG)).toBe(
+      `<head></head><!-- <body> --><BODY>${TAG}\n<p>x</p></BODY>`
+    );
+  });
+
+  it("is where the body begins when the page has no <body> tag", () => {
+    expect(insertAtBodyStart("<html><head></head><p>x</p></html>", TAG)).toBe(
+      `<html><head></head>${TAG}\n<p>x</p></html>`
+    );
+    expect(insertAtBodyStart("<head><title>t</title><p>x</p>", TAG)).toBe(
+      `<head><title>t</title>${TAG}\n<p>x</p>`
+    );
+  });
+
+  it("is null for a fragment with no head or body", () => {
+    expect(insertAtBodyStart("<p>x</p>", TAG)).toBeNull();
   });
 });

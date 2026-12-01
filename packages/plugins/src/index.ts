@@ -48,11 +48,15 @@ export {
   type ParsedOrigin
 } from "./edge";
 export {
+  findBodyStart,
   findHead,
   findHeadOrBodyEnd,
+  findHeadStart,
   headReadEnd,
   findLastEndTag,
   insertAt,
+  insertAtBodyStart,
+  insertAtHeadStart,
   insertIntoDocument,
   insertIntoHead,
   insertIntoHeadOrCreate,
