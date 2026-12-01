@@ -81,6 +81,7 @@ import {
   type StoredObject
 } from "@flagstage/storage";
 
+import { serverCpu } from "./cpus";
 import { rehostAssets } from "../src/assets";
 import { withImportBaseline } from "../src/baseline";
 import { deleteCapture, hydrateCaptured } from "../src/capture";
@@ -1094,7 +1095,7 @@ function runChild(input: {
 
 async function startServer(fixture: Fixture, workdir: string, latencyMs: number) {
   const script = fileURLToPath(import.meta.url);
-  const command = pinned("7", [
+  const command = pinned(serverCpu(), [
     process.execPath,
     "--import",
     "tsx",
