@@ -104,7 +104,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           echo "Version $version, dist-tag $dist_tag, $count packages, auth $AUTH_MODE, dry run: $DRY_RUN"
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v5
         with:
           node-version: 22
