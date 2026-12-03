@@ -105,7 +105,7 @@ jobs:
           echo "Version $version, dist-tag $dist_tag, $count packages, auth $AUTH_MODE, dry run: $DRY_RUN"
 
       - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: pnpm
@@ -148,7 +148,7 @@ jobs:
           name: packages
           path: packs
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
 
