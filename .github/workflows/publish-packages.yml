@@ -61,7 +61,7 @@ jobs:
       dist_tag: ${{ steps.target.outputs.dist_tag }}
       count: ${{ steps.target.outputs.count }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
