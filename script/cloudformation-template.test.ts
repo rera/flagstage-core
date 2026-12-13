@@ -10,11 +10,21 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 type Node = unknown;
 type Template = {
-  Parameters: Record<string, { Default?: string | number; AllowedPattern?: string }>;
+  Parameters: Record<
+    string,
+    { Default?: string | number; AllowedPattern?: string; AllowedValues?: string[] }
+  >;
   Conditions: Record<string, Node>;
   Resources: Record<
     string,
-    { Type: string; Condition?: string; DependsOn?: string | string[]; Properties?: Node }
+    {
+      Type: string;
+      Condition?: string;
+      DependsOn?: string | string[];
+      DeletionPolicy?: string;
+      UpdateReplacePolicy?: string;
+      Properties?: Node;
+    }
   >;
   Outputs: Record<string, { Condition?: string; Value: Node }>;
 };
@@ -426,6 +436,38 @@ describe("CloudFormation template database TLS", () => {
         Date.parse(certificate.validFrom) <= now && now <= Date.parse(certificate.validTo)
     );
     expect(current.length).toBeGreaterThan(0);
+  });
+});
+
+describe("CloudFormation template data retention", () => {
+  it("snapshots Postgres on delete and replace, and protects it unless opted out", () => {
+    const database = template.Resources.Database;
+    expect(database.Type).toBe("AWS::RDS::DBInstance");
+    expect(database.DeletionPolicy).toBe("Snapshot");
+    expect(database.UpdateReplacePolicy).toBe("Snapshot");
+    expect(template.Parameters.DbDeletionProtection.Default).toBe("true");
+    expect(template.Parameters.DbDeletionProtection.AllowedValues).toEqual(["true", "false"]);
+    expect(template.Conditions.ProtectDatabase).toEqual({
+      "Fn::Equals": [{ Ref: "DbDeletionProtection" }, "true"]
+    });
+    const properties = database.Properties as { DeletionProtection: Node };
+    expect(properties.DeletionProtection).toEqual({ "Fn::If": ["ProtectDatabase", true, false] });
+    const protectedDatabase = evaluate().resources.Database as { DeletionProtection: boolean };
+    expect(protectedDatabase.DeletionProtection).toBe(true);
+    const unprotected = evaluate({ DbDeletionProtection: "false" }).resources.Database as {
+      DeletionProtection: boolean;
+    };
+    expect(unprotected.DeletionProtection).toBe(false);
+  });
+
+  it("retains the sites bucket, because S3 has no snapshot deletion policy", () => {
+    const buckets = Object.entries(template.Resources).filter(
+      ([, resource]) => resource.Type === "AWS::S3::Bucket"
+    );
+    expect(buckets.map(([name]) => name)).toEqual(["SitesBucket"]);
+    const [, bucket] = buckets[0];
+    expect(bucket.DeletionPolicy).toBe("Retain");
+    expect(bucket.UpdateReplacePolicy).toBe("Retain");
   });
 });
 

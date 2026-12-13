@@ -147,7 +147,7 @@ aws cloudformation deploy \
     Name=flagstage
 ```
 
-`Name` is a short prefix for resource names. `AlarmEmail` is optional. Leave the importer model parameters at their defaults unless the stored importer setting uses another model.
+`Name` is a short prefix for resource names. `AlarmEmail` is optional. Leave the importer model parameters at their defaults unless the stored importer setting uses another model. `DbDeletionProtection` defaults to `true`. Set it to `false` only for a stack you intend to delete. Deleting the stack snapshots Postgres and keeps the sites bucket.
 
 ## Consume Core as packages
 

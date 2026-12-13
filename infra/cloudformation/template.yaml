@@ -6,7 +6,8 @@ Description: >
   creates the hosted zone, the certificate, the auth secret, and the SES
   identity. Deploy this stack in us-east-1 so CloudFront can use the certificate.
   HostedZoneId and CertificateArn skip the hosted zone and the certificate.
-  No account ids are hardcoded.
+  No account ids are hardcoded. Postgres deletion protection is on. Deleting
+  the stack snapshots the database and keeps the sites bucket.
 
 Parameters:
   Domain:
@@ -109,6 +110,17 @@ Parameters:
     Description: >
       Optional email subscribed to the alarm topic. Leave empty for no
       subscription. The address must confirm the subscription AWS sends.
+  DbDeletionProtection:
+    Type: String
+    Default: "true"
+    AllowedValues:
+      - "true"
+      - "false"
+    Description: >
+      Protect the Postgres instance from deletion. true by default. Set false
+      only for an ephemeral stack you intend to delete. While this is true,
+      deleting the stack fails until you set it to false and update. Stack
+      deletion and instance replacement still take a final snapshot.
 
   OriginRoutePath1:
     Type: String
@@ -145,6 +157,7 @@ Conditions:
   HasOriginRoute2: !Not [!Equals [!Ref OriginRoutePath2, ""]]
   HasOriginRoute3: !Not [!Equals [!Ref OriginRoutePath3, ""]]
   HasOriginRoute4: !Not [!Equals [!Ref OriginRoutePath4, ""]]
+  ProtectDatabase: !Equals [!Ref DbDeletionProtection, "true"]
 
 Resources:
   HostedZone:
@@ -358,6 +371,11 @@ Resources:
 
   SitesBucket:
     Type: AWS::S3::Bucket
+    # S3 has no snapshot deletion policy. Retain keeps published files when the
+    # stack is deleted. A new stack creates another bucket. The retained bucket
+    # stays in the account and is billed until it is emptied and deleted.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
     Properties:
       BucketEncryption:
         ServerSideEncryptionConfiguration:
@@ -1622,8 +1640,11 @@ Resources:
 
   Database:
     Type: AWS::RDS::DBInstance
-    DeletionPolicy: Delete
-    UpdateReplacePolicy: Delete
+    # Snapshot leaves a final snapshot when the instance is deleted or replaced.
+    # The replacement is a new empty instance. Deletion protection blocks the
+    # delete until DbDeletionProtection is false and the stack is updated.
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
     Properties:
       DBInstanceIdentifier: !Sub "${Name}-db"
       Engine: postgres
@@ -1639,7 +1660,7 @@ Resources:
         - !Ref DatabaseSecurityGroup
       BackupRetentionPeriod: 7
       PubliclyAccessible: false
-      DeletionProtection: false
+      DeletionProtection: !If [ProtectDatabase, true, false]
 
   Service:
     Type: AWS::ECS::Service

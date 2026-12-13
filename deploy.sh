@@ -6,6 +6,10 @@
 # HOSTED_ZONE_ID and CERTIFICATE_ARN are optional. They point the stack at an existing
 # Route 53 hosted zone and an existing ACM certificate. Set them on every deploy, as
 # with ORIGIN_ROUTE_PATHS below.
+# DB_DELETION_PROTECTION=false opts an ephemeral stack out of RDS deletion protection.
+# Leave it unset to keep the template default, which is true. Set it on every deploy
+# of that stack. A value left out later keeps the previous one. Stack deletion still
+# snapshots the database.
 # Does not print secrets. The auth secret is created by the stack.
 set -euo pipefail
 
@@ -64,6 +68,9 @@ if [[ -n "${HOSTED_ZONE_ID:-}" ]]; then
 fi
 if [[ -n "${CERTIFICATE_ARN:-}" ]]; then
   overrides+=("CertificateArn=${CERTIFICATE_ARN}")
+fi
+if [[ -n "${DB_DELETION_PROTECTION:-}" ]]; then
+  overrides+=("DbDeletionProtection=${DB_DELETION_PROTECTION}")
 fi
 
 # ORIGIN_ROUTE_PATHS="/app/*,/api/*" gives CloudFront up to four path patterns that
