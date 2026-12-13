@@ -9,9 +9,11 @@ pg_dump "$DATABASE_URL" --format=custom --file=flagstage.dump
 pg_restore --clean --if-exists --dbname="$DATABASE_URL" flagstage.dump
 ```
 
+The stack also takes a final snapshot when the database instance is deleted or replaced. Deletion protection is on by default, so a stack delete stops on the instance until `DbDeletionProtection` is `false` and the stack has been updated. The snapshot remains after the stack is gone. See [Database and bucket deletion](self-hosting/aws.md#database-and-bucket-deletion).
+
 ## Files
 
-Snapshot bytes live in the storage driver: `blobs/`, `snapshots/` (manifests), `live/` and `live-state/`. They go together. A bucket with manifests and no `blobs/` cannot be read. For S3, enable versioning (the module does) and sync:
+Snapshot bytes live in the storage driver: `blobs/`, `snapshots/` (manifests), `live/` and `live-state/`. They go together. A bucket with manifests and no `blobs/` cannot be read. The CloudFormation sites bucket is retained when the stack is deleted, so copy it before you empty it. For S3, enable versioning (the module does) and sync:
 
 ```bash
 aws s3 sync s3://your-bucket ./site-files

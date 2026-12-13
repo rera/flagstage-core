@@ -33,8 +33,8 @@ The stack creates:
 - A VPC with two public and two private subnets, no NAT gateway.
 - One Fargate service for the web container, 1 vCPU and 2 GB, always on, with 100 GB of ephemeral disk. Go live downloads the snapshot onto that disk. Chat is one Lambda with 10 GB of ephemeral disk (the Lambda maximum; the default 512 MB is too small for the same download). Imports are one-off tasks in the same cluster, 2 vCPU and 4 GB unless an admin sets another size in the importer settings (see [Importing](../importing.md#sizing-the-import-task-on-aws)), on the public subnets. Each import task runs headless Chromium to render pages. The `ImportRender` parameter (`browser` by default, or `http`) sets `IMPORT_RENDER` on the task. The pause between two requests to the site being imported is an Admin importer setting (see [Importing](../importing.md)), not a stack parameter. Four pages render at a time, which fits in 4 GB; raise `IMPORT_RENDER_CONCURRENCY` only with a larger task.
 - An application load balancer for the app hostname.
-- RDS Postgres `db.t4g.micro`, 20 GB, encrypted, not public.
-- A private S3 bucket and a CloudFront distribution. Published sites are read from the bucket. The app is not on that path. One key value store holds each hostname's live prefix, `live/<site id>/`, and that site's redirects. The viewer-request function reads only that store.
+- RDS Postgres `db.t4g.micro`, 20 GB, encrypted, not public, with deletion protection on. See [Database and bucket deletion](#database-and-bucket-deletion).
+- A private S3 bucket and a CloudFront distribution. Published sites are read from the bucket. The app is not on that path. The bucket is kept when the stack is deleted. One key value store holds each hostname's live prefix, `live/<site id>/`, and that site's redirects. The viewer-request function reads only that store.
 - An SES domain identity and its three DKIM records in the zone.
 - Bedrock invoke permission on the web task role and the chat Lambda role, and a Bedrock interface endpoint on the private subnets. The import task role can call `bedrock:InvokeModel` only for the importer decision model (default Claude Haiku 4.5, `global.anthropic.claude-haiku-4-5-20251001-v1:0`) and the foundation model behind it. The running import reads that model id from the database. The stack parameters `ImporterDecisionModelId` and `ImporterFoundationModelId` only scope the role. There is no model API key. The import task uses its public IP to reach Bedrock. The interface endpoint is for the chat Lambda.
 - An optional budget topic. The admin usage log publishes one alert a month when an account crosses its budget.
@@ -43,6 +43,22 @@ The stack creates:
 - A log group.
 
 The app is `https://{domain}`. A published site is `https://{slug}.{domain}`.
+
+## Database and bucket deletion
+
+`DbDeletionProtection` defaults to `true`. While it is true, deleting the stack fails on the Postgres instance. Set it to `false` and update the stack before you delete that stack. `./deploy.sh` passes `DB_DELETION_PROTECTION` when the variable is set.
+
+```bash
+DB_DELETION_PROTECTION=false ./deploy.sh
+```
+
+Pass it on every deploy of that stack. A later deploy that leaves it out keeps the previous value.
+
+Deleting the stack, or replacing the instance, takes a final snapshot of Postgres first. The snapshot stays in the account and is billed until you delete it. A replacement creates a new empty instance. Restore the snapshot to recover the previous data.
+
+The sites bucket is retained. CloudFormation has no snapshot policy for S3. A stack delete leaves the bucket and its files, and a new stack creates a different bucket. The retained bucket is billed until you empty it and delete it.
+
+The database password, database URL, and auth secret are deleted with the stack. Restore the snapshot with a master password you choose at restore time.
 
 ## Existing hosted zone and certificate
 
