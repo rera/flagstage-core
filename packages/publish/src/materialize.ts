@@ -25,7 +25,6 @@ import {
   blobPrefix,
   buildIndexKey,
   ensureSourceLayout,
-  forEachSourceFile,
   manifestKey,
   mapLimit,
   openSource,
@@ -202,7 +201,10 @@ export async function materializeOutput(input: {
   const outputDir = join(root, "out");
   try {
     mkdirSync(sourceDir, { recursive: true });
-    await downloadSource(input.store, storagePrefix, sourceDir);
+    const source = sourceManifest
+      ? sourceFromManifest(input.store, sourceManifest)
+      : await openSource(input.store, storagePrefix);
+    await downloadOpenSource(source, sourceDir);
     const result = buildSite({
       sourceDir,
       outputDir,
@@ -211,11 +213,7 @@ export async function materializeOutput(input: {
     });
     let manifest = result.manifest;
     let diff = result.diff;
-    const stage = await pageStage(
-      sourceManifest
-        ? sourceFromManifest(input.store, sourceManifest)
-        : await openSource(input.store, storagePrefix)
-    );
+    const stage = await pageStage(source);
     if (stage) {
       const files = { ...manifest.files };
       await mapLimit(Object.keys(files).filter(isHtmlPath), IMAGE_CONCURRENCY, async (key) => {
@@ -648,18 +646,22 @@ async function downloadSource(
   dir: string,
   keep?: (path: string) => boolean
 ): Promise<void> {
+  await downloadOpenSource(await openSource(store, storagePrefix), dir, keep);
+}
+
+async function downloadOpenSource(
+  source: OpenSource,
+  dir: string,
+  keep?: (path: string) => boolean
+): Promise<void> {
   const write = (relative: string, body: Uint8Array) => {
     if (!isSafeRelative(relative)) return;
     const abs = join(dir, relative);
     mkdirSync(dirname(abs), { recursive: true });
     writeFileSync(abs, body);
   };
-  if (!keep) {
-    await forEachSourceFile(store, storagePrefix, write);
-    return;
-  }
-  const source = await openSource(store, storagePrefix);
-  const wanted = [...source.refs.keys()].filter(keep);
+  const paths = [...source.refs.keys()];
+  const wanted = keep ? paths.filter(keep) : paths;
   await mapLimit(wanted, SNAPSHOT_DOWNLOAD_CONCURRENCY, async (path) => {
     const object = await source.get(path);
     if (object) write(path, object.body);
