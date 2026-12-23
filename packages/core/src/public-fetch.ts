@@ -233,7 +233,7 @@ export function pinnedFetch(
     const request = send(
       target,
       {
-        method: "GET",
+        method: init.method ?? "GET",
         headers: init.headers as Record<string, string>,
         agent: false,
         lookup: pinned,
@@ -290,7 +290,7 @@ export function pinnedFetch(
       reject(error);
     });
     request.on("close", () => clearTimeout(timer));
-    request.end();
+    request.end(typeof init.body === "string" ? init.body : undefined);
   });
 }
 

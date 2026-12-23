@@ -1,8 +1,10 @@
 import { createHash } from "node:crypto";
 
 import { eq } from "drizzle-orm";
+import { after } from "next/server";
 
 import { loadConfig, mailFrom } from "@flagstage/config";
+import { pluginSecretsKey } from "@flagstage/core";
 import { leadForm, formSubmission } from "@flagstage/db";
 import {
   corsHeaders,
@@ -17,6 +19,8 @@ import {
 import { brandNow } from "../../../../src/brand";
 import { database } from "../../../../src/guard";
 import { hostsFor } from "../../../../src/site-hosts";
+import { readLivePluginsFile } from "../../../../src/plugin-config";
+import { dispatchWebhooks } from "../../../../src/webhooks";
 
 async function fieldsFrom(request: Request): Promise<Record<string, string>> {
   const type = request.headers.get("content-type") ?? "";
@@ -61,10 +65,11 @@ export async function POST(
   if (!allowed) return new Response("Slow down", { status: 429, headers });
   const stored = { ...fields };
   delete stored.website;
+  const submissionId = crypto.randomUUID();
   await database()
     .insert(formSubmission)
     .values({
-      id: crypto.randomUUID(),
+      id: submissionId,
       leadFormId: form.id,
       siteId,
       fields: stored,
@@ -72,6 +77,16 @@ export async function POST(
       userAgent: request.headers.get("user-agent")
     });
   const config = loadConfig();
+  after(async () => {
+    const live = await readLivePluginsFile(siteId);
+    if (live?.plugins.webhooks?.enabled) {
+      await dispatchWebhooks(database(), pluginSecretsKey(config), siteId, "form.submitted", {
+        submissionId,
+        formKey,
+        fields: stored
+      });
+    }
+  });
   const recipients = notifyRecipients(form.notifyEmails, config.FORM_NOTIFY_EMAIL);
   const region = config.product?.region ?? config.S3_REGION;
   if (config.MAIL_FROM && region && recipients.length > 0) {

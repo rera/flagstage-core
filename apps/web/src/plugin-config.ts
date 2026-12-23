@@ -78,7 +78,10 @@ export function manageAction(plugin: Plugin): Action {
 }
 
 /** Plugins whose admin pages are routes of their own, ahead of the generated one. */
-const CUSTOM_PAGES: Record<string, string> = { forms: "plugins/forms" };
+const CUSTOM_PAGES: Record<string, string> = {
+  forms: "plugins/forms",
+  webhooks: "plugins/webhooks"
+};
 
 async function siteFiles(siteId: string) {
   return readSiteFiles(database(), createBlobStore(loadConfig()), siteId);
