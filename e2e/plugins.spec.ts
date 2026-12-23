@@ -191,3 +191,79 @@ test("a server-side key is stored for the site, never shown, and a plugin route 
   await expect(keys.getByText("Not set")).toBeVisible();
   expect((await request.get(route)).status()).toBe(503);
 });
+
+test("Webhooks keeps signing keys hidden and shows each delivery outcome", async ({
+  page
+}, info) => {
+  const mobile = info.project.name === "mobile";
+  const viewport = { width: mobile ? 390 : 1280, height: mobile ? 844 : 900 };
+  await page.setViewportSize(viewport);
+  const { siteId } = await seedSite(Date.now().toString(36), {
+    version: 1,
+    plugins: { webhooks: { enabled: true, settings: {}, source: "manual" } }
+  });
+  const capture = async (state: string) => {
+    const main = page.getByRole("main");
+    const { overflow, extraHeight } = await main.evaluate((el) => ({
+      overflow: el.scrollWidth - el.clientWidth,
+      extraHeight: el.scrollHeight - el.clientHeight
+    }));
+    expect(overflow).toBe(0);
+    if (process.env.E2E_SHOTS_DIR) {
+      // The console scrolls inside main, outside Playwright's full-page capture.
+      await page.setViewportSize({ ...viewport, height: viewport.height + extraHeight });
+      const name = `webhooks-${mobile ? "mobile" : "desktop"}-${state}.png`;
+      await page.screenshot({ path: join(process.env.E2E_SHOTS_DIR, name), fullPage: true });
+      await page.setViewportSize(viewport);
+    }
+  };
+  await signIn(page);
+  await page.goto(`/a/parks/sites/${siteId}/plugins`);
+  const link = page.getByRole("link", { name: /Webhooks/ });
+  await expect(link).toContainText("On");
+  await capture("plugins");
+  await link.click();
+  await expect(page.getByText("No endpoints")).toBeVisible();
+  await page.getByRole("link", { name: "Add endpoint" }).click();
+  const send = page.getByRole("button", { name: "Send test" });
+  await expect(send).toBeDisabled();
+  await capture("empty");
+  await page.getByLabel("Endpoint name").fill("Inbox");
+  await page.getByLabel("Endpoint URL").fill("https://example.org/inbox");
+  await page.getByLabel("Enter the key").fill(SECRET);
+  await page.getByRole("button", { name: "Save key" }).click();
+  await expect(send).toBeEnabled();
+  await expect(page.getByLabel("Replace the key")).toHaveValue("");
+  await page.getByLabel("Form submitted").check();
+  await page.getByLabel("Turn on this endpoint").check();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.locator('input[name="enabled"]')).toHaveAttribute("checked", "");
+
+  // Seed delivery results without making outbound requests from the browser suite.
+  const client = new Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    for (const sent of [true, false]) {
+      const summary = sent ? "HTTP 200 OK" : "HTTP 503 Service Unavailable";
+      const result = { at: new Date().toISOString(), event: "Form submitted", sent, summary };
+      await client.query(
+        "update webhook_endpoint set deliveries = $1::jsonb || deliveries where site_id = $2",
+        [JSON.stringify([result]), siteId]
+      );
+      const editor = new URL(page.url());
+      editor.searchParams.delete("saved");
+      await page.goto(editor.href);
+      await expect(page.getByLabel("Form submitted")).toBeChecked();
+      await expect(page.getByLabel("Turn on this endpoint")).toBeChecked();
+      await expect(page.getByText("Form submitted · " + summary, { exact: true })).toBeVisible();
+      await expect(page.locator("section time").first()).not.toBeEmpty();
+      expect(await page.content()).not.toContain(SECRET);
+      await capture(sent ? "sent" : "failed");
+    }
+  } finally {
+    await client.end();
+  }
+  await page.getByRole("button", { name: "Clear" }).click();
+  await expect(send).toBeDisabled();
+  await expect(page.getByLabel("Enter the key")).toBeEmpty();
+});
