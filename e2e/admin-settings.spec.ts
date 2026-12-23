@@ -105,7 +105,7 @@ test("saving caps and the hand-edit limit persists", async ({ page }) => {
     await page.reload();
     await expect(page.getByLabel("Pause between requests (ms)")).toHaveValue("0");
     await page.getByLabel("Pause between requests (ms)").fill("");
-    await page.getByRole("button", { name: "Save" }).click();
+    await saveSettings(page, "#hostIntervalMs", "");
     await page.reload();
     await expect(page.getByLabel("Pause between requests (ms)")).toHaveValue("");
 

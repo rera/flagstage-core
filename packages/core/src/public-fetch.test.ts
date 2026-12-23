@@ -158,6 +158,24 @@ describe("the pinned transport", () => {
     return { port: (server.address() as AddressInfo).port, seen };
   }
 
+  it("posts the signed text unchanged without following redirects", async () => {
+    const body = JSON.stringify({ message: "Hello ✓" });
+    server = createServer(async (req, res) => {
+      let text = "";
+      for await (const chunk of req) text += chunk;
+      res.writeHead(307, { location: "/elsewhere" }).end(req.method + " " + text);
+    });
+    await new Promise<void>((done) => server?.listen(0, "127.0.0.1", done));
+    const { port } = server.address() as AddressInfo;
+    const response = await pinnedFetch(
+      "http://pinned.invalid:" + port + "/",
+      { method: "POST", body },
+      [{ address: "127.0.0.1", family: 4 }]
+    );
+    expect(response.status).toBe(307);
+    expect(await response.text()).toBe("POST " + body);
+  });
+
   it("connects to the given address and never looks the name up", async () => {
     const { port, seen } = await serve(() => [
       200,

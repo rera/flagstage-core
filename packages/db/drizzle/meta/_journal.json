@@ -134,6 +134,13 @@
       "when": 1763090000000,
       "tag": "0018_import_host_interval",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1763100000000,
+      "tag": "0019_webhook_endpoint",
+      "breakpoints": true
     }
   ]
 }

@@ -5,6 +5,7 @@ import {
   boolean,
   doublePrecision,
   integer,
+  index,
   jsonb,
   pgTable,
   primaryKey,
@@ -573,3 +574,26 @@ export const rateBucket = pgTable("rate_bucket", {
   tokens: integer("tokens").notNull(),
   updatedAt: ts("updated_at").notNull().defaultNow()
 });
+
+export type WebhookDelivery = {
+  at: string;
+  event: string;
+  sent: boolean;
+  summary: string;
+};
+
+export const webhookEndpoint = pgTable(
+  "webhook_endpoint",
+  {
+    id: text("id").primaryKey(),
+    siteId: text("site_id")
+      .notNull()
+      .references(() => site.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    enabled: boolean("enabled").notNull().default(false),
+    events: text("events").array().notNull(),
+    deliveries: jsonb("deliveries").$type<WebhookDelivery[]>().notNull().default([])
+  },
+  (table) => [index("webhook_endpoint_site").on(table.siteId)]
+);

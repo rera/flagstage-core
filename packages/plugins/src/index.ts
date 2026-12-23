@@ -142,6 +142,7 @@ export {
   type SiteAlert
 } from "./alerts";
 export { FORMS_PLUGIN_ID, formsPlugin } from "./builtin/forms";
+export { WEBHOOKS_PLUGIN_ID, webhooksPlugin, webhookEvents } from "./builtin/webhooks";
 export {
   PAGINATION_PLUGIN_ID,
   inferPager,

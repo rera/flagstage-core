@@ -98,6 +98,7 @@ export {
   PublicFetchTooLarge,
   isPrivateAddress,
   publicAddresses,
+  pinnedFetch,
   publicFetch,
   type PublicAddress,
   type PublicFetchOptions,
