@@ -10,7 +10,9 @@ import {
   readOutputManifest,
   readSourceFiles,
   readSourceManifest,
-  snapshotPrefix
+  snapshotPrefix,
+  sourceManifestKey,
+  sourcePrefix
 } from "@flagstage/storage";
 
 import { ensureFinishedOutput, materializeOutput } from "./materialize";
@@ -84,7 +86,49 @@ async function recordedPages(store: CountingBlobStore, prefix: string) {
     .embedPages;
 }
 
+it("downloads the source from the first manifest read during a full build", async () => {
+  const store = new CountingBlobStore(new MemoryBlobStore());
+  const storagePrefix = snapshotPrefix(SITE, "changing");
+  const key = sourceManifestKey(storagePrefix);
+  const commit = (html: string) =>
+    commitSourceTree(store, {
+      siteId: SITE,
+      storagePrefix,
+      parent: null,
+      files: new Map([["index.html", encoder.encode(html)]])
+    });
+  await commit("<p>Original</p>");
+  const original = await store.get(key);
+  await commit("<p>Replacement</p>");
+
+  const get = store.get.bind(store);
+  let reads = 0;
+  vi.spyOn(store, "get").mockImplementation(async (path) => {
+    if (path === key && ++reads === 1) return original;
+    return get(path);
+  });
+
+  await materializeOutput({ store, siteId: SITE, storagePrefix });
+  expect(await home(store, storagePrefix)).toContain("Original");
+  expect(reads).toBe(1);
+});
+
 describe("ensureFinishedOutput", () => {
+  it("rebuilds existing output when the snapshot has no source manifest", async () => {
+    const store = new CountingBlobStore(new MemoryBlobStore());
+    const storagePrefix = snapshotPrefix(SITE, "legacy");
+    const input = { store, siteId: SITE, storagePrefix };
+    const key = sourcePrefix(storagePrefix) + "index.html";
+    await store.put(key, encoder.encode("<p>Before</p>"));
+    await materializeOutput(input);
+    expect(await home(store, storagePrefix)).toContain("Before");
+    expect(await readSourceManifest(store, storagePrefix)).toBeNull();
+
+    await store.put(key, encoder.encode("<p>After</p>"));
+    await ensureFinishedOutput(input);
+    expect(await home(store, storagePrefix)).toContain("After");
+  });
+
   it("keeps a build that resolved every embed, and reads nothing but its three records", async () => {
     mockNetwork();
     serviceUp = true;
