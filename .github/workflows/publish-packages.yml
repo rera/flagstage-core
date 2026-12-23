@@ -112,6 +112,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: npx playwright install --with-deps chromium
       - run: pnpm test
       - name: Build, pack, and inspect every published package
         run: node script/verify-packages.mjs
