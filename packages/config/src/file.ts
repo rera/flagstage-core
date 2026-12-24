@@ -4,10 +4,12 @@ import { dirname, isAbsolute, join, resolve } from "node:path";
 import { z } from "zod";
 
 import { ConfigError } from "./errors";
+import { shellNavSchema } from "./navigation";
 
 const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Use a #rrggbb color.");
 
 export const fileConfigSchema = z.object({
+  shellNav: shellNavSchema.optional(),
   domain: z.string().min(1),
   orgName: z.string().min(1),
   adminEmail: z.string().email(),

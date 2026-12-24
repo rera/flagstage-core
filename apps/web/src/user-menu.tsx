@@ -117,7 +117,15 @@ export function UserMenu({
       >
         <Avatar person={person} src={avatarSrc} className="size-8" />
         <span className={cn("min-w-0 flex-1 truncate text-sm font-semibold", rail && "md:sr-only")}>
-          {person}
+          <span className="block truncate">{person}</span>
+          {email && person !== email ? (
+            <span
+              className="block truncate text-xs font-normal text-muted-foreground"
+              title={email}
+            >
+              {email}
+            </span>
+          ) : null}
         </span>
         <span className={cn("shrink-0 text-muted-foreground", rail && "md:hidden")}>
           <NavIcon name="chevrons" />

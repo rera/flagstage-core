@@ -3,13 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 
+import type { resolveShellNav } from "@flagstage/config";
 import { BrandMark, buttonVariants, cn, type BrandMarkKind } from "@flagstage/ui";
 
 import { SIDEBAR_COOKIE } from "./account-cookie";
-import { ownerChoicesAction } from "./actions";
-import { ContextSwitcher, scopeLabel, type SwitcherAccount } from "./context-switcher";
+import { ContextSwitcher, type SwitcherAccount } from "./context-switcher";
 import { NavIcon } from "./nav-icon";
-import { NewSiteDialog } from "./new-site-dialog";
 import { SidebarBrand } from "./sidebar-brand";
 import { UserMenu, type UserMenuLink } from "./user-menu";
 
@@ -34,7 +33,7 @@ function siteCurrent(
   link: { href: string; label: string; exact?: boolean }
 ) {
   if (
-    link.label === "Settings" &&
+    link.href === `${siteBase}/settings` &&
     ["/settings", "/people", "/skills", "/domain"].some((suffix) =>
       onSitePath(pathname, siteBase, suffix)
     )
@@ -42,7 +41,7 @@ function siteCurrent(
     return true;
   }
   if (
-    link.label === "Plugins" &&
+    link.href === `${siteBase}/plugins` &&
     ["/plugins", "/forms"].some((suffix) => onSitePath(pathname, siteBase, suffix))
   ) {
     return true;
@@ -54,20 +53,20 @@ function rememberCollapsed(next: boolean) {
   document.cookie = `${SIDEBAR_COOKIE}=${next ? "collapsed" : "expanded"}; Path=/; Max-Age=31536000; SameSite=Lax`;
 }
 
-export type ShellSite = { id: string; name: string; status: string };
-export type ShellAccount = SwitcherAccount;
+export type ShellSite = { id: string; name: string };
+export type ShellAccount = SwitcherAccount & { canRead: boolean; sites: ShellSite[] };
 
 function NavLink({
   href,
   label,
-  icon,
+  icon = "link",
   current,
   rail,
   onNavigate
 }: {
   href: string;
   label: string;
-  icon: string;
+  icon?: string;
   current: boolean;
   rail: boolean;
   onNavigate: () => void;
@@ -79,7 +78,7 @@ function NavLink({
       title={rail ? label : undefined}
       onClick={onNavigate}
       className={cn(
-        "group relative flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground",
+        "flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted hover:text-foreground",
         rail && "md:justify-center md:px-0",
         current && "bg-[var(--primary-tint)] font-semibold text-foreground"
       )}
@@ -87,12 +86,7 @@ function NavLink({
       <span className={cn("shrink-0", current && "text-primary")}>
         <NavIcon name={icon} />
       </span>
-      <span className={rail ? "md:sr-only" : undefined}>{label}</span>
-      {rail ? (
-        <span className="pointer-events-none absolute left-full top-1/2 z-20 ml-2 hidden -translate-y-1/2 rounded-md bg-[#111620] px-2 py-1 text-xs font-medium whitespace-nowrap text-white group-hover:md:block group-focus-visible:md:block">
-          {label}
-        </span>
-      ) : null}
+      <span className={rail ? "md:sr-only" : "min-w-0 wrap-anywhere"}>{label}</span>
     </a>
   );
 }
@@ -109,7 +103,8 @@ export function AppShell({
   accounts,
   canEdit,
   canAnalytics = true,
-  showAccountNav = true,
+  skillsEnabled = true,
+  nav,
   lastSlug,
   collapsed: collapsedInitially,
   backHref,
@@ -127,7 +122,8 @@ export function AppShell({
   accounts: ShellAccount[];
   canEdit: boolean;
   canAnalytics?: boolean;
-  showAccountNav?: boolean;
+  skillsEnabled?: boolean;
+  nav?: ReturnType<typeof resolveShellNav>;
   lastSlug?: string | null;
   collapsed?: boolean;
   backHref?: string;
@@ -138,10 +134,6 @@ export function AppShell({
   const adminMode = pathname === "/admin" || pathname.startsWith("/admin/");
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(Boolean(collapsedInitially));
-  const [creating, setCreating] = useState<{
-    account: ShellAccount;
-    people: Array<{ id: string; name: string; email: string }>;
-  } | null>(null);
   const builder = /^\/(?:a\/[^/]+\/)?sites\/[^/]+\/edit/.test(pathname);
   useEffect(() => {
     const root = document.documentElement;
@@ -185,19 +177,29 @@ export function AppShell({
     (accounts.length === 1 ? accounts[0] : undefined);
   const siteId = pathname.match(/^\/a\/[^/]+\/sites\/([^/]+)/)?.[1];
   const currentSite = current?.sites.find((item) => item.id === siteId);
-  const accountLinks =
-    current && showAccountNav
+  const accountLinks: Array<{ href: string; label: string; icon?: string; exact?: boolean }> =
+    current
       ? [
-          { href: `/a/${current.slug}/sites`, label: "All sites", icon: "sites", exact: true },
-          { href: `/a/${current.slug}/people`, label: "People", icon: "people" },
-          { href: `/a/${current.slug}/skills`, label: "Skills", icon: "skills" },
-          { href: `/a/${current.slug}/usage`, label: "Usage", icon: "usage" }
+          {
+            href: nav?.sitesHref ?? `/a/${current.slug}/sites`,
+            label: "All sites",
+            icon: "sites",
+            exact: true
+          },
+          ...(current.canRead
+            ? [
+                { href: `/a/${current.slug}/people`, label: "People", icon: "people" },
+                ...(skillsEnabled
+                  ? [{ href: `/a/${current.slug}/skills`, label: "Skills", icon: "skills" }]
+                  : []),
+                ...(admin
+                  ? [{ href: `/a/${current.slug}/usage`, label: "Usage", icon: "usage" }]
+                  : []),
+                ...(nav?.extraAccountLinks ?? [])
+              ]
+            : [])
         ]
       : [];
-  const anyCreate = accounts.some((item) => item.canCreate);
-  const interactive =
-    accounts.length > 0 &&
-    (admin || accounts.length >= 2 || anyCreate || (current ? current.sites.length >= 2 : false));
   const home = adminMode
     ? "/admin/accounts"
     : current
@@ -214,7 +216,8 @@ export function AppShell({
           ? [{ href: `${siteBase}/analytics`, label: "Analytics", icon: "analytics" }]
           : []),
         { href: `${siteBase}/schedule`, label: "Schedule", icon: "scheduled" },
-        { href: `${siteBase}/settings`, label: "Settings", icon: "settings" }
+        { href: `${siteBase}/settings`, label: "Settings", icon: "settings" },
+        ...(nav?.extraSiteLinks ?? [])
       ]
     : [];
   const adminLinks = [
@@ -227,13 +230,8 @@ export function AppShell({
   const rail = collapsed && !open;
   const mark: BrandMarkKind = logoSrc ? "logo" : (markInitial ?? "flagstage");
   const close = () => setOpen(false);
-  const siteLabel = scopeLabel(current, currentSite);
-  async function startNewSite(account: ShellAccount) {
-    close();
-    const people = await ownerChoicesAction(account.id).catch(() => []);
-    setCreating({ account, people });
-  }
-  // The shell is exactly the viewport tall: the sidebar never moves, and only <main> scrolls.
+  const siteLabel = currentSite?.name ?? "All sites";
+  // Navigation and page content scroll independently.
   return (
     <div className="flex h-dvh overflow-hidden bg-[var(--wash)]">
       {open ? (
@@ -247,13 +245,20 @@ export function AppShell({
       <aside
         data-collapsed={collapsed ? "true" : "false"}
         className={cn(
-          "fixed inset-y-0 left-0 z-overlay flex h-dvh max-h-dvh w-[216px] max-w-[216px] shrink-0 flex-col border-r border-border bg-background md:static",
+          "fixed inset-y-0 left-0 z-overlay flex h-dvh max-h-dvh w-[216px] max-w-full shrink-0 flex-col border-r border-border bg-background md:static",
           open ? "flex" : "hidden md:flex",
-          collapsed ? "md:w-16 md:max-w-16" : "md:w-[216px]"
+          rail ? "md:w-16 md:max-w-16" : "md:w-[216px]"
         )}
       >
-        <div className={cn("px-4 pt-5 pb-2", rail && "md:px-2")}>
-          <SidebarBrand href={home} name={name} logoSrc={logoSrc} mark={mark} rail={rail} />
+        <div className={cn("px-4 pt-5 pb-3", rail && "md:px-2")}>
+          <SidebarBrand
+            href={home}
+            name={name}
+            logoSrc={logoSrc}
+            mark={mark}
+            showName={showName}
+            rail={rail}
+          />
         </div>
         <div className={cn("px-3 pb-2", rail && "md:hidden")}>
           {adminMode ? (
@@ -267,52 +272,17 @@ export function AppShell({
                 Back to sites
               </a>
             </div>
-          ) : interactive ? (
+          ) : (
             <ContextSwitcher
               accounts={accounts}
               accountId={current?.id}
-              siteId={currentSite?.id}
-              accountLinks={currentSite ? accountLinks : undefined}
+              admin={admin}
               onNavigate={close}
-              onNewSite={(account) => void startNewSite(account)}
             />
-          ) : current ? (
-            <div className="rounded-[10px] border border-border px-3 py-2 leading-tight">
-              <p className="truncate text-xs text-muted-foreground">{current.name}</p>
-              {siteLabel ? (
-                <p className="mt-0.5 truncate text-sm font-semibold">{siteLabel}</p>
-              ) : null}
-            </div>
-          ) : null}
+          )}
         </div>
         <div className="mt-1 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pb-3">
-          {!adminMode && currentSite && canEdit && pathname !== siteBase ? (
-            <a
-              href={`${siteBase}/edit`}
-              onClick={close}
-              title={rail ? "Make changes" : undefined}
-              className={cn(buttonVariants(), "group relative w-full", rail && "md:w-9 md:px-0")}
-            >
-              <NavIcon name="changes" />
-              <span className={rail ? "md:sr-only" : undefined}>Make changes</span>
-            </a>
-          ) : null}
-          {!adminMode && siteLinks.length > 0 ? (
-            <nav className="flex flex-col gap-0.5" aria-label="Site">
-              {siteLinks.map((link) => (
-                <NavLink
-                  key={link.href}
-                  href={link.href}
-                  label={link.label}
-                  icon={link.icon}
-                  current={siteCurrent(pathname, siteBase, link)}
-                  rail={rail}
-                  onNavigate={close}
-                />
-              ))}
-            </nav>
-          ) : null}
-          {!adminMode && !currentSite && accountLinks.length > 0 ? (
+          {!adminMode && accountLinks.length > 0 ? (
             <div>
               <p
                 className={cn(
@@ -323,13 +293,51 @@ export function AppShell({
                 ACCOUNT
               </p>
               <nav className="flex flex-col gap-0.5" aria-label="Account">
-                {accountLinks.map((link) => (
+                {accountLinks.map((link, index) => (
                   <NavLink
-                    key={link.href}
+                    key={`${index}-${link.href}`}
                     href={link.href}
                     label={link.label}
                     icon={link.icon}
                     current={active(pathname, link.href, link.exact)}
+                    rail={rail}
+                    onNavigate={close}
+                  />
+                ))}
+              </nav>
+            </div>
+          ) : null}
+          {!adminMode && currentSite ? (
+            <div className="border-t border-border pt-4">
+              <p
+                title={currentSite.name}
+                className={cn(
+                  "px-3 pb-1 text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground wrap-anywhere",
+                  rail && "md:sr-only"
+                )}
+              >
+                {currentSite.name}
+              </p>
+              {canEdit ? (
+                <a
+                  href={`${siteBase}/edit`}
+                  onClick={close}
+                  title={rail ? "Make changes" : undefined}
+                  className={cn(buttonVariants(), "mb-2 w-full", rail && "md:px-0")}
+                >
+                  <NavIcon name="changes" />
+                  <span className={rail ? "md:sr-only" : undefined}>Make changes</span>
+                </a>
+              ) : null}
+
+              <nav className="flex flex-col gap-0.5" aria-label="Site">
+                {siteLinks.map((link, index) => (
+                  <NavLink
+                    key={`${index}-${link.href}`}
+                    href={link.href}
+                    label={link.label}
+                    icon={link.icon}
+                    current={siteCurrent(pathname, siteBase, link)}
                     rail={rail}
                     onNavigate={close}
                   />
@@ -437,16 +445,6 @@ export function AppShell({
           {children}
         </main>
       </div>
-      {creating ? (
-        <NewSiteDialog
-          key={creating.account.id}
-          accounts={[{ id: creating.account.id, name: creating.account.name }]}
-          people={creating.people}
-          autoOpen
-          hideTrigger
-          onClose={() => setCreating(null)}
-        />
-      ) : null}
     </div>
   );
 }

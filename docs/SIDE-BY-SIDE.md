@@ -4,13 +4,13 @@ Compared with the commercial account portal (`apps/account`) and admin site and 
 
 ## Navigation
 
-| Who            | Sidebar                                                                                      | Can do                                            |
-| -------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| Account member | One account. Open site sections. All sites, People, Skills, and Usage stay on the account    | Read that account's sites, people, and usage      |
-| Account admin  | The same. New site in the site switcher. Account switcher only with two or more accounts     | Import, invite, and publish inside those accounts |
-| Org admin      | That account, plus Admin: Accounts, Sites, People, Usage, Settings, and the account switcher | Every account, and the install settings           |
+| Who            | Sidebar                                                                  | Can do                                            |
+| -------------- | ------------------------------------------------------------------------ | ------------------------------------------------- |
+| Account member | All sites, People, and Skills above the selected site                    | Read sites, people, and skills                    |
+| Account admin  | The same, with New site on All sites                                     | Import, invite, and publish inside those accounts |
+| Org admin      | Account links plus Usage, the account switcher, and platform admin pages | Manage every account and the install settings     |
 
-The top of the sidebar is Account › Site. A selected site shows Make changes, Overview, Plugins, Analytics, Schedule, and Settings. People, Skills, Domain, and the time zone are tabs on Settings. Forms opens from Plugins. All sites, People, Skills, and Usage stay on the account: in the sidebar when no site is selected, and in the site picker under the account name when one is. A person in one account has no account switcher. An org admin's Accounts list lives in the Admin group. One site in an account opens on that overview. The desktop sidebar collapses to an icon rail. Addresses look like `/a/harbor/sites/{site}`. Old People, Skills, and Domain addresses redirect to their Settings tabs.
+Account links stay above the selected site. Use All sites to switch sites. A selected site shows Make changes, Overview, Plugins, Analytics, Schedule, and Settings. People, Skills, Domain, and the time zone are tabs on Settings. Forms opens from Plugins. The account switcher appears for org admins and people with multiple accounts. An org admin's Accounts list lives in the Admin group. One site in an account opens on that overview. The desktop sidebar collapses to an icon rail. Addresses look like `/a/harbor/sites/{site}`. Old People, Skills, and Domain addresses redirect to their Settings tabs.
 
 ## Site
 

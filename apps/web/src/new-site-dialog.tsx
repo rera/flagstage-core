@@ -24,17 +24,10 @@ function isHttpUrl(value: string): boolean {
 
 export function NewSiteDialog({
   accounts,
-  people,
-  autoOpen = false,
-  hideTrigger = false,
-  onClose
+  people
 }: {
   accounts: Array<{ id: string; name: string }>;
   people: Array<{ id: string; name: string; email: string }>;
-  /** Opens as soon as it mounts, for a caller that has its own trigger. */
-  autoOpen?: boolean;
-  hideTrigger?: boolean;
-  onClose?: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const request = useRef(0);
@@ -88,21 +81,17 @@ export function NewSiteDialog({
   const owner = people.find((person) => person.id === ownerId) ?? people[0];
   return (
     <>
-      {hideTrigger ? null : (
-        <Button
-          type="button"
-          onClick={() => {
-            reset();
-            dialog.current?.showModal();
-          }}
-        >
-          New site
-        </Button>
-      )}
+      <Button
+        type="button"
+        onClick={() => {
+          reset();
+          dialog.current?.showModal();
+        }}
+      >
+        New site
+      </Button>
       <ModalDialog
         dialogRef={dialog}
-        open={autoOpen}
-        onClose={onClose}
         wide={selected === "contentful"}
         cardClassName={
           selected === "contentful" ? "max-h-[calc(100dvh-2rem)] overflow-y-auto" : undefined

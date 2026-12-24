@@ -38,6 +38,60 @@
       "minLength": 1,
       "description": "From address for invite, password reset, and form mail."
     },
+    "shellNav": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "sitesHref": {
+          "type": "string",
+          "pattern": "^(?:/(?!/)|[Hh][Tt][Tt][Pp][Ss]?://[^/?#])[^\\s\\\\]*$"
+        },
+        "extraAccountLinks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "href": {
+                "type": "string",
+                "pattern": "^(?:/(?!/)|[Hh][Tt][Tt][Pp][Ss]?://[^/?#])[^\\s\\\\]*$"
+              },
+              "icon": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["label", "href"]
+          }
+        },
+        "extraSiteLinks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "label": {
+                "type": "string",
+                "minLength": 1
+              },
+              "hrefTemplate": {
+                "type": "string",
+                "pattern": "^(?:/(?!/)|[Hh][Tt][Tt][Pp][Ss]?://[^/?#])[^\\s\\\\]*$"
+              },
+              "icon": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": ["label", "hrefTemplate"]
+          }
+        }
+      }
+    },
     "plugins": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 },

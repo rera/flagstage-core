@@ -6,7 +6,7 @@ import { account } from "@flagstage/db";
 import { createAccountSkill, deleteAccountSkill } from "@flagstage/core";
 import { eq } from "drizzle-orm";
 
-import { database, requirePrincipal } from "./guard";
+import { database, requirePrincipal, requireSkills } from "./guard";
 
 async function accountSlug(accountId: string) {
   const rows = await database()
@@ -21,6 +21,7 @@ export async function createAccountSkillAction(
   _previous: { error?: string } | null,
   formData: FormData
 ) {
+  requireSkills();
   const principal = await requirePrincipal();
   const accountId = String(formData.get("accountId") ?? "");
   const result = await createAccountSkill(database(), principal, {
@@ -34,6 +35,7 @@ export async function createAccountSkillAction(
 }
 
 export async function deleteAccountSkillAction(formData: FormData) {
+  requireSkills();
   const principal = await requirePrincipal();
   const accountId = String(formData.get("accountId") ?? "");
   await deleteAccountSkill(database(), principal, {

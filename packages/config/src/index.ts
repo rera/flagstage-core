@@ -67,3 +67,4 @@ export { fileConfigSchema, findConfigFile, loadFileConfig, resolveBrandLogo } fr
 export type { FileConfig } from "./file";
 export { appOrigin, envSchema, loadConfig } from "./schema";
 export type { Config } from "./schema";
+export { resolveShellNav, type ShellNav } from "./navigation";

@@ -2,6 +2,7 @@ import { cookies, headers } from "next/headers";
 import type { ReactNode } from "react";
 
 import { avatarVersion } from "@flagstage/auth";
+import { loadConfig, resolveShellNav } from "@flagstage/config";
 import { can, loadGrants } from "@flagstage/core";
 import { site, user as userTable } from "@flagstage/db";
 import { failStalePublishRuns } from "@flagstage/publish";
@@ -28,13 +29,16 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
   let accounts: ShellAccount[] = [];
   let canEdit = false;
   let canAnalytics = true;
-  let showAccountNav = true;
+  let skillsEnabled = true;
+  let nav: ReturnType<typeof resolveShellNav> | undefined;
   let lastSlug: string | null = null;
   let collapsed = false;
   let backHref = "/sites";
   let avatarSrc: string | null = null;
   if (process.env.NEXT_PHASE !== "phase-production-build") {
     try {
+      const config = loadConfig();
+      skillsEnabled = config.FLAGSTAGE_SKILLS_ENABLED;
       const avatar = await database()
         .select({ key: userTable.avatarKey })
         .from(userTable)
@@ -49,7 +53,7 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
         memberships: grants.memberships,
         siteGrants: grants.siteGrants
       };
-      admin = grants.orgRole === "admin" && grants.disabled !== true;
+      admin = can(principal, "org.manage");
       let visible: Awaited<ReturnType<typeof visibleAccounts>> = [];
       if (!grants.disabled) {
         visible = (await visibleAccounts(principal)).sort((left, right) =>
@@ -74,14 +78,13 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
         slug: row.slug,
         name: row.name,
         canRead: can(principal, "account.read", { accountId: row.id }),
-        canCreate: can(principal, "site.manage", { accountId: row.id }),
         sites: owned
           .filter(
             (entry) =>
               entry.accountId === row.id &&
               can(principal, "site.read", { accountId: row.id, siteId: entry.id })
           )
-          .map((entry) => ({ id: entry.id, name: entry.name, status: entry.status }))
+          .map((entry) => ({ id: entry.id, name: entry.name }))
           .sort((left, right) => left.name.localeCompare(right.name))
       }));
       const jar = await cookies();
@@ -94,8 +97,11 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
         visible.find((item) => item.slug === lastSlug) ??
         (visible.length === 1 ? visible[0] : undefined);
       if (current) {
-        showAccountNav = can(principal, "account.read", { accountId: current.id });
         const siteId = pathname.match(/^\/a\/[^/]+\/sites\/([^/]+)/)?.[1];
+        nav = resolveShellNav(
+          config.product?.shellNav,
+          siteId ? { accountSlug: current.slug, siteId } : undefined
+        );
         canEdit = siteId ? can(principal, "site.edit", { accountId: current.id, siteId }) : false;
         canAnalytics = siteId
           ? can(principal, "analytics.read", { accountId: current.id, siteId })
@@ -123,7 +129,8 @@ export async function ShellFrame({ children }: { children: ReactNode }) {
       accounts={accounts}
       canEdit={canEdit}
       canAnalytics={canAnalytics}
-      showAccountNav={showAccountNav}
+      skillsEnabled={skillsEnabled}
+      nav={nav}
       lastSlug={lastSlug}
       collapsed={collapsed}
       backHref={backHref}

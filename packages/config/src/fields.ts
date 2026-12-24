@@ -241,6 +241,14 @@ export const ENV_FIELDS = [
     defaultValue: "0"
   },
   {
+    name: "FLAGSTAGE_SKILLS_ENABLED",
+    description: "Enable account and site Skills pages and editing. Disabling keeps saved skills.",
+    requirement: "optional",
+    secret: false,
+    example: "false",
+    defaultValue: "true"
+  },
+  {
     name: "ANALYTICS_ENABLED",
     description:
       "Default for new sites. A site can turn analytics off. When off, the beacon is not injected.",

@@ -1,6 +1,6 @@
 import { PageHeader } from "@flagstage/ui";
 
-import { requireSite } from "../../../../../../../../src/guard";
+import { requireSite, requireSkills } from "../../../../../../../../src/guard";
 import { Page } from "../../../../../../../../src/page";
 import { SiteSettingsNav } from "../../../../../../../../src/site-settings-nav";
 import { listSiteSkills } from "../../../../../../../../src/skill-save";
@@ -11,6 +11,7 @@ export default async function SiteSkillsPage({
 }: {
   params: Promise<{ accountSlug: string; siteId: string }>;
 }) {
+  requireSkills();
   const { accountSlug, siteId } = await params;
   const { account: foundAccount, site: found } = await requireSite(accountSlug, siteId);
   const skills = await listSiteSkills(found.id);
