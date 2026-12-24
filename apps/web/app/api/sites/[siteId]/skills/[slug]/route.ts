@@ -9,6 +9,7 @@ export async function POST(
   request: Request,
   context: { params: Promise<{ siteId: string; slug: string }> }
 ) {
+  if (!loadConfig().FLAGSTAGE_SKILLS_ENABLED) return new Response("Not found", { status: 404 });
   const { siteId, slug } = await context.params;
   const principal = await requirePrincipal();
   const form = await request.formData();

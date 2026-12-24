@@ -4,7 +4,7 @@ import { can } from "@flagstage/core";
 import { accountSkill } from "@flagstage/db";
 import { PageHeader, buttonVariants } from "@flagstage/ui";
 
-import { database, requireAccount } from "../../../../../src/guard";
+import { database, requireAccount, requireSkills } from "../../../../../src/guard";
 import { Page } from "../../../../../src/page";
 import { NewSkillDialog } from "../../../../../src/skill-dialogs";
 import { createAccountSkillAction } from "../../../../../src/skill-actions";
@@ -17,6 +17,7 @@ export default async function AccountSkillsPage({
   params: Promise<{ accountSlug: string }>;
   searchParams: Promise<{ dialog?: string }>;
 }) {
+  requireSkills();
   const { accountSlug } = await params;
   const query = await searchParams;
   const { principal, account: found } = await requireAccount(accountSlug);

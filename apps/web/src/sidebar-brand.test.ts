@@ -10,6 +10,7 @@ function sidebar(props: {
   logoSrc?: string | null;
   mark: "logo" | "flagstage" | "name";
   rail?: boolean;
+  showName?: boolean;
 }) {
   return renderToStaticMarkup(
     createElement(SidebarBrand, { href: "/", name: "Acme Sites", rail: false, ...props })
@@ -35,6 +36,16 @@ describe("the sidebar logo slot", () => {
     expect(html).toContain(">Acme Sites</span>");
     expect(html).not.toContain("<img");
     expect(html).not.toContain("<svg");
+  });
+
+  it("shows the name alongside the mark only when expanded and requested", () => {
+    expect(sidebar({ mark: "flagstage", showName: true })).toContain(">Acme Sites</span>");
+    expect(sidebar({ mark: "logo", logoSrc: "/brand/logo", showName: false })).not.toContain(
+      ">Acme Sites</span>"
+    );
+    expect(sidebar({ mark: "flagstage", showName: true, rail: true })).not.toContain(
+      ">Acme Sites</span>"
+    );
   });
 
   it("shows a monogram, not the Flagstage mark, in the narrow rail", () => {

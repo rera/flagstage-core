@@ -5,7 +5,7 @@ import { can, skillSourceFromParts } from "@flagstage/core";
 import { accountSkill } from "@flagstage/db";
 import { buttonVariants } from "@flagstage/ui";
 
-import { database, requireAccount } from "../../../../../../src/guard";
+import { database, requireAccount, requireSkills } from "../../../../../../src/guard";
 import { RemovePersonDialog } from "../../../../../../src/people-dialogs";
 import { deleteAccountSkillAction } from "../../../../../../src/skill-actions";
 import { skillHistory } from "../../../../../../src/skill-save";
@@ -18,6 +18,7 @@ export default async function AccountSkillPage({
   params: Promise<{ accountSlug: string; slug: string }>;
   searchParams: Promise<{ dialog?: string }>;
 }) {
+  requireSkills();
   const { accountSlug, slug } = await params;
   const query = await searchParams;
   const { principal, account: found } = await requireAccount(accountSlug);

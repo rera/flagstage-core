@@ -7,14 +7,21 @@ import { Button, Field } from "@flagstage/ui";
 import { createAccountAction } from "./actions";
 import { ModalDialog } from "./modal-dialog";
 
-export function NewAccountDialog() {
+export function NewAccountDialog({ onClose }: { onClose?: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <>
-      <Button type="button" onClick={() => dialog.current?.showModal()}>
-        New account
-      </Button>
-      <ModalDialog dialogRef={dialog} cardClassName="max-w-sm">
+      {!onClose ? (
+        <Button type="button" onClick={() => dialog.current?.showModal()}>
+          New account
+        </Button>
+      ) : null}
+      <ModalDialog
+        open={Boolean(onClose)}
+        onClose={onClose}
+        dialogRef={dialog}
+        cardClassName="max-w-sm"
+      >
         <form action={createAccountAction} className="space-y-4">
           <h2 className="text-lg font-semibold tracking-tight">New account</h2>
           <Field label="Name" name="name" required />

@@ -59,6 +59,27 @@ The public crawler renders pages in headless Chromium by default
 | --- | --- | --- | --- |
 ${rows}
 
+## Sidebar links
+
+The optional \`shellNav\` object in \`flagstage.config.json\` appends links after
+the built-in account and site links. By default there are no extra links
+and All sites opens the current account's list. Set \`sitesHref\` to override
+that destination. Use root-relative paths or HTTP(S) URLs without credentials.
+Site templates substitute URL-encoded identifiers in the path, query or fragment.
+Icons are optional sidebar icon names. Unknown names use a fallback icon.
+
+\`\`\`json
+{
+  "shellNav": {
+    "sitesHref": "/directory",
+    "extraAccountLinks": [{ "label": "Help", "href": "https://help.example.org" }],
+    "extraSiteLinks": [
+      { "label": "Reports", "hrefTemplate": "/reports/{accountSlug}/{siteId}", "icon": "analytics" }
+    ]
+  }
+}
+\`\`\`
+
 ## Drivers
 
 - \`STORAGE_DRIVER=fs\` stores bytes on disk. Compose uses this so a local checkout needs no object store.

@@ -4,7 +4,7 @@ import { site, siteDomain, snapshot } from "@flagstage/db";
 import { failStalePublishRuns } from "@flagstage/publish";
 import { eq, inArray } from "drizzle-orm";
 
-import { database, requireAccount } from "../../../../../src/guard";
+import { database, requireAccountScope } from "../../../../../src/guard";
 import { Hostname } from "../../../../../src/hostname";
 import { LocalTime } from "../../../../../src/local-time";
 import { NewSiteDialog } from "../../../../../src/new-site-dialog";
@@ -29,11 +29,13 @@ export default async function AccountSitesPage({
   searchParams: Promise<{ error?: string }>;
 }) {
   const { accountSlug } = await params;
-  const { principal, account: found } = await requireAccount(accountSlug);
+  const { principal, account: found } = await requireAccountScope(accountSlug);
   const query = await searchParams;
   const db = database();
   await failStalePublishRuns(db);
-  const sites = await db.select().from(site).where(eq(site.accountId, found.id));
+  const sites = (await db.select().from(site).where(eq(site.accountId, found.id))).filter((row) =>
+    can(principal, "site.read", { accountId: found.id, siteId: row.id })
+  );
   const canCreate = can(principal, "site.manage", { accountId: found.id });
   const people = canCreate ? await ownerChoices(db, found.id, principal) : [];
   const currentIds = sites

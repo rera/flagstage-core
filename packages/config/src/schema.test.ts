@@ -25,6 +25,10 @@ describe("loadConfig", () => {
     expect(config.IMPORT_RENDER_NO_SANDBOX).toBe(false);
     expect(config.EMAIL_PASSWORD_ENABLED).toBe(true);
     expect(config.ANALYTICS_ENABLED).toBe(true);
+    expect(config.FLAGSTAGE_SKILLS_ENABLED).toBe(true);
+    expect(
+      loadConfig({ ...valid, FLAGSTAGE_SKILLS_ENABLED: "false" }).FLAGSTAGE_SKILLS_ENABLED
+    ).toBe(false);
     expect(config.AGENT_TIMEOUT_SEC).toBe(600);
   });
 

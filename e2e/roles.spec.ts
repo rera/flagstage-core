@@ -105,8 +105,6 @@ test("an owner adds an editor, who edits a skill and publishes, while a viewer i
   await page.goto(`${sitePath}/analytics`);
   await expect(page.getByRole("heading", { name: "Analytics" })).toBeVisible();
   await revealNav(page);
-  await expect(page.getByRole("navigation", { name: "Account" })).toHaveCount(0);
-  await page.getByRole("button", { name: /Switch account or site/ }).click();
   await expect(
     page
       .getByRole("navigation", { name: "Account" })

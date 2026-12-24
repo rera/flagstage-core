@@ -76,12 +76,34 @@ The public crawler renders pages in headless Chromium by default
 | `IMPORT_RENDER_CONCURRENCY` | no | `4` | Pages one import renders at the same time in browser mode. Clamped to 1-16. Each page costs memory, so raise it only with more memory on the import task. |
 | `IMPORT_RENDER_TIMEOUT_MS` | no | `10000` | How long browser mode waits for a page to stop making requests before it takes the page as it is, in milliseconds. |
 | `IMPORT_RENDER_NO_SANDBOX` | no | `0` | Set to 1 to start Chromium without its own sandbox. Needed where the container cannot create user namespaces, such as AWS Fargate. The container is then the only isolation around the browser. |
+| `FLAGSTAGE_SKILLS_ENABLED` | no | `true` | Enable account and site Skills pages and editing. Disabling keeps saved skills. |
 | `ANALYTICS_ENABLED` | no | `1` | Default for new sites. A site can turn analytics off. When off, the beacon is not injected. |
 | `LOG_LEVEL` | no | `info` | pino level: fatal, error, warn, info, debug, trace, or silent. |
 | `METRICS_TOKEN` | no | `` | Bearer token required by /api/metrics. When unset, the endpoint responds 404. |
 | `FLAGSTAGE_ALGOLIA_ENDPOINTS` | no | `` | Comma-separated origins that Search may use instead of Algolia's own hosts. The server may send a site's Algolia admin key to these origins. Empty by default. |
 | `PLUGIN_SECRETS_KEY` | no | `` | Key that encrypts plugin secrets, such as a search provider's admin key, before they are stored. 32 bytes, base64. When unset, a key is derived from BETTER_AUTH_SECRET, so rotating that secret makes stored plugin secrets unreadable until they are entered again. |
 | `NODE_ENV` | no | `development` | development, test, or production. Production refuses placeholder secrets. |
+
+## Sidebar links
+
+The optional `shellNav` object in `flagstage.config.json` appends links after
+the built-in account and site links. By default there are no extra links
+and All sites opens the current account's list. Set `sitesHref` to override
+that destination. Use root-relative paths or HTTP(S) URLs without credentials.
+Site templates substitute URL-encoded identifiers in the path, query or fragment.
+Icons are optional sidebar icon names. Unknown names use a fallback icon.
+
+```json
+{
+  "shellNav": {
+    "sitesHref": "/directory",
+    "extraAccountLinks": [{ "label": "Help", "href": "https://help.example.org" }],
+    "extraSiteLinks": [
+      { "label": "Reports", "hrefTemplate": "/reports/{accountSlug}/{siteId}", "icon": "analytics" }
+    ]
+  }
+}
+```
 
 ## Drivers
 

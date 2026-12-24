@@ -1,3 +1,4 @@
+import { loadConfig } from "@flagstage/config";
 import { redirect } from "next/navigation";
 
 import { settingsTabPath } from "./site-settings-path";
@@ -22,9 +23,11 @@ export function redirectToSettingsTab(
 }
 
 export function SiteSettingsNav({ base, current }: { base: string; current: SiteSettingsTab }) {
+  const skillsEnabled = loadConfig().FLAGSTAGE_SKILLS_ENABLED;
   return (
     <nav className={tabNavClass} aria-label="Settings">
       {links.map((link) => {
+        if (link.id === "skills" && !skillsEnabled) return null;
         const on = link.id === current;
         return (
           <a

@@ -10,6 +10,10 @@ import { ACCOUNT_COOKIE, parseSiteMemory, SITE_COOKIE } from "./account-cookie";
 import { accountHomePath } from "./account-home";
 import { currentSession } from "./auth";
 
+export function requireSkills() {
+  if (!loadConfig().FLAGSTAGE_SKILLS_ENABLED) notFound();
+}
+
 export async function requireSession() {
   const session = await currentSession();
   if (!session?.user) redirect("/sign-in");

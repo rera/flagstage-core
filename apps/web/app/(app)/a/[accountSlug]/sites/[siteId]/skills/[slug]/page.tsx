@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import { can } from "@flagstage/core";
 
-import { requireSite } from "../../../../../../../../src/guard";
+import { requireSite, requireSkills } from "../../../../../../../../src/guard";
 import { readSiteSkill, skillHistory } from "../../../../../../../../src/skill-save";
 import { SkillEditor } from "../../../../../../../../src/skills-ui";
 
@@ -11,6 +11,7 @@ export default async function SiteSkillPage({
 }: {
   params: Promise<{ accountSlug: string; siteId: string; slug: string }>;
 }) {
+  requireSkills();
   const { accountSlug, siteId, slug } = await params;
   const { principal, site: found } = await requireSite(accountSlug, siteId);
   if (!can(principal, "skill.read", { accountId: found.accountId, siteId: found.id })) notFound();

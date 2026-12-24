@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { eq, inArray } from "drizzle-orm";
 
 import { can } from "@flagstage/core";
@@ -30,6 +31,7 @@ export default async function AccountUsagePage({
 }) {
   const { accountSlug } = await params;
   const { principal, account: found } = await requireAccount(accountSlug);
+  if (!can(principal, "org.manage")) notFound();
   const db = database();
   const sites = await db.select().from(site).where(eq(site.accountId, found.id));
   const edits =

@@ -3,8 +3,7 @@
  * open, so a site-only person is never counted against sites they cannot see.
  *
  * Someone who can read the account lands on its All sites page unless one site is the obvious
- * choice. Someone who cannot has no All sites page, so they land on a site: the one they used
- * last, or the first by name.
+ * choice. Site-only users open the last site they used, or the first by name.
  */
 export function accountHomePath(input: {
   slug: string;

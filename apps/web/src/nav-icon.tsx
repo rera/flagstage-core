@@ -154,9 +154,16 @@ export function NavIcon({ name }: { name: string }) {
       </svg>
     );
   }
+  if (name === "check") {
+    return (
+      <svg {...common}>
+        <path d="M4 8.5 6.5 11 12 5" />
+      </svg>
+    );
+  }
   return (
     <svg {...common}>
-      <path d="M4 8.5 6.5 11 12 5" />
+      <path d="M6 10l4-4M5 6l-2 2a3.54 3.54 0 0 0 5 5l2-2M6 5l2-2a3.54 3.54 0 0 1 5 5l-2 2" />
     </svg>
   );
 }

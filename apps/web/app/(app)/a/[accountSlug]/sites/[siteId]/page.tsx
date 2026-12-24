@@ -213,7 +213,10 @@ export default async function SiteOverviewPage({
         {canEdit ? (
           <a
             href={`${base}/edit`}
-            className={buttonVariants({ variant: summary ? "outline" : "default" })}
+            className={buttonVariants({
+              variant: summary ? "outline" : "default",
+              className: "md:hidden"
+            })}
           >
             Make changes
           </a>

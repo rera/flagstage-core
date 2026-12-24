@@ -118,7 +118,6 @@ test("sign in, import, edit, preview, publish, and read the DNS checklist", asyn
   await page.getByRole("link", { name: "Parks" }).click();
   await expect(page.getByRole("heading", { name: siteName })).toBeVisible();
   await revealNav(page);
-  await page.getByRole("button", { name: /Switch account or site/ }).click();
   await page
     .getByRole("navigation", { name: "Account" })
     .getByRole("link", { name: "People" })

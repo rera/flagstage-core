@@ -16,13 +16,13 @@ async function revealNav(page: Page) {
   if (await menu.isVisible()) await menu.click();
 }
 
-/** Account names in the combined switcher, or none when the person has no switcher. */
+/** Account names in the switcher, or none when the person has no switcher. */
 async function switcherAccounts(page: Page) {
-  const trigger = page.getByRole("button", { name: /Switch account or site/ });
+  const trigger = page.getByRole("button", { name: /Switch account/i });
   if ((await trigger.count()) === 0) return [];
   await trigger.click();
-  const groups = page.getByRole("group", { name: "Accounts and sites" });
-  const names = await groups.locator("section > p").allTextContents();
+  const groups = page.getByRole("group", { name: "Accounts" });
+  const names = await groups.getByRole("link").allTextContents();
   await page.keyboard.press("Escape");
   await expect(groups).toHaveCount(0);
   return names;
@@ -63,7 +63,7 @@ test("scopes navigation to the signed-in role", async ({ page }) => {
   await signIn(page, "ada@example.com");
   await expect(page).toHaveURL(/\/a\/harbor\/sites$/);
   await revealNav(page);
-  expect(await switcherAccounts(page)).toEqual(["Harbor Example Co"]);
+  expect(await switcherAccounts(page)).toEqual([]);
   await expect(page.getByRole("link", { name: "Accounts", exact: true })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Admin" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "New site" })).toBeVisible();
@@ -117,7 +117,7 @@ test("remembers the collapsed sidebar and scopes the account switcher", async ({
   await signIn(page, "lee@example.com");
   await expect(page).toHaveURL(/\/a\/north\/sites\/[^/]+$/);
   await expect(page.getByRole("heading", { name: "Studio hall" })).toBeVisible();
-  expect(await switcherAccounts(page)).toEqual(["North Studio"]);
+  expect(await switcherAccounts(page)).toEqual([]);
   await expect(page.getByRole("link", { name: "Make changes", exact: true })).toBeVisible();
 });
 
@@ -140,9 +140,7 @@ test("writes role screenshots", async ({ browser }, testInfo) => {
   await page.getByRole("link", { name: "People", exact: true }).click();
   await expect(page.getByRole("heading", { name: "People" })).toBeVisible();
   await page.screenshot({ path: `${dir}/account-admin-people.png` });
-  await page.getByRole("link", { name: "Usage", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Usage" })).toBeVisible();
-  await page.screenshot({ path: `${dir}/account-admin-usage.png` });
+  await expect(page.getByRole("link", { name: "Usage" })).toHaveCount(0);
   await page.getByRole("link", { name: "All sites", exact: true }).click();
   await page.getByRole("link", { name: /^Waterfront/ }).click();
   await expect(page.getByRole("link", { name: "Make changes", exact: true })).toBeVisible();
@@ -150,9 +148,6 @@ test("writes role screenshots", async ({ browser }, testInfo) => {
   await page.getByRole("button", { name: "Collapse sidebar" }).click();
   await page.screenshot({ path: `${dir}/sidebar-collapsed.png` });
   await page.getByRole("button", { name: "Expand sidebar" }).click();
-  await page.getByRole("button", { name: /Switch account or site/ }).click();
-  await expect(page.getByRole("link", { name: /Pier/ })).toBeVisible();
-  await page.screenshot({ path: `${dir}/site-switcher.png` });
   await signOut(page);
 
   await signIn(page, "mia@example.com");
@@ -161,8 +156,8 @@ test("writes role screenshots", async ({ browser }, testInfo) => {
   await signOut(page);
 
   await signIn(page, "sam@example.com");
-  await page.getByRole("button", { name: /Switch account or site/ }).click();
-  await expect(page.getByRole("heading", { name: "North Studio" })).toBeVisible();
+  await page.getByRole("button", { name: /Switch account/i }).click();
+  await expect(page.getByRole("link", { name: "North Studio" })).toBeVisible();
   await page.screenshot({ path: `${dir}/account-switcher.png` });
   await page.screenshot({ path: `${dir}/switcher.png` });
   await signOut(page);

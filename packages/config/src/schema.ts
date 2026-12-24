@@ -18,6 +18,13 @@ const boolish = z.preprocess(
     .transform((value) => value === "1" || value === "true" || value === "yes")
 );
 
+const enabledByDefault = z.preprocess(
+  (value) => (value === undefined || value === "" ? "1" : value),
+  z
+    .enum(["0", "1", "true", "false", "yes", "no"])
+    .transform((value) => value === "1" || value === "true" || value === "yes")
+);
+
 const optionalString = z.preprocess(blankToUndefined, z.string().min(1).optional());
 const originList = z.preprocess(
   blankToUndefined,
@@ -100,12 +107,8 @@ export const envSchema = z
     AGENT_TIMEOUT_SEC: intWithDefault(600),
     MAIL_FROM: optionalString,
     FORM_NOTIFY_EMAIL: optionalString,
-    EMAIL_PASSWORD_ENABLED: z.preprocess(
-      (value) => (value === undefined || value === "" ? "1" : value),
-      z
-        .enum(["0", "1", "true", "false", "yes", "no"])
-        .transform((value) => value === "1" || value === "true" || value === "yes")
-    ),
+    FLAGSTAGE_SKILLS_ENABLED: enabledByDefault,
+    EMAIL_PASSWORD_ENABLED: enabledByDefault,
     IMPORT_MAX_DEPTH: intWithDefault(6),
     IMPORT_MAX_PAGES: optionalInt(MAX_IMPORT_MAX_PAGES),
     IMPORT_MAX_ASSETS: optionalInt(MAX_IMPORT_MAX_ASSETS),
@@ -113,12 +116,7 @@ export const envSchema = z
     IMPORT_RENDER_CONCURRENCY: intWithDefault(4),
     IMPORT_RENDER_TIMEOUT_MS: intWithDefault(10_000),
     IMPORT_RENDER_NO_SANDBOX: boolish,
-    ANALYTICS_ENABLED: z.preprocess(
-      (value) => (value === undefined || value === "" ? "1" : value),
-      z
-        .enum(["0", "1", "true", "false", "yes", "no"])
-        .transform((value) => value === "1" || value === "true" || value === "yes")
-    ),
+    ANALYTICS_ENABLED: enabledByDefault,
     LOG_LEVEL: z
       .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
       .default("info"),
