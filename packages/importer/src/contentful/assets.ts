@@ -67,14 +67,16 @@ function safeName(value: string): string {
   return cleaned || "file";
 }
 
-export function assetPath(asset: ResolvedAsset): string {
+type DownloadAsset = Pick<ResolvedAsset, "id" | "file">;
+
+export function assetPath(asset: DownloadAsset): string {
   const name = asset.file?.fileName ?? asset.file?.url?.split("/").pop() ?? "file";
   return `${ASSET_ROOT}/${asset.id}/${safeName(name)}`;
 }
 
 /** Collects the assets pages use, then copies each once. */
 export class AssetPlan {
-  private readonly wanted = new Map<string, ResolvedAsset>();
+  private readonly wanted = new Map<string, DownloadAsset>();
   readonly notes: AssetNote[] = [];
   private copied: string[] = [];
   private readonly linked = new Set<string>();
@@ -118,7 +120,7 @@ export class AssetPlan {
       this.linked.add(new URL(remote).host);
       return remote;
     }
-    if (register) this.wanted.set(id, asset);
+    if (register) this.wanted.set(id, { id, file: asset.file });
     return `/${assetPath(asset)}`;
   }
 
@@ -143,7 +145,7 @@ export class AssetPlan {
     return this.wanted.size;
   }
 
-  list(): ResolvedAsset[] {
+  list(): DownloadAsset[] {
     return [...this.wanted.values()].sort((left, right) => (left.id < right.id ? -1 : 1));
   }
 

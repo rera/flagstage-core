@@ -38,7 +38,7 @@ export type EmbedDerived = {
   urls: string[];
 };
 
-export function deriveEmbedTemplates(input: {
+export async function deriveEmbedTemplates(input: {
   /** The block rows found in derived page templates. */
   blocks: ReadonlyArray<BlockRows>;
   /** Types that already have a template, such as one kept from the previous import. */
@@ -49,19 +49,27 @@ export function deriveEmbedTemplates(input: {
   origin: string;
   envFor: (entry: Resolved) => RenderEnv;
   looksLikePage: (path: string) => boolean;
-}): EmbedDerived[] {
+}): Promise<EmbedDerived[]> {
   const byType = new Map<string, Sample[]>();
   const seen = new Set<string>();
   for (const block of input.blocks) {
     const page = block.sample as PageSample;
-    const owner = input.graph.entry(page.id);
+    const owner = await input.graph.prepare(page.id);
     const raw = owner?.fields[block.list];
     if (!Array.isArray(raw)) continue;
     const links = raw
       .filter(isLink)
-      .filter((item) => item.sys.linkType === "Entry" && input.graph.entry(item.sys.id));
+      .filter(
+        (item) =>
+          item.sys.linkType === "Entry" &&
+          (input.graph.records?.entries ?? input.graph.entries).has(item.sys.id)
+      );
     for (const row of block.rows) {
-      const target = input.graph.entry(links[row.index]?.sys.id ?? "");
+      const target = await input.graph.prepare(
+        links[row.index]?.sys.id ?? "",
+        true,
+        (type) => input.model.types.get(type)?.role === "page"
+      );
       if (!target || input.skip.has(target.type) || seen.has(target.id)) continue;
       seen.add(target.id);
       const data = buildData(target, input.envFor(target), input.fieldTypes);

@@ -33,7 +33,7 @@ export type DataValue =
   string | number | boolean | DateValue | HtmlValue | AssetValue | DataObject | DataValue[];
 export type DataObject = { [key: string]: DataValue };
 
-const MAX_DEPTH = 2;
+export const MAX_DEPTH = 2;
 const SKIP = new Set(["contentType", "createdAt", "updatedAt"]);
 
 export function isDate(value: unknown): value is DateValue {

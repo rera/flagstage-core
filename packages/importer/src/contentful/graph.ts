@@ -1,4 +1,6 @@
-import type { FieldTypes } from "./data";
+import type { Records } from "./records";
+import { MAX_NESTING } from "./embeds";
+import { MAX_DEPTH, type FieldTypes } from "./data";
 import {
   defaultLocale,
   isLink,
@@ -29,13 +31,57 @@ export class ContentGraph {
   constructor(
     readonly locales: readonly Locale[],
     locale: string | undefined,
-    private readonly fieldTypes: FieldTypes = new Map()
+    private readonly fieldTypes: FieldTypes = new Map(),
+    readonly records?: Records
   ) {
     this.chain = localeChain(locales, locale);
     const fallback = defaultLocale(locales);
     this.defaults = fallback ? [fallback] : [];
     this.lenient =
       fallback && !this.chain.includes(fallback) ? [...this.chain, fallback] : this.chain;
+  }
+
+  /** Keep only the active record and, for synchronous rendering, its linked inputs. */
+  async prepare(id: string, render = false, linkCard?: (type: string) => boolean) {
+    const records = this.records;
+    if (!records) return this.entry(id);
+    this.entries.clear();
+    this.assets.clear();
+    this.entryCache.clear();
+    this.assetCache.clear();
+    let remaining = 24 * 1024 * 1024;
+    const charge = (size: number) => {
+      remaining -= size;
+      if (remaining < 0)
+        throw new Error("Contentful page exceeds the linked content budget: " + id);
+    };
+    // An embedded template can start a fresh data traversal at each
+    // nesting level. Never follow chains of links beyond rendering depth.
+    const maxDepth = (MAX_DEPTH + 1) * (MAX_NESTING + 1);
+    const queue = new Map([[id, { depth: 0, pageLinks: 0 }]]);
+    for (const [key, { depth, pageLinks }] of queue) {
+      const ref = records.entries.get(key);
+      if (!ref) continue;
+      charge(ref.size);
+      this.addEntry(await records.read<Entry>(ref));
+      if (!render) break;
+      if (depth >= maxDepth) continue;
+      // Embedded pages without a template render as link cards. Beyond
+      // the data traversal they need no links of their own.
+      const consecutive = depth && linkCard?.(ref.type) ? pageLinks + 1 : 0;
+      if (consecutive > MAX_DEPTH) continue;
+      for (const { sys } of this.linksOfResolved(this.entry(key)!)) {
+        if (sys.linkType === "Entry") {
+          if (!queue.has(sys.id)) queue.set(sys.id, { depth: depth + 1, pageLinks: consecutive });
+        } else if (!this.assets.has(sys.id)) {
+          const asset = records.assets.get(sys.id);
+          if (!asset) continue;
+          charge(asset.size);
+          this.addAsset(await records.read<Asset>(asset));
+        }
+      }
+    }
+    return this.entry(id);
   }
 
   private chainFor(type: string, fieldId: string): readonly string[] {
