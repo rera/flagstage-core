@@ -37,6 +37,8 @@ Deployment runs this step automatically. It builds standalone Next.js, packages 
 
 The deploy script uploads the verified ZIP under its SHA-256 digest and pins the S3 version in an immutable revision. CloudFormation creates the revision before assigning it 100% of the production endpoint. The endpoint uses IAM authentication. CloudFront signs origin requests while forwarding browser authorization, cookies and query strings. App caching is disabled. A stack probe requests `/api/ready` through CloudFront before first DNS cutover and after revision switches. This checks startup, migrations, database access and a storage round trip. Keep automatic stack rollback enabled. On updates users may see errors during the probe if a revision cannot start.
 
+Each web revision pins its import and publish task definitions. During an update the endpoint and maintenance schedule can switch at different times. The web role can start any active revision of the stack’s import and publish task families on its cluster. The maintenance role can start only publish revisions there. Restrict who can register new revisions in these families.
+
 If creating a hosted zone, delegate it **while the stack is waiting for certificate validation**. Read the physical hosted zone ID from the stack resources and use `aws route53 get-hosted-zone --id "$ZONE_ID"` to find the name servers. With an existing zone, pass `HOSTED_ZONE_ID` as described below.
 
 1. Save the successful outputs `WebPackageKey`, `WebPackageVersion`, `WebRevisionId` and both worker image references. Retain those S3 versions.
@@ -126,7 +128,7 @@ By default the stack creates a hosted zone and a certificate, so the domain has 
 | Parameter        | Value                                                             | Effect                                                                                                                                         |
 | ---------------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
 | `HostedZoneId`   | The id of a public Route 53 zone, such as `Z0123456789ABCDEFGHIJ` | No zone is created. The alias, wildcard, certificate validation, and DKIM records go into that zone. The `NameServers` output is not produced. |
-| `CertificateArn` | An issued ACM certificate ARN, in the stack's region              | No certificate is created. Both CloudFront distributions use it.                                                                      |
+| `CertificateArn` | An issued ACM certificate ARN, in the stack's region              | No certificate is created. Both CloudFront distributions use it.                                                                               |
 
 `./deploy.sh` passes them from `HOSTED_ZONE_ID` and `CERTIFICATE_ARN`:
 

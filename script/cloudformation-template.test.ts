@@ -404,7 +404,6 @@ describe("CloudFormation template task roles and import sizing", () => {
     });
     for (const role of ["WebRole", "MaintenanceRole"]) {
       expect(actions(role)).toEqual(expect.arrayContaining(["ecs:RunTask", "iam:PassRole"]));
-      expect(JSON.stringify(r[role])).toContain("PublishTaskDefinition");
       expect(JSON.stringify(r[role])).toContain("PublishTaskRole");
     }
     expect(actions("PublishTaskRole")).toEqual(
@@ -416,6 +415,43 @@ describe("CloudFormation template task roles and import sizing", () => {
         "bedrock:InvokeModel"
       ])
     );
+  });
+
+  it("keeps current and replacement worker revisions authorized through traffic switching", () => {
+    const r = template.Resources;
+    expect(r.WebRevision.Properties).toMatchObject({
+      ServiceConfig: {
+        EnvironmentVariables: {
+          IMPORT_TASK_DEFINITION: { Ref: "ImportTaskDefinition" },
+          PUBLISH_TASK_DEFINITION: { Ref: "PublishTaskDefinition" }
+        }
+      }
+    });
+
+    // Each release pins its own revision. Shared roles must cover both releases
+    // even when the maintenance schedule and web endpoint switch at different times.
+    const family = (task: string) => {
+      const { Family } = r[task].Properties as { Family: { "Fn::Sub": string } };
+      return {
+        "Fn::Sub":
+          "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/" +
+          Family["Fn::Sub"] +
+          ":*"
+      };
+    };
+    const publish = family("PublishTaskDefinition");
+    for (const [role, resources] of Object.entries({
+      WebRole: [family("ImportTaskDefinition"), publish],
+      MaintenanceRole: [publish]
+    })) {
+      expect(statements(role).filter((s) => s.Action === "ecs:RunTask")).toMatchObject([
+        {
+          Effect: "Allow",
+          Resource: resources,
+          Condition: { ArnEquals: { "ecs:cluster": { "Fn::GetAtt": ["Cluster", "Arn"] } } }
+        }
+      ]);
+    }
   });
 
   it("allows the web function to pass the import roles", () => {

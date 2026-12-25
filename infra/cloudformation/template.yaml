@@ -1620,7 +1620,10 @@ Resources:
               - Sid: StartWork
                 Effect: Allow
                 Action: ecs:RunTask
-                Resource: [!Ref ImportTaskDefinition, !Ref PublishTaskDefinition]
+                # Both web revisions use this role until the endpoint switches.
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Name}-import:*"
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Name}-publish:*"
                 Condition:
                   ArnEquals:
                     ecs:cluster: !GetAtt Cluster.Arn
@@ -2381,7 +2384,9 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: ecs:RunTask
-                Resource: !Ref PublishTaskDefinition
+                # The schedule still targets the previous revision until WebReady.
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Name}-publish:*"
                 Condition:
                   ArnEquals:
                     ecs:cluster: !GetAtt Cluster.Arn
