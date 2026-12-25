@@ -142,22 +142,24 @@ export async function storeImport(input: {
       })
       .onConflictDoNothing({ target: [leadForm.siteId, leadForm.formKey] });
   }
-  const finished = await input.db
-    .update(importRun)
-    .set({
-      status: "preview",
-      stats: input.result.stats,
-      fidelityReport: report,
-      updatedAt: now
-    })
-    .where(and(eq(importRun.id, input.importRunId), eq(importRun.status, "running")))
-    .returning({ id: importRun.id });
-  // A run that was replaced or deleted does not get to move the site to its own snapshot.
-  if (finished.length === 0) throw new RunSupersededError();
-  await input.db
-    .update(site)
-    .set({ status: "preview", draftSnapshotId: snapshotId })
-    .where(eq(site.id, input.siteId));
+  await input.db.transaction(async (tx) => {
+    const finished = await tx
+      .update(importRun)
+      .set({
+        status: "preview",
+        stats: input.result.stats,
+        fidelityReport: report,
+        updatedAt: new Date()
+      })
+      .where(and(eq(importRun.id, input.importRunId), eq(importRun.status, "running")))
+      .returning({ id: importRun.id });
+    // A run that was replaced or deleted does not get to move the site to its own snapshot.
+    if (finished.length === 0) throw new RunSupersededError();
+    await tx
+      .update(site)
+      .set({ status: "preview", draftSnapshotId: snapshotId })
+      .where(eq(site.id, input.siteId));
+  });
   return { snapshotId };
 }
 

@@ -502,6 +502,26 @@ describe("publishing from the Web Function", () => {
     expect((await settled(siteId))[0]?.status).toBe("succeeded");
   });
 
+  it("keeps a claimed publish active when the invocation reply is lost", async () => {
+    const { db, siteId } = await testDatabase({ status: "preview" });
+    state.db = db;
+    state.send.mockImplementationOnce(async ({ input }) => {
+      const { publishRunId } = JSON.parse(input.Payload.toString());
+      await db.update(publishRun).set({ status: "running" }).where(eq(publishRun.id, publishRunId));
+      throw new Error("Connection reset");
+    });
+    await requestPublish({
+      siteId,
+      kind: "go-live",
+      input: { snapshotId: await importSnapshot(siteId) },
+      actorUserId: "u"
+    });
+    expect(await db.select().from(publishRun)).toMatchObject([
+      { status: "running", finishedAt: null }
+    ]);
+    expect(await siteStatus(siteId)).toBe("publishing");
+  });
+
   it("restores the preview when Lambda refuses the invocation", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;

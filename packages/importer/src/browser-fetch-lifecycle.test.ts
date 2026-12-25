@@ -20,7 +20,7 @@ type FakePage = {
   mainFrame(): object;
   goto(url: string): Promise<unknown>;
   waitForLoadState(): Promise<void>;
-  content(): Promise<string>;
+  evaluate(read: (budget: number) => string | null, budget: number): Promise<string | null>;
   close(): Promise<void>;
 };
 
@@ -37,6 +37,8 @@ const PLAIN_HTML = "<html><body>plain</body></html>";
 /** What the fake pages do, set by each test. */
 const script = {
   binaryBody: vi.fn(),
+  transferred: vi.fn(),
+  html: "",
   fail: new Set<string>(),
   requests: [] as FakeRequest[],
   gate: undefined as undefined | Promise<void>,
@@ -103,7 +105,16 @@ function fakeContext() {
           };
         },
         waitForLoadState: async () => undefined,
-        content: async () => "<html><body>rendered</body></html>",
+        async evaluate(read, budget) {
+          vi.stubGlobal("document", { documentElement: { outerHTML: script.html } });
+          try {
+            const result = read(budget);
+            script.transferred(result);
+            return result;
+          } finally {
+            vi.unstubAllGlobals();
+          }
+        },
         close: async () => undefined
       };
     })
@@ -147,6 +158,8 @@ async function open(extra: Parameters<typeof openBrowserFetch>[0] = {}): Promise
 const page = (name: string) => `http://shop.example.com/${name}`;
 
 beforeEach(() => {
+  script.html = "<html><body>rendered</body></html>";
+  script.transferred.mockClear();
   script.fail.clear();
   script.requests = [];
   script.gate = undefined;
@@ -154,6 +167,22 @@ beforeEach(() => {
 });
 
 describe("browser context lifetime", () => {
+  it("rejects oversized HTML in Chromium before transferring it, including multibyte text", async () => {
+    world.launch = async () => fakeBrowser();
+    const fetcher = await open({ maxBytes: 32 });
+    try {
+      script.html = "x".repeat(1024);
+      expect(await fetcher.fetch(page("large"))).toBeNull();
+      script.html = "<p>é</p>";
+      expect(await fetcher.fetch(page("unicode"), { maxBytes: () => 8 })).toBeNull();
+      expect(script.transferred.mock.calls).toEqual([[null], [null]]);
+      const exact = await fetcher.fetch(page("exact"), { maxBytes: () => 9 });
+      expect(exact?.body.byteLength).toBe(9);
+    } finally {
+      await fetcher.close();
+    }
+  });
+
   it("bounds extensionless downloads without reading the browser response body", async () => {
     world.launch = async () => fakeBrowser();
     const fetcher = await open({

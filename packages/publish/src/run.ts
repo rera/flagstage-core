@@ -378,7 +378,8 @@ export type PublishOutcome =
 export async function finishPublishRun(
   db: Database,
   runId: string,
-  outcome: PublishOutcome
+  outcome: PublishOutcome,
+  expectedStatus?: "queued" | "running"
 ): Promise<PublishRunRow | undefined> {
   const now = new Date();
   const ended = await db
@@ -391,7 +392,14 @@ export async function finishPublishRun(
       finishedAt: now,
       updatedAt: now
     })
-    .where(and(eq(publishRun.id, runId), inArray(publishRun.status, ["queued", "running"])))
+    .where(
+      and(
+        eq(publishRun.id, runId),
+        expectedStatus
+          ? eq(publishRun.status, expectedStatus)
+          : inArray(publishRun.status, ["queued", "running"])
+      )
+    )
     .returning();
   const run = ended[0];
   if (!run) return undefined;

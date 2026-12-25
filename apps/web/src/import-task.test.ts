@@ -27,14 +27,18 @@ it("keeps a multi-hour crawl running and recovers unfinished dispatch and cleanu
   };
   await db.insert(importRun).values([
     { ...row, id: "a", taskArn: "active", status: "running" },
-    { ...row, id: "b", taskArn: "done", status: "preview" },
-    { ...row, id: "c", status: "queued" }
+    { ...row, id: "b", taskArn: "done", status: "preview", updatedAt: row.createdAt },
+    { ...row, id: "c", status: "queued" },
+    { ...row, id: "d", taskArn: "saving", status: "preview" },
+    { ...row, id: "e", taskArn: "cleaning", status: "failed" }
   ]);
   send.mockReset().mockResolvedValue({ state: "RUNNING" });
   await reconcileImports(db);
   const rows = await db.select().from(importRun);
   expect(rows.find((r) => r.id === "a")?.status).toBe("running");
   expect(rows.find((r) => r.id === "b")?.taskArn).toBeNull();
+  expect(rows.find((r) => r.id === "d")?.taskArn).toBe("saving");
+  expect(rows.find((r) => r.id === "e")?.taskArn).toBe("cleaning");
   expect(rows.find((r) => r.id === "c")?.status).toBe("failed");
   expect(
     send.mock.calls

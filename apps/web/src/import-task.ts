@@ -147,11 +147,13 @@ export async function reconcileImports(db: Database) {
       id: importRun.id,
       siteId: importRun.siteId,
       status: importRun.status,
+      updatedAt: importRun.updatedAt,
       task: importRun.taskArn
     })
     .from(importRun)
     .where(or(isNotNull(importRun.taskArn), eq(importRun.status, "queued")));
   const grace = 10 * 60_000;
+  const cutoff = Date.now() - grace;
   const recorded = new Set(rows.map((row) => row.task));
   const checked = new Set<string>();
   for (const row of rows) {
@@ -165,7 +167,8 @@ export async function reconcileImports(db: Database) {
           lookup: describeImportTask,
           abandonQueuedAfterMs: grace
         });
-      } else if (row.task) {
+      } else if (row.task && row.updatedAt.getTime() < cutoff) {
+        // The worker normally terminates itself after notifications and capture cleanup.
         if (!row.task.startsWith("arn:")) await terminate(row.task);
         await db
           .update(importRun)
@@ -179,7 +182,6 @@ export async function reconcileImports(db: Database) {
   // Recover a launch whose response was lost before the database write.
   const imageIdentifier = process.env.IMPORT_IMAGE;
   if (!imageIdentifier) return;
-  const cutoff = Date.now() - grace;
   let nextToken: string | undefined;
   do {
     const page: ListMicrovmsCommandOutput = await client.send(

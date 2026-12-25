@@ -321,10 +321,16 @@ export async function requestPublish(input: {
       { err: error, runId: queued.runId },
       "publish dispatch failed"
     );
-    await finishPublishRun(database(), queued.runId, {
-      status: "failed",
-      error: t("publish.failed")
-    });
+    // Lambda may have claimed the run before its reply was lost.
+    await finishPublishRun(
+      database(),
+      queued.runId,
+      {
+        status: "failed",
+        error: t("publish.failed")
+      },
+      "queued"
+    );
   }
   return queued;
 }
