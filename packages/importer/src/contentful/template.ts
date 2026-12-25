@@ -1,3 +1,4 @@
+import type { ContentGraph } from "./graph";
 import { areaAttributes, type DetectedArea } from "./areas";
 import { isAssetValue, isDate, isHtml, lookup, type DataObject, type DataValue } from "./data";
 import { escapeAttr, escapeHtml, safeHref } from "./env";
@@ -89,7 +90,12 @@ function parseTemplate(template: string): Node[] {
 
 type Track = Set<string> | undefined;
 
-function renderNodes(nodes: readonly Node[], data: DataObject, track: Track): string {
+function renderNodes(
+  nodes: readonly Node[],
+  data: DataObject,
+  track: Track,
+  graph?: ContentGraph
+): string {
   let out = "";
   for (const node of nodes) {
     if (typeof node === "string") {
@@ -97,37 +103,39 @@ function renderNodes(nodes: readonly Node[], data: DataObject, track: Track): st
       continue;
     }
     const value = lookup(data, node.path);
+    // A missing lookup during discovery is not yet a false condition.
+    if (graph?.waitingForLinks) continue;
     if (node.kind === "each") {
       if (Array.isArray(value) && value.length > 0) {
         const items = node.limit === undefined ? value : value.slice(0, node.limit);
         items.forEach((item, index) => {
-          const scope: DataObject = {
-            ...data,
-            item: item as DataValue,
-            loop: {
-              index: index + 1,
-              count: items.length,
-              first: index === 0,
-              last: index === items.length - 1
-            }
+          // Inherit fields without evaluating unused links when entering a loop.
+          const scope: DataObject = Object.create(data);
+          const loop = {
+            index: index + 1,
+            count: items.length,
+            first: index === 0,
+            last: index === items.length - 1
           };
-          if (node.alias) scope[node.alias] = item as DataValue;
-          out += renderNodes(node.main, scope, undefined);
+          Object.defineProperty(scope, "item", { value: item, configurable: true });
+          Object.defineProperty(scope, "loop", { value: loop, configurable: true });
+          if (node.alias) Object.defineProperty(scope, node.alias, { value: item });
+          out += renderNodes(node.main, scope, undefined, graph);
         });
       } else if (node.other) {
-        out += renderNodes(node.other, data, track);
+        out += renderNodes(node.other, data, track, graph);
       }
       continue;
     }
     const show = truthy(value) === (node.kind === "if");
-    if (show) out += renderNodes(node.main, data, track);
-    else if (node.other) out += renderNodes(node.other, data, track);
+    if (show) out += renderNodes(node.main, data, track, graph);
+    else if (node.other) out += renderNodes(node.other, data, track, graph);
   }
   return out;
 }
 
-export function renderTemplate(template: string, data: DataObject): string {
-  return renderNodes(parseTemplate(template), data, undefined);
+export function renderTemplate(template: string, data: DataObject, graph?: ContentGraph): string {
+  return renderNodes(parseTemplate(template), data, undefined, graph);
 }
 
 /**

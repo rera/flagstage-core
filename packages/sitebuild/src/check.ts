@@ -103,11 +103,29 @@ export function reviewPublish(options: ReviewOptions): PublishChecks {
 }
 
 export function checkDrift(sourceDir: string, pages?: ReadonlySet<string>): DriftFinding[] {
-  const manifest = readDrift(sourceDir);
+  return readLocal(driftChecks(readDrift(sourceDir), pages), sourceDir);
+}
+
+// Each check asks for one file at a time. The same checks run against directories
+// and remote snapshots without materializing a local copy of the latter.
+type Checks<T> = Generator<{ path: string; previous?: boolean }, T[], string | null>;
+function readLocal<T>(checks: Checks<T>, dir: string, previousDir?: string) {
+  let step = checks.next();
+  while (!step.done) {
+    const { path, previous } = step.value;
+    step = checks.next(readText(join(previous && previousDir ? previousDir : dir, path)));
+  }
+  return step.value;
+}
+function* driftChecks(
+  manifest: DriftFile | null,
+  pages?: ReadonlySet<string>
+): Checks<DriftFinding> {
   if (!manifest) return [];
   const expected = new Map<string, Array<{ virtual: string; block: string; count: number }>>();
   for (const include of manifest.includes) {
-    if (!include.virtual.startsWith("/_inc/")) continue;
+    if (!include.virtual.startsWith("/_inc/") || include.virtual.split("/").includes(".."))
+      continue;
     const counts = new Map<string, number>();
     for (const placement of include.placements) {
       if (!placement.page) continue;
@@ -121,10 +139,10 @@ export function checkDrift(sourceDir: string, pages?: ReadonlySet<string>): Drif
     }
   }
   const findings: DriftFinding[] = [];
-  const bodies = new Map<string, string | null>();
+
   for (const page of [...expected.keys()].sort()) {
     if (pages && !pages.has(page)) continue;
-    const html = readText(join(sourceDir, page));
+    const html = yield { path: page };
     const want = expected.get(page) ?? [];
     if (html === null) {
       for (const item of want) {
@@ -135,7 +153,7 @@ export function checkDrift(sourceDir: string, pages?: ReadonlySet<string>): Drif
     const found = includeCounts(html);
     for (const item of want) {
       if ((found.get(item.virtual) ?? 0) >= item.count) continue;
-      const body = includeBody(sourceDir, item.virtual, bodies);
+      const body = yield { path: item.virtual.slice(1) };
       const region = body ? findRegion(html, body) : null;
       const snippet = region && body ? shortDiff(body, region) : "include line removed";
       findings.push({ page, block: item.block, snippet });
@@ -145,13 +163,15 @@ export function checkDrift(sourceDir: string, pages?: ReadonlySet<string>): Drif
 }
 
 export function checkEquivalence(sourceDir: string, outputDir: string): MissingFinding[] {
-  const baseline = readBaseline(sourceDir);
+  return readLocal(equivalenceChecks(readBaseline(sourceDir)), outputDir);
+}
+function* equivalenceChecks(baseline: Baseline | null): Checks<MissingFinding> {
   if (!baseline) return [];
   const covered = new Set(baseline.covered.map((item) => item.path));
   const findings: MissingFinding[] = [];
   for (const page of baseline.pages) {
     if (covered.has(page.path)) continue;
-    const html = readText(join(outputDir, page.path));
+    const html = yield { path: page.path };
     if (html === null) {
       findings.push({ page: page.path, kind: "page", detail: "missing page" });
       continue;
@@ -171,6 +191,15 @@ export function checkLater(
   if (!previousDir || !existsSync(previousDir)) return [];
   const removed = (diff ? diff.removed : missingFiles(previousDir, outputDir)).filter(isHtml);
   const changed = (diff ? diff.changed : changedFiles(previousDir, outputDir)).filter(isHtml);
+
+  return readLocal(laterChecks(removed, changed, covered, isListing), outputDir, previousDir);
+}
+function* laterChecks(
+  removed: string[],
+  changed: string[],
+  covered: Set<string>,
+  isListing: (rel: string) => boolean
+): Checks<MissingFinding> {
   const findings: MissingFinding[] = [];
   for (const rel of removed) {
     if (covered.has(rel) || isListing(rel)) continue;
@@ -178,8 +207,8 @@ export function checkLater(
   }
   for (const rel of changed) {
     if (covered.has(rel) || isListing(rel)) continue;
-    const previous = readText(join(previousDir, rel));
-    const next = readText(join(outputDir, rel));
+    const previous = yield { path: rel, previous: true };
+    const next = yield { path: rel };
     if (previous === null || next === null || previous === next) continue;
     findings.push(...missingContent(rel, inventoryHtml(previous), inventoryHtml(next), "later"));
   }
@@ -217,7 +246,12 @@ function missingContent(
 
 /** Pages the import replaced on purpose. `covered.json` is the short copy of what `baseline.json` lists. */
 function coveredPaths(sourceDir: string): Set<string> {
-  const short = readText(join(sourceDir, COVERED_PATH));
+  return (
+    parseCovered(readText(join(sourceDir, COVERED_PATH))) ??
+    new Set(readBaseline(sourceDir)?.covered.map((item) => item.path) ?? [])
+  );
+}
+function parseCovered(short: string | null) {
   if (short !== null) {
     try {
       const parsed = JSON.parse(short) as { paths?: unknown };
@@ -228,7 +262,7 @@ function coveredPaths(sourceDir: string): Set<string> {
       // Fall back to the full baseline.
     }
   }
-  return new Set(readBaseline(sourceDir)?.covered.map((item) => item.path) ?? []);
+  return null;
 }
 
 /** Generated listing files. Their text moves when an article is added, which is not a loss. */
@@ -251,7 +285,9 @@ interface DriftFile {
 }
 
 function readDrift(sourceDir: string): DriftFile | null {
-  const raw = readText(join(sourceDir, ".flagstage", "drift.json"));
+  return parseDrift(readText(join(sourceDir, ".flagstage", "drift.json")));
+}
+function parseDrift(raw: string | null) {
   if (raw === null) return null;
   try {
     const parsed = JSON.parse(raw) as DriftFile;
@@ -285,21 +321,68 @@ function directiveAttr(raw: string, name: string): string | undefined {
   return match[1] ?? match[2] ?? match[3] ?? "";
 }
 
-function includeBody(
-  sourceDir: string,
-  virtual: string,
-  cache: Map<string, string | null>
-): string | null {
-  const cached = cache.get(virtual);
-  if (cached !== undefined) return cached;
-  const rel = virtual.replace(/^\/+/, "");
-  if (!rel.startsWith("_inc/") || rel.split("/").some((part) => part === ".." || part === "")) {
-    cache.set(virtual, null);
-    return null;
+async function readRemote<T>(
+  checks: Checks<T>,
+  read: (path: string, previous?: boolean) => Promise<string | null>
+) {
+  let step = checks.next();
+  while (!step.done) step = checks.next(await read(step.value.path, step.value.previous));
+  return step.value;
+}
+
+export async function reviewSnapshot(
+  options: Pick<ReviewOptions, "mode" | "driftPages" | "diff"> & {
+    source: (path: string) => Promise<string | null>;
+    baselineParts?: Iterable<string>;
+    output: (path: string, previous?: boolean) => Promise<string | null>;
   }
-  const text = readText(join(sourceDir, rel));
-  cache.set(virtual, text);
-  return text;
+): Promise<PublishChecks> {
+  const started = performance.now();
+  const { source, output, diff, mode, driftPages } = options;
+  const drift = capDrift(
+    await readRemote(
+      driftChecks(parseDrift(await source(".flagstage/drift.json")), driftPages),
+      source
+    )
+  );
+  const baseline = async () => parseBaseline((await source(".flagstage/baseline.json")) ?? "");
+  let missing: MissingFinding[] = [];
+  if (mode === "import") {
+    missing = await readRemote(equivalenceChecks(await baseline()), output);
+    for (const path of options.baselineParts ?? []) {
+      const part = parseBaseline((await source(path)) ?? "");
+      if (!part) throw new Error("Unreadable import inventory: " + path);
+      missing.push(...(await readRemote(equivalenceChecks(part), output)));
+    }
+  } else if (diff) {
+    const covered =
+      parseCovered(await source(COVERED_PATH)) ??
+      new Set((await baseline())?.covered.map((item) => item.path) ?? []);
+    const files = new Map<string, string | null>();
+    for (const path of [
+      ".flagstage/listings.json",
+      ".flagstage/plugins.json",
+      "_inc/header.html",
+      "_inc/footer.html"
+    ])
+      files.set(path, await source(path));
+    const read = (path: string) => files.get(path) ?? null;
+    const isListing = listingMatcher(
+      read(".flagstage/listings.json"),
+      pluginClaimedPaths(read(".flagstage/plugins.json"), read)
+    );
+    missing = await readRemote(
+      laterChecks(diff.removed.filter(isHtml), diff.changed.filter(isHtml), covered, isListing),
+      output
+    );
+  }
+  return {
+    blocked: mode === "import" && missing.length > 0,
+    drift,
+    ...(driftPages ? { driftScope: [...driftPages].sort() } : {}),
+    missing: capMissing(missing),
+    ms: performance.now() - started
+  };
 }
 
 function findRegion(page: string, includeHtml: string): string | null {

@@ -255,6 +255,15 @@ describe.skipIf(!available)("browser fetch", () => {
     }
   });
 
+  it("discards a missing page without requesting it again for streaming", async () => {
+    const result = await browser.fetch(`${fixture.origin}/missing-page`, {
+      stream: (_type, status) => (status >= 400 ? false : undefined)
+    });
+    expect(result?.status).toBe(404);
+    expect(result?.body.byteLength).toBe(0);
+    expect(fixture.requests.filter((path) => path === "/missing-page")).toHaveLength(1);
+  });
+
   it("returns a non-HTML response as it is and reads a download without the browser", async () => {
     const before = browser.stats().fellBack;
     const json = await browser.fetch(`${fixture.origin}/data.json`);

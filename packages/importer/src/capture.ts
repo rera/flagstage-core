@@ -1,4 +1,13 @@
-import type { BlobStore } from "@flagstage/storage";
+import { createHash } from "node:crypto";
+import { imageSize } from "./image-size";
+import {
+  collect as collectBytes,
+  verifiedChunks,
+  streamOf,
+  openStream,
+  writeStream,
+  type BlobStore
+} from "@flagstage/storage";
 
 import { addRendering, emptyRenderTally, readRenderTally, type RenderTally } from "./render-report";
 import type { CapturedFile, ImportResult, PageRendering, SkippedPage } from "./types";
@@ -353,29 +362,101 @@ export class ProgressJournal {
   }
 }
 
-/** Read streamed page and asset bytes back onto the result for extraction and storage. */
+/** Hash a transfer in flight. Keep only a bounded image header for dimensions. */
+export async function describeTransfer(
+  key: string,
+  body: AsyncIterable<Uint8Array>,
+  destination?: { store: BlobStore; contentType: string }
+) {
+  const hash = createHash("sha256");
+  const head = Buffer.allocUnsafe(128 * 1024);
+  let size = 0;
+  async function* chunks() {
+    for await (const chunk of body) {
+      hash.update(chunk);
+      if (size < head.length) head.set(chunk.subarray(0, head.length - size), size);
+      size += chunk.length;
+      yield chunk;
+    }
+  }
+  if (destination) await writeStream(destination.store, key, chunks(), destination.contentType);
+  else
+    for await (const _chunk of chunks()) {
+      /* hash only */
+    }
+  return { key, hash: hash.digest("hex"), size, ...imageSize(head.subarray(0, size)) };
+}
+
+// The request resolver maps extensionless routes to index.html, including downloads.
+export function isDownload(file: CapturedFile) {
+  return /\.html?$/i.test(file.path) && !file.contentType.toLowerCase().includes("html");
+}
+
+// Large stylesheets use cssParts instead of the in-memory text editor.
+export const REWRITE_LIMIT = 5 * 1024 * 1024;
+export function needsRewrite(path: string, size = 0) {
+  if (size >= REWRITE_LIMIT) return false;
+  return /\.(?:html?|css|xml|rss|atom|json|txt|webmanifest)$/i.test(path);
+}
+
+// Keep a bounded sample for cross-page analysis. Remaining pages and
+// editable assets are opened one at a time by the later rewrite passes.
+export const ANALYSIS_BYTES = 24 * 1024 * 1024;
 export async function hydrateCaptured(
   store: BlobStore,
   result: ImportResult
 ): Promise<ImportResult> {
-  if (!result.capturePrefix) return result;
   const prefix = result.capturePrefix;
-  const load = async (file: CapturedFile): Promise<CapturedFile> => {
-    if (file.body.byteLength > 0) return file;
-    const stored = await store.get(captureFileKey(prefix, file.path));
-    if (!stored) throw new Error(`Imported file is missing from storage (${file.path}).`);
-    return {
-      path: file.path,
-      body: stored.body,
-      contentType: stored.contentType || file.contentType,
-      ...(file.source ? { source: file.source } : {})
-    };
+  if (!prefix) return result;
+  let remaining = ANALYSIS_BYTES;
+  const load = async (file: CapturedFile, asset: boolean): Promise<CapturedFile> => {
+    if (file.stored) return file;
+    const key = captureFileKey(prefix, file.path);
+    const inline = file.body.byteLength > 0;
+    const object = inline ? streamOf(file.body, file.contentType) : await openStream(store, key);
+    if (!object) throw new Error(`Imported file is missing from storage (${file.path}).`);
+    const contentType = object.contentType || file.contentType;
+    const editable =
+      !asset || (!isDownload({ ...file, contentType }) && needsRewrite(file.path, object.size));
+    if (editable && object.size >= 0 && object.size <= remaining) {
+      const body = inline ? file.body : await collectBytes(object.body, remaining);
+      remaining -= body.byteLength;
+      return { ...file, contentType, body };
+    }
+    const stored = await describeTransfer(
+      key,
+      object.body,
+      inline ? { store, contentType } : undefined
+    );
+    return { ...file, contentType, body: new Uint8Array(), stored };
   };
-  return {
-    ...result,
-    pages: await mapLimited(result.pages, load),
-    assets: await mapLimited(result.assets, load)
-  };
+  const pages: CapturedFile[] = [];
+  const assets: CapturedFile[] = [];
+  for (const file of result.pages) pages.push(await load(file, false));
+  for (const file of result.assets) assets.push(await load(file, true));
+  return { ...result, pages, assets };
+}
+
+export async function readCapturedText(
+  store: BlobStore,
+  file: CapturedFile
+): Promise<CapturedFile> {
+  if (!file.stored) return file;
+  const { stored, ...rest } = file;
+  return { ...rest, body: await collectBytes(verifiedChunks(store, stored), 32 * 1024 * 1024) };
+}
+
+export async function stageText(
+  destination: { store: BlobStore; prefix: string },
+  file: CapturedFile
+): Promise<CapturedFile> {
+  const { body, contentType } = file;
+  const key = captureFileKey(destination.prefix, file.path);
+  const stored = await describeTransfer(key, streamOf(body, contentType).body, {
+    store: destination.store,
+    contentType
+  });
+  return { ...file, stored, body: new Uint8Array() };
 }
 
 export async function deleteCapture(store: BlobStore, prefix: string | undefined): Promise<void> {

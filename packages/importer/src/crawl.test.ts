@@ -1080,3 +1080,27 @@ describe("render report", () => {
     expect(result.report.unrendered?.pages.map((item) => item.page)).toEqual(["/"]);
   });
 });
+
+it("drains active captures before reporting a failed crawl", async () => {
+  const store = memoryStore();
+  let finished = false;
+  await expect(
+    crawl({
+      sourceUrl: "https://example.org",
+      urls: ["/slow", "/bad"],
+      store,
+      capturePrefix: "capture/",
+      fetchPage: async (url) => {
+        const path = new URL(url).pathname;
+        if (path === "/bad") throw new Error("interrupted");
+        if (path === "/slow") {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+          finished = true;
+        }
+        return text("<html>ok</html>", "text/html");
+      }
+    })
+  ).rejects.toThrow("interrupted");
+  expect(finished).toBe(true);
+  expect(store.files.has(rawPageKey("capture/", "slow/index.html"))).toBe(true);
+});

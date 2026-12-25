@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { writeArchive } from "./archive";
 
 import pg from "pg";
 
@@ -187,7 +188,7 @@ try {
       store: createBlobStore(config),
       siteRef: parsed.site
     });
-    writeFileSync(parsed.out, exported.body);
+    await writeArchive(parsed.out, exported.body);
     console.log(parsed.out);
   }
 } finally {

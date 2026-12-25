@@ -1,3 +1,4 @@
+import { buffer } from "node:stream/consumers";
 import { gunzipSync } from "node:zlib";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -307,7 +308,7 @@ describe("flagstage commands", () => {
       "text/html"
     );
     const exported = await exportSiteArchive({ db, store, siteRef: "parks-site" });
-    const text = gunzipSync(exported.body).toString("utf8");
+    const text = gunzipSync(await buffer(exported.body)).toString("utf8");
     expect(text).toContain("content.json");
     expect(text).toContain("index.html");
     expect(text).toContain("<p>hi</p>");

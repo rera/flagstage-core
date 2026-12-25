@@ -41,12 +41,13 @@ export class PageIndex {
   }
 
   /** Assigns a path to every selected page entry. Entries with no path are listed in `skipped`. */
-  assign(selected: Map<string, string[]>): void {
+  async assign(selected: Map<string, string[]>) {
     this.imported.clear();
-    const claims = new Map<string, Array<{ id: string; createdAt: string }>>();
+    const claims = new Map<string, Array<{ id: string; createdAt: string; path: string }>>();
     for (const [type, ids] of selected) {
       if (this.model.types.get(type)?.role !== "page") continue;
       for (const id of ids) {
+        if (this.graph.records) await this.graph.prepare(id);
         const path = this.patternPath(id);
         if (!path) {
           this.skipped.push({
@@ -58,11 +59,11 @@ export class PageIndex {
         }
         const key = path.toLowerCase();
         const list = claims.get(key) ?? [];
-        list.push({ id, createdAt: this.graph.entry(id)?.createdAt ?? "" });
+        list.push({ id, path, createdAt: this.graph.entry(id)?.createdAt ?? "" });
         claims.set(key, list);
       }
     }
-    for (const [key, list] of claims) {
+    for (const list of claims.values()) {
       list.sort((left, right) =>
         left.createdAt === right.createdAt
           ? left.id < right.id
@@ -74,7 +75,7 @@ export class PageIndex {
       );
       const first = list[0];
       if (!first) continue;
-      const base = this.patternPath(first.id) ?? key;
+      const base = first.path;
       this.imported.set(first.id, base);
       for (const other of list.slice(1)) {
         const path = `${base}-${other.id

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { and, eq, inArray } from "drizzle-orm";
 
-import { analyticsStamp, withAnalytics } from "@flagstage/analytics";
+import { isBeaconPage, analyticsStamp, withAnalytics } from "@flagstage/analytics";
 import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
 import {
@@ -18,6 +18,9 @@ import {
 } from "@flagstage/publish";
 import type { PublishChecks } from "@flagstage/sitebuild";
 import {
+  hashBytes,
+  blobPrefix,
+  blobKey,
   commitSourceTree,
   livePrefix,
   readOutputFile,
@@ -26,6 +29,7 @@ import {
   type BlobStore
 } from "@flagstage/storage";
 
+import { isDownload, readCapturedText } from "./capture";
 import { legacyFormPosts, type LegacyFormPost } from "./forms";
 import { RunSupersededError } from "./run-progress";
 import type { ImportResult } from "./types";
@@ -48,20 +52,47 @@ export async function storeImport(input: {
   const snapshotId = randomUUID();
   const prefix = snapshotPrefix(input.siteId, snapshotId);
   const sites = await input.db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
+  const assets = new Set(input.result.assets);
+  const references = new Map<string, import("@flagstage/storage").SourceEntry & { key: string }>();
   let files = new Map<string, Uint8Array>();
   for (const file of [...input.result.pages, ...input.result.assets]) {
-    files.set(file.path, file.body);
+    if (file.stored) {
+      const type = file.contentType.split(";")[0]?.trim().toLowerCase();
+      const downloadType =
+        type && /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : "application/octet-stream";
+      references.set(
+        file.path,
+        assets.has(file) && isDownload(file) ? { ...file.stored, downloadType } : file.stored
+      );
+    } else files.set(file.path, file.body);
   }
   let meta: Record<string, string> | undefined;
   if (input.appOrigin) {
     const enabled = sites[0]?.analyticsEnabled !== false;
     files = withAnalytics(files, enabled, input.appOrigin, input.siteId);
+    for (const file of input.result.pages) {
+      if (!file.stored || !isBeaconPage(file.path)) continue;
+      const page = await readCapturedText(input.store, file);
+      const body = withAnalytics(
+        new Map([[page.path, page.body]]),
+        enabled,
+        input.appOrigin,
+        input.siteId
+      ).get(page.path);
+      if (body && Buffer.compare(body, page.body) !== 0) {
+        const hash = hashBytes(body);
+        const key = blobKey(blobPrefix(input.siteId), hash);
+        await input.store.put(key, body, "application/octet-stream");
+        references.set(page.path, { key, hash, size: body.length });
+      }
+    }
     meta = { analytics: analyticsStamp(enabled, input.appOrigin) };
   }
   const stored = await commitSourceTree(input.store, {
     siteId: input.siteId,
     storagePrefix: prefix,
     parent: null,
+    references,
     files,
     meta
   });
@@ -223,7 +254,7 @@ async function legacyPostsInOutput(
   if (!manifest) return [];
   const hits: LegacyFormPost[] = [];
   for (const rel of Object.keys(manifest.files).sort()) {
-    if (!isPublicHtml(rel)) continue;
+    if (manifest.downloads?.[rel] || !isPublicHtml(rel)) continue;
     const object = await readOutputFile(store, storagePrefix, manifest, rel);
     if (!object) continue;
     hits.push(...legacyFormPosts(TEXT.decode(object.body), rel, origin));

@@ -45,6 +45,7 @@
     "@flagstage/publish": "workspace:*",
     "@flagstage/sitebuild": "workspace:*",
     "@flagstage/storage": "workspace:*",
+    "@streamparser/json": "0.0.22",
     "drizzle-orm": "^0.45.1",
     "playwright-core": "1.65.0",
     "zod": "^3.25.76"

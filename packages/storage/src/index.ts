@@ -25,6 +25,7 @@ export {
   parseOutputManifest,
   readOutputFile,
   readOutputManifest,
+  openPublicFile,
   readPublicFile
 } from "./outputs";
 export type { OutputManifest } from "./outputs";
@@ -37,6 +38,7 @@ export {
   commitSourceTree,
   ensureSourceLayout,
   forEachSourceFile,
+  verifiedChunks,
   hashBytes,
   isSafeSourcePath,
   loadSourceManifest,
@@ -53,7 +55,8 @@ export type {
   SourceFileRef,
   SourceManifest
 } from "./source";
-export type { BlobStore, StorageDriver, StoredObject } from "./types";
+export { closeStream, openStream, writeStream, collect, streamOf } from "./streams";
+export type { BlobStore, StorageDriver, StoredObject, StoredStream } from "./types";
 
 import type { Config } from "@flagstage/config";
 import { S3Client } from "@aws-sdk/client-s3";

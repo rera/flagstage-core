@@ -1,4 +1,4 @@
-/** Run `run` over `items` with at most `limit` in flight. Rejects on the first failure. */
+/** Run `run` over `items` with at most `limit` in flight. Stop scheduling on failure and drain in-flight writes before cleanup. */
 export async function mapLimit<T>(
   items: readonly T[],
   limit: number,
@@ -11,8 +11,18 @@ export async function mapLimit<T>(
       const item = items[cursor];
       cursor += 1;
       if (item === undefined) return;
-      await run(item);
+      try {
+        await run(item);
+      } catch (error) {
+        cursor = items.length;
+        throw error;
+      }
     }
   });
-  await Promise.all(workers);
+  try {
+    await Promise.all(workers);
+  } catch (error) {
+    await Promise.allSettled(workers);
+    throw error;
+  }
 }

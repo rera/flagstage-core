@@ -233,6 +233,27 @@ describe("subprocess editor", () => {
       "})();"
     ].join("");
 
+    it("rejects a broad tool request before fetching oversized files", async () => {
+      const reads: string[] = [];
+      const source = sourceOf(reads);
+      const entry = source.entries.get("news/3/index.html");
+      if (!entry) throw new Error("Missing page");
+      entry.size = 600 * 1024 ** 2;
+      const command =
+        script.slice(0, script.indexOf("(async()=>")) +
+        "call('find_pages',{}).then(r=>{if(!r.error||fs.existsSync('news/3/index.html'))process.exit(8);});";
+      await runSubprocessEdit({
+        bin: process.execPath,
+        args: ["-e", command],
+        files: staged(),
+        source,
+        request: "Find pages",
+        env: buildAgentEnv({ PATH: process.env.PATH }),
+        timeoutMs: 20000
+      });
+      expect(reads).toEqual([]);
+    });
+
     it("brings a page in when a tool asks for it, and returns only what differs", async () => {
       const reads: string[] = [];
       const result = await runSubprocessEdit({

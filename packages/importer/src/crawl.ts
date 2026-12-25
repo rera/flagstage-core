@@ -1,6 +1,14 @@
-import type { BlobStore, StoredObject } from "@flagstage/storage";
+import { collect, openStream, type BlobStore, type StoredObject } from "@flagstage/storage";
 
-import { captureFileKey, normalizeCapturePrefix, ProgressJournal, rawPageKey } from "./capture";
+import {
+  describeTransfer,
+  needsRewrite,
+  captureFileKey,
+  normalizeCapturePrefix,
+  ProgressJournal,
+  rawPageKey
+} from "./capture";
+import { cssParts, scanCss } from "./css-stream";
 import { renderReport } from "./render-report";
 import {
   allowAll,
@@ -160,7 +168,9 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     input.capturePrefix ?? (external ? `imports/${input.siteId}/crawl/` : "capture/")
   );
   const concurrency = resolveCrawlConcurrency(input.concurrency);
+  const stopped = new AbortController();
   const pace = hostPacer(
+    stopped.signal,
     input.hostIntervalMs == null || !Number.isFinite(input.hostIntervalMs)
       ? DEFAULT_HOST_INTERVAL_MS
       : Math.max(0, input.hostIntervalMs)
@@ -227,9 +237,56 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     }
   }
 
+  const transfers = new Map<string, CapturedFile>();
+  const acquire = async (path: string, fetch: PageFetch, page = false) => {
+    let streamed = false;
+    let sniffedHtml: Uint8Array | undefined;
+    const response = await fetch(path === "/" ? origin.origin : new URL(path, origin).toString(), {
+      stream: (type, status) => {
+        if (!external) return;
+        if (status >= 400) return false;
+        if (page && type.toLowerCase().includes("html")) return;
+        return async (body) => {
+          const rel = storagePath(path);
+          const contentType = type || "application/octet-stream";
+          const head = Buffer.alloc(64);
+          let used = 0;
+          async function* sniff() {
+            for await (const chunk of body) {
+              if (used < head.length) {
+                const take = chunk.subarray(0, head.length - used);
+                head.set(take, used);
+                used += take.length;
+              }
+              yield chunk;
+            }
+          }
+          const stored = await describeTransfer(
+            captureFileKey(prefix, rel),
+            page ? sniff() : body,
+            {
+              store,
+              contentType
+            }
+          );
+          if (page && isHtml({ body: head.subarray(0, used), contentType, status })) {
+            const object = await openStream(store, stored.key);
+            if (!object) throw new Error("Missing capture " + rel);
+            sniffedHtml = await collect(object.body, 32 * 1024 * 1024);
+            return;
+          }
+          if (!needsRewrite(rel, stored.size))
+            transfers.set(rel, { path: rel, body: new Uint8Array(), contentType, stored });
+          streamed = true;
+        };
+      }
+    });
+    if (response && sniffedHtml) return { ...response, body: sniffedHtml };
+    return streamed && response ? { ...response, streamed } : response;
+  };
   if (robots.allowed("/") && !donePages.has("/")) {
     await pace();
-    const home = await renderPage(origin.origin);
+    const home = await acquire("/", renderPage, true);
     if (!home || home.status >= 400) throw new Error("The site did not answer.");
     prefetched.set("/", home);
   }
@@ -291,10 +348,10 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
 
   const readPage = async (path: string) => {
     const stored = storagePath(path);
-    return (
-      (await store.get(rawPageKey(prefix, stored))) ??
-      (await store.get(captureFileKey(prefix, stored)))
-    );
+    const page =
+      (await openStream(store, rawPageKey(prefix, stored))) ??
+      (await openStream(store, captureFileKey(prefix, stored)));
+    return page && { body: await collect(page.body, 32 * 1024 * 1024) };
   };
 
   const processPage = async (path: string, depth: number) => {
@@ -319,7 +376,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       response = cached;
     } else {
       await pace();
-      response = await renderPage(new URL(path, origin).toString());
+      response = await acquire(path, renderPage, true);
     }
     if (!response || response.status >= 400) {
       await journal.skip({
@@ -349,9 +406,15 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     await report("crawling", pagesFound());
   };
 
-  const scanStylesheet = (path: string, response: Fetched) => {
+  const scanStoredCss = async (path: string) => {
+    const object = await openStream(store, captureFileKey(prefix, storagePath(path)));
+    if (!object) return;
+    await scanCss(cssParts(object.body), (part) => input.media?.scan(part, "css"));
+  };
+  const scanStylesheet = async (path: string, response: Fetched) => {
     if (!input.media) return;
     if (/\.css$/i.test(path) || response.contentType.toLowerCase().includes("css")) {
+      if ("streamed" in response) return scanStoredCss(path);
       input.media.scan(TEXT.decode(response.body), "css");
     }
   };
@@ -363,26 +426,26 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       assetCss.set(path, fromCss);
       assetSlots += 1;
     }
-    await store.put(
-      captureFileKey(prefix, storagePath(path)),
-      response.body,
-      response.contentType || "application/octet-stream"
-    );
+    if (!("streamed" in response))
+      await store.put(
+        captureFileKey(prefix, storagePath(path)),
+        response.body,
+        response.contentType || "application/octet-stream"
+      );
     doneAssets.add(path);
-    scanStylesheet(path, response);
+    await scanStylesheet(path, response);
     await journal.asset(path);
   };
 
   const processAsset = async (path: string) => {
     if (doneAssets.has(path)) {
       if (input.media && /\.css$/i.test(path)) {
-        const stored = await store.get(captureFileKey(prefix, storagePath(path)));
-        if (stored) input.media.scan(TEXT.decode(stored.body), "css");
+        await scanStoredCss(path);
       }
       return;
     }
     await pace();
-    const response = await fetchPage(new URL(path, origin).toString());
+    const response = await acquire(path, fetchPage);
     if (!response || response.status >= 400) {
       if (assetCss.get(path)) await journal.cssBackground(path);
       await journal.missing(path);
@@ -393,13 +456,14 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       assetCss.set(path, false);
       assetSlots += 1;
     }
-    await store.put(
-      captureFileKey(prefix, storagePath(path)),
-      response.body,
-      response.contentType || "application/octet-stream"
-    );
+    if (!("streamed" in response))
+      await store.put(
+        captureFileKey(prefix, storagePath(path)),
+        response.body,
+        response.contentType || "application/octet-stream"
+      );
     doneAssets.add(path);
-    scanStylesheet(path, response);
+    await scanStylesheet(path, response);
     await journal.asset(path);
   };
 
@@ -409,8 +473,13 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   }
   try {
     await runJobs(jobs, concurrency, async (job) => {
-      if (job.kind === "page") await processPage(job.path, job.depth);
-      else await processAsset(job.path);
+      try {
+        if (job.kind === "page") await processPage(job.path, job.depth);
+        else await processAsset(job.path);
+      } catch (error) {
+        stopped.abort(error);
+        throw error;
+      }
     });
   } catch (error) {
     // A replaced run's next segment number belongs to the run that replaced it.
@@ -453,7 +522,9 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   await journal.flush();
 
   const pages = await filesFor(store, prefix, progress.pages, external, "text/html; charset=utf-8");
-  const assets = await assetFiles(store, prefix, progress.assets, external);
+  const assets = (await assetFiles(store, prefix, progress.assets, external)).map(
+    (file) => transfers.get(file.path) ?? file
+  );
   const pagesProcessed = progress.pages.length + progress.skipped.length;
   const render = progress.render ? renderReport(progress.render) : undefined;
   return {
@@ -574,16 +645,18 @@ async function assetFiles(
   return files;
 }
 
-function hostPacer(intervalMs: number): () => Promise<void> {
+function hostPacer(signal: AbortSignal, intervalMs: number): () => Promise<void> {
   let chain = Promise.resolve();
   let nextAt = 0;
   return () => {
     const scheduled = chain.then(async () => {
+      signal.throwIfAborted();
       const now = Date.now();
       const start = Math.max(now, nextAt);
       nextAt = start + intervalMs;
       const wait = start - now;
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      signal.throwIfAborted();
     });
     chain = scheduled.then(
       () => undefined,
@@ -600,33 +673,30 @@ async function runJobs<T>(
 ): Promise<void> {
   let next = 0;
   let active = 0;
-  let settled = false;
+  let failure: { error: unknown } | undefined;
   await new Promise<void>((resolve, reject) => {
-    const fail = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      reject(error);
-    };
-    const succeed = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
     const launch = () => {
-      if (settled) return;
+      // Stop scheduling on failure, then drain active writes before journal
+      // flush and cleanup so no late completion can recreate a capture.
+      if (failure) {
+        if (!active) reject(failure.error);
+        return;
+      }
       while (active < concurrency && next < jobs.length) {
         const job = jobs[next];
         next += 1;
         if (job === undefined) continue;
         active += 1;
         handler(job)
-          .then(() => {
-            active -= 1;
-            launch();
+          .catch((error) => {
+            failure ??= { error };
           })
-          .catch(fail);
+          .then(() => {
+            active--;
+            launch();
+          });
       }
-      if (active === 0 && next >= jobs.length) succeed();
+      if (active === 0 && next >= jobs.length) resolve();
     };
     launch();
   });

@@ -1,4 +1,13 @@
-import { captureFileKey, normalizeCapturePrefix } from "../capture";
+import { Records } from "./records";
+import { verifiedChunks, collect, streamOf, writeStream } from "@flagstage/storage";
+import {
+  hydrateCaptured,
+  stageText,
+  describeTransfer,
+  ANALYSIS_BYTES,
+  captureFileKey,
+  normalizeCapturePrefix
+} from "../capture";
 import { crawlSite, storagePath } from "../crawl";
 import type { Importer, ImportOptions } from "../interface";
 import { originOf } from "../site-url";
@@ -41,7 +50,6 @@ import { PageIndex } from "./pages";
 import { loadContent, canSync, type LoadResult } from "./source";
 import {
   decodeState,
-  decodeStore,
   encodeState,
   encodeStore,
   STATE_PATH,
@@ -50,7 +58,7 @@ import {
   type SavedTemplate
 } from "./state";
 import { fallbackTemplate, renderTemplate, unboundPaths } from "./template";
-import type { Locale } from "./types";
+import type { Asset, Locale } from "./types";
 
 export const CONTENTFUL_IMPORTER_ID = "contentful";
 export const TOKEN_SECRET = "accessToken";
@@ -142,7 +150,7 @@ function envFor(parts: Omit<RenderEnv, "page" | "stack">, page: RenderEnv["page"
 type TemplateSource = {
   html: string;
   saved: SavedTemplate;
-  derived?: Derived;
+  derived?: Pick<Derived, "confidence" | "samples">;
   notes: string[];
 };
 
@@ -167,13 +175,19 @@ export function createContentfulImporter(deps: ContentfulDeps = {}): Importer {
     },
     async run(options: ImportOptions): Promise<ImportResult> {
       const token = options.secrets?.[TOKEN_SECRET] ?? "";
+      const prefix = normalizeCapturePrefix(
+        options.capturePrefix ?? `imports/${options.siteId}/contentful/`
+      );
+      const records = new Records(options.store, prefix);
       try {
-        return await runContentful(options, token, deps);
+        return await runContentful(options, token, deps, records);
       } catch (error) {
         if (error instanceof Error) {
           error.message = redact(error.message, [token]);
         }
         throw error;
+      } finally {
+        await records.dispose();
       }
     }
   };
@@ -184,7 +198,8 @@ export const contentfulImporter: Importer = createContentfulImporter();
 async function runContentful(
   options: ImportOptions,
   token: string,
-  deps: ContentfulDeps
+  deps: ContentfulDeps,
+  records: Records
 ): Promise<ImportResult> {
   if (!options.fetchPage) throw new Error("The importer needs a page fetch.");
   const fetchPage = options.fetchPage;
@@ -204,12 +219,19 @@ async function runContentful(
     config.spaceId,
     config.environment
   );
-  const previousStore =
-    previousState && canSync(config)
-      ? decodeStore((await options.previous?.(STORE_PATH)) ?? null)
-      : null;
+  let previousStore: AsyncIterable<Uint8Array> | null = null;
+  if (previousState && canSync(config) && options.previous) {
+    const ref = await options.previous.ref?.(STORE_PATH);
+    if (ref?.hash && options.store)
+      previousStore = verifiedChunks(options.store, { ...ref, hash: ref.hash });
+    else {
+      const bytes = await options.previous(STORE_PATH);
+      if (bytes) previousStore = streamOf(bytes, "application/gzip").body;
+    }
+  }
 
   const load = await loadContent({
+    records,
     client,
     config,
     model,
@@ -229,7 +251,7 @@ async function runContentful(
   const { graph } = load;
 
   const pages = new PageIndex(graph, model, config, origin);
-  pages.assign(load.selected);
+  await pages.assign(load.selected);
   const total = pagesTotal(load, model);
   await options.onProgress?.({ stage: "crawling", pagesFound: total, pagesDone: 0, skipped: [] });
 
@@ -276,7 +298,35 @@ async function runContentful(
     fieldTypes
   );
 
+  const capturePrefix = options.store
+    ? normalizeCapturePrefix(options.capturePrefix ?? `imports/${options.siteId}/contentful/`)
+    : undefined;
+  let remaining = ANALYSIS_BYTES;
   const files: CapturedFile[] = [];
+  async function save(file: CapturedFile) {
+    const size =
+      file.body.length + (file.source ? Buffer.byteLength(JSON.stringify(file.source)) : 0);
+    if (options.store && capturePrefix && size > remaining) {
+      const { source: _source, ...deferred } = file;
+      files.push(await stageText({ store: options.store, prefix: capturePrefix }, deferred));
+    } else {
+      remaining -= size;
+      files.push(file);
+    }
+  }
+  // Discovery passes must not register downloads, forms, areas or warnings.
+  function preview(page: RenderEnv["page"]) {
+    return envFor(
+      {
+        ...parts,
+        assets: new AssetPlan(graph, config.assets),
+        areas: new AreaCollector(),
+        notes: [],
+        forms: parts.forms && { action: parts.forms.action, add: () => {} }
+      },
+      page
+    );
+  }
   const pagePaths: Record<string, string> = {};
   const unbound = new Map<string, { type: string; path: string; pages: number }>();
   let done = 0;
@@ -288,9 +338,13 @@ async function runContentful(
       if (!template) continue;
       for (const id of ids) {
         const path = pages.pathOf(id);
-        const entry = graph.entry(id);
-        if (!path || !entry) continue;
-        const env = envFor(parts, { id, path, type: typeId });
+        if (!path) continue;
+        const page = { id, path, type: typeId };
+        const entry = await graph.prepare(id, (target) =>
+          renderTemplate(template.html, buildData(target, preview(page), fieldTypes), graph)
+        );
+        if (!entry) continue;
+        const env = envFor(parts, page);
         const data = buildData(entry, env, fieldTypes);
         const html = renderTemplate(template.html, data);
         for (const missing of unboundPaths(template.html, data)) {
@@ -299,8 +353,9 @@ async function runContentful(
           seen.pages += 1;
           unbound.set(key, seen);
         }
-        files.push({
-          path: storagePath(path),
+        const output = storagePath(path);
+        await save({
+          path: output,
           body: ENCODER.encode(html),
           contentType: "text/html; charset=utf-8",
           source: entrySource(entry)
@@ -319,11 +374,14 @@ async function runContentful(
       }
     } else if (analysis.role === "element") {
       for (const id of ids) {
-        const entry = graph.entry(id);
-        if (!entry) continue;
         const path = fragmentPath(typeId, id);
-        const env = envFor(parts, { id, path: `/${path}`, type: typeId });
-        files.push({
+        const page = { id, path: "/" + path, type: typeId };
+        const entry = await graph.prepare(id, (target) =>
+          renderEmbeddedEntry(target, preview(page), "block")
+        );
+        if (!entry) continue;
+        const env = envFor(parts, page);
+        await save({
           path,
           body: ENCODER.encode(`${renderEmbeddedEntry(entry, env, "block")}\n`),
           contentType: "text/html; charset=utf-8"
@@ -339,14 +397,14 @@ async function runContentful(
     });
   }
   for (const [typeId, template] of templates.sources) {
-    files.push({
+    await save({
       path: templatePath(typeId),
       body: ENCODER.encode(template.html),
       contentType: "text/html; charset=utf-8"
     });
   }
   for (const [typeId, template] of templates.embeds) {
-    files.push({
+    await save({
       path: embedTemplatePath(typeId),
       body: ENCODER.encode(template.html),
       contentType: "text/html; charset=utf-8"
@@ -362,11 +420,14 @@ async function runContentful(
   });
 
   const assetBudget = Math.max(0, options.caps.maxAssets - templates.crawl.assets.length);
-  const capturePrefix = options.store
-    ? normalizeCapturePrefix(options.capturePrefix ?? `imports/${options.siteId}/contentful/`)
-    : undefined;
   const rehosted = await assets.download(fetchPage, {
     maxAssets: assetBudget,
+    stream: options.store
+      ? async (path, type, body) => {
+          if (options.store)
+            await writeStream(options.store, captureFileKey(capturePrefix ?? "", path), body, type);
+        }
+      : undefined,
     save: options.store
       ? async (file) => {
           const prefix = capturePrefix ?? "";
@@ -391,7 +452,14 @@ async function runContentful(
   }
   detected.sort((left, right) => (left.id < right.id ? -1 : 1));
 
-  const collections = collectionFiles(load, model, pages, graph);
+  const collections = await collectionFiles(
+    load,
+    model,
+    pages,
+    graph,
+    options.store,
+    capturePrefix
+  );
   const state = nextState({
     config,
     load,
@@ -431,11 +499,15 @@ async function runContentful(
     }
   ];
   if (load.synced.entries.size > 0 || load.synced.assets.size > 0) {
-    metaFiles.push({
-      path: STORE_PATH,
-      body: encodeStore(syncStore(graph, load)),
-      contentType: "application/gzip"
-    });
+    const body = syncStore(graph, load, records);
+    const contentType = "application/gzip";
+    if (options.store && capturePrefix) {
+      const stored = await describeTransfer(captureFileKey(capturePrefix, STORE_PATH), body, {
+        store: options.store,
+        contentType
+      });
+      metaFiles.push({ path: STORE_PATH, body: new Uint8Array(), stored, contentType });
+    } else metaFiles.push({ path: STORE_PATH, body: await collect(body), contentType });
   }
 
   const livePaths = new Set(Object.values(pagePaths));
@@ -594,12 +666,16 @@ async function resolveTemplates(input: {
         urls,
         seeds: [],
         hostIntervalMs: input.deps.hostIntervalMs ?? options.hostIntervalMs,
-        store: undefined,
-        capturePrefix: undefined,
+        capturePrefix: options.store
+          ? normalizeCapturePrefix(
+              options.capturePrefix ?? `imports/${options.siteId}/contentful/`
+            ) + "templates/"
+          : undefined,
         onProgress: undefined,
         media: undefined,
         caps: { ...options.caps, maxPages: urls.length }
       });
+      if (options.store) crawl = await hydrateCaptured(options.store, crawl);
     } catch (error) {
       crawlNotes.push(
         error instanceof Error ? error.message : "The public site could not be read."
@@ -610,6 +686,16 @@ async function resolveTemplates(input: {
     const carried: CapturedFile[] = [];
     for (const item of input.previousState.siteFiles) {
       if (crawl.assets.some((asset) => asset.path === item.path)) continue;
+
+      const ref = await options.previous?.ref?.(item.path);
+      if (ref?.hash && options.store) {
+        carried.push({
+          ...item,
+          body: new Uint8Array(),
+          stored: { key: ref.key, size: ref.size, hash: ref.hash }
+        });
+        continue;
+      }
       const body = await options.previous?.(item.path);
       if (body) carried.push({ path: item.path, body, contentType: item.contentType });
     }
@@ -618,11 +704,13 @@ async function resolveTemplates(input: {
   crawl = { ...crawl, assets: crawl.assets.filter((file) => !isFrameworkBundlePath(file.path)) };
   let runtimeRemoved = 0;
   const crawled = new Map(
-    crawl.pages.map((file) => {
-      const stripped = stripClientRuntime(TEXT.decode(file.body));
-      runtimeRemoved += stripped.removed;
-      return [file.path, stripped.html];
-    })
+    crawl.pages
+      .filter((file) => !file.stored)
+      .map((file) => {
+        const stripped = stripClientRuntime(TEXT.decode(file.body));
+        runtimeRemoved += stripped.removed;
+        return [file.path, stripped.html];
+      })
   );
 
   for (const item of wanted) {
@@ -632,8 +720,7 @@ async function resolveTemplates(input: {
     const notes: string[] = [...crawlNotes];
     for (const id of item.ids) {
       const path = pages.pathOf(id);
-      const entry = input.graph.entry(id);
-      if (!path || !entry) continue;
+      if (!path) continue;
       const html = crawled.get(storagePath(path));
       if (html === undefined) {
         notes.push(`${path} did not load from the public site.`);
@@ -644,6 +731,15 @@ async function resolveTemplates(input: {
         continue;
       }
       const env = envFor(sampling, { id, path, type: item.typeId });
+      const entry = await input.graph.prepare(
+        id,
+        (target) => candidatesOf(buildData(target, env, fieldTypes)),
+        "sample"
+      );
+      if (!entry) {
+        notes.push(path + " could not be sampled within the linked content budget.");
+        continue;
+      }
       const data = buildData(entry, env, fieldTypes);
       samples.push({
         url: `${origin}${path}`,
@@ -679,7 +775,12 @@ async function resolveTemplates(input: {
         bindings: derived.bindings.length,
         ...(derived.areas.length > 0 ? { areas: derived.areas } : {})
       };
-      sources.set(item.typeId, { html: derived.html, saved: template, derived, notes });
+      sources.set(item.typeId, {
+        html: derived.html,
+        saved: template,
+        derived: { confidence: derived.confidence, samples: derived.samples },
+        notes
+      });
       saved[item.typeId] = template;
     } else {
       const template: SavedTemplate = { urls: [], origin: "fallback", bindings: 0 };
@@ -691,7 +792,7 @@ async function resolveTemplates(input: {
       saved[item.typeId] = template;
     }
   }
-  for (const item of deriveEmbedTemplates({
+  for (const item of await deriveEmbedTemplates({
     blocks,
     skip: new Set(embeds.keys()),
     graph: input.graph,
@@ -715,7 +816,7 @@ async function resolveTemplates(input: {
     embeds.set(item.typeId, {
       html: item.html,
       saved: template,
-      derived: item.derived,
+      derived: { confidence: item.derived.confidence, samples: item.derived.samples },
       notes: item.derived.notes
     });
     saved[`${EMBED_KEY}${item.typeId}`] = template;
@@ -747,39 +848,51 @@ function keptForms(templates: ResolvedTemplates): ImportResult["forms"] {
   return templates.crawl.forms.filter((form) => html.includes(form.formKey));
 }
 
-function collectionFiles(
+async function collectionFiles(
   load: LoadResult,
   model: ModelAnalysis,
   pages: PageIndex,
-  graph: ContentGraph
-): CapturedFile[] {
+  graph: ContentGraph,
+  store: ImportOptions["store"],
+  prefix?: string
+): Promise<CapturedFile[]> {
   const files: CapturedFile[] = [];
   for (const [typeId, ids] of load.selected) {
     const analysis = model.types.get(typeId);
     if (!analysis) continue;
-    const items = ids.flatMap((id) => {
-      const entry = graph.entry(id);
-      if (!entry) return [];
-      const title = analysis.fields.title ? entry.fields[analysis.fields.title] : undefined;
-      const date = analysis.fields.date ? entry.fields[analysis.fields.date] : undefined;
-      return [
-        {
+    const { role, fields } = analysis;
+    async function* collection() {
+      yield Buffer.from(
+        JSON.stringify({ version: 1, contentType: typeId, role }, null, 1).slice(0, -2) +
+          ',\n "items": ['
+      );
+      let comma = "";
+      for (const id of [...ids].sort()) {
+        const entry = await graph.prepare(id);
+        if (!entry) continue;
+        const title = fields.title ? entry.fields[fields.title] : undefined;
+        const date = fields.date ? entry.fields[fields.date] : undefined;
+        const item = {
           id,
           path: pages.pathOf(id) ?? null,
           title: typeof title === "string" ? title : null,
           date: typeof date === "string" ? date : (entry.createdAt ?? null),
           updatedAt: entry.updatedAt ?? null
-        }
-      ];
-    });
-    items.sort((left, right) => (left.id < right.id ? -1 : 1));
-    files.push({
-      path: collectionPath(typeId),
-      body: ENCODER.encode(
-        JSON.stringify({ version: 1, contentType: typeId, role: analysis.role, items }, null, 1)
-      ),
-      contentType: "application/json"
-    });
+        };
+        yield Buffer.from(comma + "\n  " + JSON.stringify(item, null, 1).replaceAll("\n", "\n  "));
+        comma = ",";
+      }
+      yield Buffer.from(comma ? "\n ]\n}" : "]\n}");
+    }
+    const path = collectionPath(typeId);
+    const contentType = "application/json";
+    if (store && prefix) {
+      const stored = await describeTransfer(captureFileKey(prefix, path), collection(), {
+        store,
+        contentType
+      });
+      files.push({ path, contentType, stored, body: new Uint8Array() });
+    } else files.push({ path, contentType, body: await collect(collection()) });
   }
   return files;
 }
@@ -803,24 +916,29 @@ function nextState(input: {
   };
 }
 
-function syncStore(graph: ContentGraph, load: LoadResult) {
-  const entries = [...load.synced.entries].flatMap((id) => {
-    const entry = graph.entries.get(id);
-    return entry ? [entry] : [];
-  });
+function syncStore(graph: ContentGraph, load: LoadResult, records: Records) {
   const referenced = new Set<string>();
-  for (const entry of graph.entries.values()) {
-    const resolved = graph.entry(entry.sys.id);
-    if (!resolved) continue;
-    for (const link of graph.linksOfResolved(resolved)) {
-      if (link.sys.linkType === "Asset") referenced.add(link.sys.id);
+  async function* entries() {
+    function* orderedIds() {
+      yield* load.synced.entries;
+      for (const id of records.entries.keys()) if (!load.synced.entries.has(id)) yield id;
+    }
+    for (const id of orderedIds()) {
+      const resolved = await graph.prepare(id);
+      if (!resolved) continue;
+      for (const link of graph.linksOfResolved(resolved)) {
+        if (link.sys.linkType === "Asset") referenced.add(link.sys.id);
+      }
+      if (load.synced.entries.has(id)) yield graph.entries.get(id)!;
     }
   }
-  const assets = [...load.synced.assets].flatMap((id) => {
-    const asset = graph.assets.get(id);
-    return asset && referenced.has(id) ? [asset] : [];
-  });
-  return { entries, assets };
+  async function* assets() {
+    for (const id of load.synced.assets) {
+      const ref = records.assets.get(id);
+      if (ref && referenced.has(id)) yield await records.read<Asset>(ref);
+    }
+  }
+  return encodeStore(entries(), assets());
 }
 
 function reportJson(input: {

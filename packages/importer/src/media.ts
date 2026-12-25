@@ -1,7 +1,8 @@
+import { describeTransfer } from "./capture";
 import { createHash } from "node:crypto";
 
 import { ASSET_MAP_PATH, emptyAssetMap, parseAssetMap, type AssetMap } from "@flagstage/plugins";
-import { contentTypeForKey } from "@flagstage/storage";
+import { streamOf, contentTypeForKey } from "@flagstage/storage";
 
 import { isActiveContent } from "./asset-download";
 import { imageSize } from "./image-size";
@@ -210,6 +211,7 @@ export type MediaResult =
     };
 
 export type MediaOptions = {
+  destination?: { store: import("@flagstage/storage").BlobStore; prefix: string };
   /** The imported site's address. Its own files are crawled, so only an address with no extension is looked at here. */
   sourceUrl?: string;
   /** Hosts an import copies every file from, as the site's settings name them. */
@@ -354,15 +356,21 @@ export class MediaDownloads implements MediaScanner {
    * file's bytes, is dropped. Call it once the asset step has returned or the
    * import has failed, so nothing the pages no longer need keeps downloading.
    */
-  close(): void {
+  async close(): Promise<void> {
     this.stop.abort();
+    const pending = [...this.answers.values()];
     this.answers.clear();
+    await Promise.allSettled(pending);
   }
 
-  private download(key: string): Promise<Fetched | null> {
+  private download(
+    key: string,
+    stream: import("./types").FetchRequest["stream"]
+  ): Promise<Fetched | null> {
     if (this.stop.signal.aborted) return Promise.resolve(null);
     return this.options.fetchPage(key, {
       signal: this.stop.signal,
+      stream,
       maxBytes: (contentType) => this.capFor(contentType)
     });
   }
@@ -383,6 +391,28 @@ export class MediaDownloads implements MediaScanner {
     const prior = await this.priorMap();
     const path = prior.urls[key];
     const known = path ? prior.files[path] : undefined;
+
+    if (path && known && previous.ref) {
+      const ref = await previous.ref(path.slice(1));
+      if (ref?.hash === known.sha256)
+        return {
+          ok: true,
+          reused: true,
+          file: {
+            path: path.slice(1),
+            contentType: known.contentType,
+            body: new Uint8Array(),
+            stored: {
+              key: ref.key,
+              hash: known.sha256,
+              size: ref.size,
+              width: known.width,
+              height: known.height
+            }
+          }
+        };
+      if (ref?.hash) return null;
+    }
     const body = path && known ? await previous(path.slice(1)) : null;
     if (!path || !known || !body || sha256(body) !== known.sha256) return null;
     return {
@@ -404,7 +434,28 @@ export class MediaDownloads implements MediaScanner {
     const url = new URL(key);
     const own = this.isOwn(url);
     const named = this.isNamed(key);
-    const response = await this.limit(() => this.download(key));
+
+    let stored: CapturedFile["stored"];
+    const destination = this.options.destination;
+    const response = await this.limit(() =>
+      this.download(key, (contentType, status) => {
+        if (!destination) return;
+        if (
+          status < 200 ||
+          status >= 300 ||
+          isActiveContent(contentType) ||
+          (!named && !mediaClass(contentType))
+        )
+          return false;
+        return async (body) => {
+          stored = await describeTransfer(
+            destination.prefix + createHash("sha256").update(key).digest("hex"),
+            body,
+            { store: destination.store, contentType }
+          );
+        };
+      })
+    );
     if (!response || response.status < 200 || response.status >= 300) {
       return fail("The file did not download.");
     }
@@ -423,11 +474,15 @@ export class MediaDownloads implements MediaScanner {
     if (isActiveContent(contentType)) {
       return fail("The file type is not safe to publish on the site.");
     }
-    const size = response.body.byteLength;
+    const size = stored?.size ?? response.body.byteLength;
     const cap = this.capFor(contentType);
     if (size > cap) return fail(`The file is larger than the ${megabytes(cap)} limit.`);
     if (kind === "image") {
-      const dimensions = imageSize(response.body);
+      const dimensions = stored
+        ? stored.width && stored.height
+          ? { width: stored.width, height: stored.height }
+          : null
+        : imageSize(response.body);
       if (
         dimensions &&
         dimensions.width <= TRACKING_PIXEL_SIDE &&
@@ -440,11 +495,24 @@ export class MediaDownloads implements MediaScanner {
       this.full = true;
       return fail(this.totalReason(total));
     }
+    if (destination && !stored) {
+      stored = await describeTransfer(
+        destination.prefix + createHash("sha256").update(key).digest("hex"),
+        streamOf(response.body, contentType).body,
+        { store: destination.store, contentType }
+      );
+      if (this.bytes + size > total) return fail(this.totalReason(total));
+    }
     this.bytes += size;
     return {
       ok: true,
       reused: false,
-      file: { path: hostedPath(key, contentType), body: response.body, contentType }
+      file: {
+        ...(stored ? { stored } : {}),
+        path: hostedPath(key, contentType),
+        body: stored ? new Uint8Array() : response.body,
+        contentType
+      }
     };
   }
 

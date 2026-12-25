@@ -132,11 +132,19 @@ export function renderListingsFrom(
   source: ListingsSource,
   articles: readonly ListingArticle[]
 ): ListingFile[] {
+  return [...listingPages(source, articles)].sort((a, b) =>
+    a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0
+  );
+}
+export function* listingPages(
+  source: ListingsSource,
+  articles: readonly ListingArticle[]
+): Generator<ListingFile> {
   const config = readConfig(source);
-  if (!config || config.groups.length === 0) return [];
+  if (!config || config.groups.length === 0) return;
   const sorted = sortArticles([...articles]);
   const template = loadTemplate(source, config.template);
-  const files: ListingFile[] = [];
+
   const claimed = new Map<string, string>();
   for (const group of config.groups) {
     const size = group.pageSize ?? config.pageSize;
@@ -169,8 +177,9 @@ export function renderListingsFrom(
           `Group "${group.id}" active path "${active}" has an empty token`
         );
       }
-      const rendered = slices.map((slice) =>
-        renderTemplate(template, {
+
+      for (const slice of slices) {
+        const html = renderTemplate(template, {
           title,
           path: active,
           page: slice.number,
@@ -178,22 +187,14 @@ export function renderListingsFrom(
           prev: slice.prev,
           next: slice.next,
           items: slice.items
-        })
-      );
-      slices.forEach((slice, index) => {
+        });
         const path = output.replaceAll("{n}", String(slice.number));
-        const html = rendered[index];
-        if (html === undefined) return;
-        writeListing(files, claimed, path, html, `${group.id} page ${slice.number}`);
-      });
-      const newest = rendered[rendered.length - 1];
-      if (newest !== undefined) {
-        writeListing(files, claimed, landing, newest, `${group.id} landing`);
+        yield listingFile(claimed, path, html, `${group.id} page ${slice.number}`);
+        if (slice === slices.at(-1))
+          yield listingFile(claimed, landing, html, `${group.id} landing`);
       }
     }
   }
-  files.sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0));
-  return files;
 }
 
 function readConfig(source: ListingsSource): ListingsConfig | null {
@@ -531,13 +532,12 @@ function applyTitle(template: string, label: string, match: ListingGroup["match"
   return template.replaceAll("{section}", label).replaceAll("{tag}", label);
 }
 
-function writeListing(
-  files: ListingFile[],
+function listingFile(
   claimed: Map<string, string>,
   sitePath: string,
   html: string,
   owner: string
-): void {
+): ListingFile {
   const rel = outputKey(sitePath, owner);
   const previous = claimed.get(rel);
   if (previous !== undefined) {
@@ -550,7 +550,7 @@ function writeListing(
   if (/<!--#listing\b/.test(html)) {
     throw new SiteBuildError("bad-listings", `Listing template left an unclosed block in ${rel}`);
   }
-  files.push({ rel, html });
+  return { rel, html };
 }
 
 function outputKey(sitePath: string, owner: string): string {

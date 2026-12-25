@@ -1,7 +1,8 @@
+import { collect, openStream } from "./streams";
 import { contentTypeForKey } from "./content-type";
 import { blobKey, manifestKey, outputPrefix } from "./paths";
 import { resolveRequestPath } from "./resolve";
-import type { BlobStore, StoredObject } from "./types";
+import type { BlobStore, StoredObject, StoredStream } from "./types";
 
 /**
  * The public files of one snapshot: output key to sha256 of the built bytes.
@@ -11,6 +12,7 @@ import type { BlobStore, StoredObject } from "./types";
 export type OutputManifest = {
   files: Record<string, string>;
   blobs?: string;
+  downloads?: Record<string, string>;
 };
 
 const decoder = new TextDecoder();
@@ -25,9 +27,13 @@ export async function readOutputManifest(
 }
 
 export function parseOutputManifest(body: Uint8Array): OutputManifest | null {
-  let parsed: { files?: unknown; blobs?: unknown };
+  let parsed: { files?: unknown; blobs?: unknown; downloads?: unknown };
   try {
-    parsed = JSON.parse(decoder.decode(body)) as { files?: unknown; blobs?: unknown };
+    parsed = JSON.parse(decoder.decode(body)) as {
+      files?: unknown;
+      blobs?: unknown;
+      downloads?: unknown;
+    };
   } catch {
     return null;
   }
@@ -40,7 +46,13 @@ export function parseOutputManifest(body: Uint8Array): OutputManifest | null {
   }
   if (parsed.blobs === undefined) return { files };
   if (typeof parsed.blobs !== "string" || !parsed.blobs.endsWith("/")) return null;
-  return { files, blobs: parsed.blobs };
+  const downloads = Object.fromEntries(
+    Object.entries(parsed.downloads ?? {}).filter(
+      ([key, type]) =>
+        Object.hasOwn(files, key) && typeof type === "string" && /^[\w.+-]+\/[\w.+-]+$/.test(type)
+    )
+  ) as Record<string, string>;
+  return { files, blobs: parsed.blobs, ...(Object.keys(downloads).length ? { downloads } : {}) };
 }
 
 /** Where the built bytes of `key` are stored. */
@@ -63,7 +75,7 @@ export async function readOutputFile(
   if (!Object.hasOwn(manifest.files, key)) return null;
   const object = await store.get(outputObjectKey(storagePrefix, manifest, key));
   if (!object) return null;
-  return { body: object.body, contentType: contentTypeForKey(key) };
+  return { body: object.body, contentType: manifest.downloads?.[key] ?? contentTypeForKey(key) };
 }
 
 /**
@@ -78,13 +90,27 @@ export async function readPublicFile(
   requestPath: string,
   known?: OutputManifest | null
 ): Promise<StoredObject | null> {
+  const object = await openPublicFile(store, storagePrefix, requestPath, known);
+  return object && { body: await collect(object.body), contentType: object.contentType };
+}
+
+export async function openPublicFile(
+  store: BlobStore,
+  storagePrefix: string,
+  requestPath: string,
+  known?: OutputManifest | null
+): Promise<StoredStream | null> {
   const manifest = known === undefined ? await readOutputManifest(store, storagePrefix) : known;
   if (!manifest) {
     const root = storagePrefix.endsWith("/") ? storagePrefix : `${storagePrefix}/`;
     const resolved = resolveRequestPath(root, requestPath);
-    return resolved.ok ? store.get(resolved.key) : null;
+    return resolved.ok ? openStream(store, resolved.key) : null;
   }
   const resolved = resolveRequestPath("p/", requestPath);
   if (!resolved.ok) return null;
-  return readOutputFile(store, storagePrefix, manifest, resolved.key.slice("p/".length));
+
+  const key = resolved.key.slice(2);
+  if (!Object.hasOwn(manifest.files, key)) return null;
+  const object = await openStream(store, outputObjectKey(storagePrefix, manifest, key));
+  return object && { ...object, contentType: manifest.downloads?.[key] ?? contentTypeForKey(key) };
 }

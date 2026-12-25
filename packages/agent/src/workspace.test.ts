@@ -4,7 +4,13 @@ import { MemoryBlobStore, blobKey, commitSourceTree, snapshotPrefix } from "@fla
 import type { SourceEntry } from "@flagstage/storage";
 
 import { handEditedPages } from "./site-tools/guard";
-import { pathsForTool, selectStaged, stageFiles, workspaceSource } from "./workspace";
+import {
+  workspaceBudget,
+  pathsForTool,
+  selectStaged,
+  stageFiles,
+  workspaceSource
+} from "./workspace";
 
 function entries(paths: string[], sizes: Record<string, number> = {}): Map<string, SourceEntry> {
   return new Map(paths.map((path) => [path, { hash: "0".repeat(64), size: sizes[path] ?? 100 }]));
@@ -33,6 +39,11 @@ function bigSite(pages = 300): string[] {
 }
 
 describe("starting files for the editor", () => {
+  it("keeps large media out of the editor even on a one-page site", () => {
+    expect(
+      selectStaged(entries(["index.html", "film.mp4"], { "film.mp4": 3 * 1024 ** 3 }), "edit")
+    ).toEqual(["index.html"]);
+  });
   it("hands a small site over whole", () => {
     const all = bigSite(20);
     expect(selectStaged(entries(all), "Change the headline")).toEqual(all);
@@ -206,4 +217,32 @@ describe("the hand-edit guard with part of the site", () => {
     expect(handEditedPages(staged, after, [])).toEqual(["a.html"]);
     expect(handEditedPages(staged, new Map(staged), [])).toEqual([]);
   });
+});
+
+it("bounds core files, named pages and cumulative lazy tool reads", async () => {
+  const mib = 1024 ** 2;
+  const files = entries([
+    "index.html",
+    "news.html",
+    ...Array.from({ length: 15 }, (_, i) => "_inc/" + i)
+  ]);
+  for (const [path, file] of files) file.size = path === "news.html" ? 600 * mib : 4 * mib;
+  const staged = selectStaged(files, "news");
+  expect(staged).toHaveLength(8);
+  expect(staged).not.toContain("news.html");
+  const reserve = workspaceBudget();
+  reserve([4 * mib]);
+  reserve(Array(7).fill(4 * mib));
+  expect(() => reserve([1])).toThrow("workspace limit");
+  await expect(
+    stageFiles(
+      {
+        entries: files,
+        read: async () => {
+          throw new Error("unexpected read");
+        }
+      },
+      ["news.html"]
+    )
+  ).rejects.toThrow("workspace limit");
 });

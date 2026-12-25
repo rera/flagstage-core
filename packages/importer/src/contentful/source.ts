@@ -3,8 +3,9 @@ import { limitFor, type ContentfulConfig } from "./config";
 import type { FieldTypes } from "./data";
 import { ContentGraph } from "./graph";
 import type { ModelAnalysis } from "./model";
-import type { SavedState, SavedStore } from "./state";
-import type { Asset, Entry, Link, Locale } from "./types";
+import { decodeStore, type SavedState } from "./state";
+import type { Records } from "./records";
+import type { Link, Locale } from "./types";
 
 /**
  * Reads the entries a run needs into a `ContentGraph`.
@@ -40,13 +41,14 @@ export type LoadResult = {
 };
 
 export type LoadInput = {
+  records: Records;
   client: CdaClient;
   config: ContentfulConfig;
   model: ModelAnalysis;
   locales: Locale[];
   fieldTypes?: FieldTypes;
   previous: SavedState | null;
-  previousStore: SavedStore | null;
+  previousStore: AsyncIterable<Uint8Array> | null;
   onStep?: (found: number, done: number) => Promise<void> | void;
 };
 
@@ -58,28 +60,20 @@ function orderFor(config: ContentfulConfig): string {
   return config.sampleOrder === "newest" ? "-sys.createdAt,sys.id" : "sys.createdAt,sys.id";
 }
 
-function typeOf(entry: Entry): string {
-  return entry.sys.contentType?.sys.id ?? "";
-}
-
 export function canSync(config: ContentfulConfig): boolean {
   return config.mode !== "query" && !config.preview;
 }
 
 export async function loadContent(input: LoadInput): Promise<LoadResult> {
-  const { client, config, model } = input;
-  const graph = new ContentGraph(input.locales, config.locale, input.fieldTypes);
+  const { client, config, model, records } = input;
+  const graph = new ContentGraph(input.locales, config.locale, input.fieldTypes, records);
   const selected = new Map<string, string[]>();
   const perType = new Map<string, TypeLoad>();
   const syncTokens: Record<string, string> = {};
   const synced = { entries: new Set<string>(), assets: new Set<string>() };
   const previousTokens = input.previous?.syncTokens ?? {};
-  const resume = input.previousStore !== null && input.previous !== null;
-
-  if (resume) {
-    for (const entry of input.previousStore?.entries ?? []) graph.addEntry(entry);
-    for (const asset of input.previousStore?.assets ?? []) graph.addAsset(asset);
-  }
+  const resume =
+    input.previousStore && input.previous && (await decodeStore(input.previousStore, records));
 
   const syncTypes = model.included.filter((id) => canSync(config) && limitFor(config, id) === null);
   const queryTypes = model.included.filter((id) => !syncTypes.includes(id));
@@ -92,17 +86,18 @@ export async function loadContent(input: LoadInput): Promise<LoadResult> {
   for (const type of syncTypes) {
     const key = ENTRY_STREAM(type);
     const token = resume ? previousTokens[key] : undefined;
-    const result = token
-      ? await client.sync({ token })
-      : await client.sync({ params: { type: "Entry", contentType: type } });
     if (!token) {
-      for (const entry of [...graph.entries.values()]) {
-        if (typeOf(entry) === type) graph.removeEntry(entry.sys.id);
+      for (const [id, entry] of records.entries) {
+        if (entry.type === type) records.entries.delete(id);
       }
     }
-    for (const entry of result.entries) {
-      graph.addEntry(entry);
-    }
+    const result = await client.sync(
+      token ? { token } : { params: { type: "Entry", contentType: type } },
+      async (page) => {
+        for (const entry of page.entries) await records.addEntry(entry);
+        found += page.entries.length;
+      }
+    );
     syncTokens[key] = result.nextSyncToken;
     perType.set(type, {
       id: type,
@@ -111,58 +106,72 @@ export async function loadContent(input: LoadInput): Promise<LoadResult> {
       via: "sync",
       delta: Boolean(token)
     });
-    found += result.entries.length;
+
     await step();
   }
 
   if (syncTypes.length > 0) {
     const assetToken = resume ? previousTokens[ASSET_STREAM] : undefined;
-    const assets = assetToken
-      ? await client.sync({ token: assetToken })
-      : await client.sync({ params: { type: "Asset" } });
-    if (!assetToken) {
-      for (const id of [...graph.assets.keys()]) graph.removeAsset(id);
-    }
-    for (const asset of assets.assets) graph.addAsset(asset);
-    for (const id of assets.deletedAssets) graph.removeAsset(id);
+    if (!assetToken) records.assets.clear();
+    const assets = await client.sync(
+      assetToken ? { token: assetToken } : { params: { type: "Asset" } },
+      async (page) => {
+        for (const asset of page.assets) await records.addAsset(asset);
+        for (const id of page.deletedAssets) records.assets.delete(id);
+      }
+    );
     syncTokens[ASSET_STREAM] = assets.nextSyncToken;
 
     const deletionToken = resume ? previousTokens[DELETION_STREAM] : undefined;
-    const deletions = deletionToken
-      ? await client.sync({ token: deletionToken })
-      : await client.sync({ params: { type: "Deletion" } });
-    if (deletionToken) {
-      for (const id of deletions.deletedEntries) graph.removeEntry(id);
-      for (const id of deletions.deletedAssets) graph.removeAsset(id);
-    }
+    const deletions = await client.sync(
+      deletionToken ? { token: deletionToken } : { params: { type: "Deletion" } },
+      async (page) => {
+        if (!deletionToken) return;
+        for (const id of page.deletedEntries) records.entries.delete(id);
+        for (const id of page.deletedAssets) records.assets.delete(id);
+      }
+    );
     syncTokens[DELETION_STREAM] = deletions.nextSyncToken;
   }
 
   for (const type of syncTypes) {
-    const ids = [...graph.entries.values()]
-      .filter((entry) => typeOf(entry) === type)
-      .sort((left, right) => compareEntries(left, right, config))
-      .map((entry) => entry.sys.id);
+    const ids = [...records.entries.keys()]
+      .filter((id) => records.entries.get(id)?.type === type)
+      .sort((left, right) => {
+        const a = records.entries.get(left)!.createdAt;
+        const b = records.entries.get(right)!.createdAt;
+        if (a !== b) return config.sampleOrder === "newest" ? (a < b ? 1 : -1) : a < b ? -1 : 1;
+        return left < right ? -1 : 1;
+      });
     selected.set(type, ids);
     const load = perType.get(type);
     if (load) load.selected = ids.length;
     for (const id of ids) synced.entries.add(id);
   }
-  for (const id of graph.assets.keys()) synced.assets.add(id);
+  for (const id of records.assets.keys()) synced.assets.add(id);
 
   for (const type of queryTypes) {
     const limit = limitFor(config, type);
-    const result = await client.entries({
-      contentType: type,
-      max: limit,
-      order: orderFor(config),
-      include: config.linkDepth,
-      pagination: config.pagination
-    });
-    for (const entry of result.linked) if (!graph.entries.has(entry.sys.id)) graph.addEntry(entry);
-    for (const entry of result.entries) graph.addEntry(entry);
-    for (const asset of result.assets) if (!graph.assets.has(asset.sys.id)) graph.addAsset(asset);
-    const ids = result.entries.map((entry) => entry.sys.id);
+    const ids: string[] = [];
+    await client.entries(
+      {
+        contentType: type,
+        max: limit,
+        order: orderFor(config),
+        include: config.linkDepth,
+        pagination: config.pagination
+      },
+      async (result) => {
+        for (const entry of result.linked)
+          if (!records.entries.has(entry.sys.id)) await records.addEntry(entry);
+        for (const entry of result.entries) {
+          await records.addEntry(entry);
+          ids.push(entry.sys.id);
+        }
+        for (const asset of result.assets)
+          if (!records.assets.has(asset.sys.id)) await records.addAsset(asset);
+      }
+    );
     selected.set(type, ids);
     perType.set(type, {
       id: type,
@@ -175,15 +184,8 @@ export async function loadContent(input: LoadInput): Promise<LoadResult> {
     await step();
   }
 
-  const unresolved = await resolveLinks(client, graph, selected, config.linkDepth);
+  const unresolved = await resolveLinks(client, graph, records, selected, config.linkDepth);
   return { graph, selected, syncTokens, perType, unresolved, synced };
-}
-
-function compareEntries(left: Entry, right: Entry, config: ContentfulConfig): number {
-  const a = left.sys.createdAt ?? "";
-  const b = right.sys.createdAt ?? "";
-  if (a !== b) return config.sampleOrder === "newest" ? (a < b ? 1 : -1) : a < b ? -1 : 1;
-  return left.sys.id < right.sys.id ? -1 : 1;
 }
 
 /**
@@ -193,6 +195,7 @@ function compareEntries(left: Entry, right: Entry, config: ContentfulConfig): nu
 async function resolveLinks(
   client: CdaClient,
   graph: ContentGraph,
+  records: Records,
   selected: Map<string, string[]>,
   depth: number
 ): Promise<Unresolved[]> {
@@ -202,18 +205,18 @@ async function resolveLinks(
   for (let level = 0; level < depth && frontier.length > 0; level += 1) {
     const needEntries = new Map<string, Unresolved>();
     const needAssets = new Map<string, Unresolved>();
-    const next: string[] = [];
+    const next = new Set<string>();
     for (const id of frontier) {
-      const entry = graph.entry(id);
+      const entry = await graph.prepare(id);
       if (!entry) continue;
       for (const link of graph.linksOfResolved(entry)) {
         const key = `${link.sys.linkType}:${link.sys.id}`;
         const held =
           link.sys.linkType === "Asset"
-            ? graph.assets.has(link.sys.id)
-            : graph.entries.has(link.sys.id);
+            ? records.assets.has(link.sys.id)
+            : records.entries.has(link.sys.id);
         if (held) {
-          if (link.sys.linkType === "Entry") next.push(link.sys.id);
+          if (link.sys.linkType === "Entry") next.add(link.sys.id);
           continue;
         }
         if (tried.has(key)) continue;
@@ -223,28 +226,30 @@ async function resolveLinks(
         else needEntries.set(link.sys.id, need);
       }
     }
-    if (needEntries.size > 0) {
-      const fetched = await client.entriesByIds([...needEntries.keys()], 1);
+    const entryIds = [...needEntries.keys()];
+    for (let start = 0; start < entryIds.length; start += 30) {
+      const fetched = await client.entriesByIds(entryIds.slice(start, start + 30), 1);
       for (const entry of fetched.linked)
-        if (!graph.entries.has(entry.sys.id)) graph.addEntry(entry);
+        if (!records.entries.has(entry.sys.id)) await records.addEntry(entry);
       for (const entry of fetched.entries) {
-        graph.addEntry(entry);
-        next.push(entry.sys.id);
+        await records.addEntry(entry);
+        next.add(entry.sys.id);
       }
       for (const asset of fetched.assets)
-        if (!graph.assets.has(asset.sys.id)) graph.addAsset(asset);
-      for (const [id, need] of needEntries) {
-        if (!graph.entries.has(id)) unresolved.set(`Entry:${id}`, need);
-      }
+        if (!records.assets.has(asset.sys.id)) await records.addAsset(asset);
     }
-    if (needAssets.size > 0) {
-      const fetched: Asset[] = await client.assetsByIds([...needAssets.keys()]);
-      for (const asset of fetched) graph.addAsset(asset);
-      for (const [id, need] of needAssets) {
-        if (!graph.assets.has(id)) unresolved.set(`Asset:${id}`, need);
-      }
+    for (const [id, need] of needEntries) {
+      if (!records.entries.has(id)) unresolved.set(`Entry:${id}`, need);
     }
-    frontier = [...new Set(next)];
+    const assetIds = [...needAssets.keys()];
+    for (let start = 0; start < assetIds.length; start += 30) {
+      const fetched = await client.assetsByIds(assetIds.slice(start, start + 30));
+      for (const asset of fetched) await records.addAsset(asset);
+    }
+    for (const [id, need] of needAssets) {
+      if (!records.assets.has(id)) unresolved.set(`Asset:${id}`, need);
+    }
+    frontier = [...next];
   }
   return [...unresolved.values()];
 }

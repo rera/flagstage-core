@@ -84,7 +84,12 @@ const CUSTOM_PAGES: Record<string, string> = {
 };
 
 async function siteFiles(siteId: string) {
-  return readSiteFiles(database(), createBlobStore(loadConfig()), siteId);
+  return readSiteFiles(
+    database(),
+    createBlobStore(loadConfig()),
+    siteId,
+    (path) => path === PLUGINS_PATH || path === DISCOVERY_PATH
+  );
 }
 
 function text(files: Map<string, Uint8Array> | null, path: string): string | null {
@@ -171,7 +176,12 @@ export async function updatePluginConfig(input: {
     return "denied";
   }
   const store = createBlobStore(loadConfig());
-  const files = await readSiteFiles(db, store, found.id);
+  const files = await readSiteFiles(
+    db,
+    store,
+    found.id,
+    (path) => path === PLUGINS_PATH || path.startsWith(".flagstage/skills/")
+  );
   if (!files) return "missing";
   const file = parsePluginsFile(text(files, PLUGINS_PATH));
   const current = file.plugins[plugin.id];

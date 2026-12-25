@@ -59,3 +59,35 @@ describe("downloadAssets", () => {
     }
   );
 });
+
+it("checks the asset limit even when a custom streaming fetch ignores it", async () => {
+  const chunk = new Uint8Array(1024 ** 2);
+  let reads = 0;
+  const result = await downloadAssets(
+    [{ id: "movie", url: "https://example.org/movie", path: "movie.mp4" }],
+    async (_, request) => {
+      const send = request?.stream?.("video/mp4", 200);
+      if (send)
+        await send(
+          (async function* () {
+            while (reads < 40) {
+              reads++;
+              yield chunk;
+            }
+          })()
+        );
+      return { status: 200, body: new Uint8Array(), contentType: "video/mp4" };
+    },
+    {
+      maxAssets: 1,
+      stream: async (_path, _type, body) => {
+        for await (const _chunk of body) {
+          /* drain */
+        }
+      }
+    }
+  );
+  expect(reads).toBe(33);
+  expect(result.files).toEqual([]);
+  expect(result.notes[0]?.reason).toContain("32 MB");
+});

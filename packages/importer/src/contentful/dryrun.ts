@@ -156,7 +156,7 @@ async function exampleFor(
   const graph = new ContentGraph(connected.locales, config.locale, connected.fieldTypes);
   for (const entry of [...fetched.linked, ...fetched.entries]) graph.addEntry(entry);
   const pages = new PageIndex(graph, connected.model, config, origin);
-  pages.assign(new Map([[analysis.id, fetched.entries.map((entry) => entry.sys.id)]]));
+  await pages.assign(new Map([[analysis.id, fetched.entries.map((entry) => entry.sys.id)]]));
   const out: DryRunExample[] = [];
   for (const entry of fetched.entries) {
     const resolved = graph.entry(entry.sys.id);

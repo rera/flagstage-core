@@ -28,6 +28,7 @@ export type Fetched = {
 
 /** What one call to a page fetch may narrow for itself. A fetch that cannot honor it ignores it. */
 export type FetchRequest = {
+  stream?: import("@flagstage/core").PublicRequest["stream"];
   /** The most to read for a response with this content type, applied before the body is read. */
   maxBytes?: (contentType: string) => number;
   /** Stops the download, and the read of its body, when it aborts. */
@@ -134,6 +135,12 @@ export type RedirectRule = {
 };
 
 export type CapturedFile = {
+  /** A captured object replaces body for assets that need no text transformation. */
+  stored?: import("@flagstage/storage").SourceEntry & {
+    key: string;
+    width?: number;
+    height?: number;
+  };
   path: string;
   body: Uint8Array;
   contentType: string;

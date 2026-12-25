@@ -9,8 +9,18 @@ import { describe, expect, it, vi } from "vitest";
 
 import { account, importRun, site, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
-import { MemoryBlobStore } from "@flagstage/storage";
+import { syncLive, reviewStoredPublish } from "@flagstage/publish";
+import {
+  livePrefix,
+  hashBytes,
+  openPublicFile,
+  MemoryBlobStore,
+  snapshotPrefix,
+  openSource
+} from "@flagstage/storage";
 
+import { registerImporter } from "./registry";
+import { stageText } from "./capture";
 import { storeImport } from "./persist";
 import { runImport } from "./run";
 import { RunSupersededError, trackRunProgress } from "./run-progress";
@@ -373,4 +383,129 @@ describe("import progress writes", () => {
       await client.close();
     }
   });
+});
+
+it("rewrites, inventories and publishes pages outside the analysis sample", async () => {
+  const { client, db } = await database();
+  try {
+    const store = new MemoryBlobStore();
+    await addRun(db, "large", "queued");
+    const prefix = "imports/large/";
+    registerImporter({
+      id: "stored-pages",
+      label: "Stored pages",
+      detect: () => null,
+      async run() {
+        const file = await stageText(
+          { store, prefix },
+          {
+            path: "late.html",
+            ...page(
+              '<html><body>Late page<img src="https://media.example.org/p.jpg"></body></html>'
+            )
+          }
+        );
+        return {
+          capturePrefix: prefix,
+          pages: [{ path: "index.html", ...page("<html><body>Home</body></html>") }, file],
+          assets: [],
+          forms: [],
+          redirects: [],
+          stats: { pages: 2, assets: 0 },
+          report: { forms: [], plugins: [], uncertain: [], missingAssets: [], cssBackgrounds: [] }
+        };
+      }
+    });
+    const result = await runImport({
+      ...importInput(db, store, "large", async () => ({
+        status: 200,
+        contentType: "image/jpeg",
+        body: Buffer.from("image")
+      })),
+      source: "stored-pages"
+    });
+    if (!result.snapshotId) throw new Error("Missing import");
+    const storagePrefix = snapshotPrefix("site", result.snapshotId);
+    const source = await openSource(store, storagePrefix);
+    const html = new TextDecoder().decode((await source.get("late.html"))?.body);
+    expect(html).toContain("Late page");
+    expect(html).toContain("/assets/hosted/");
+    expect(
+      [...source.refs.keys()].some((key) => key.startsWith(".flagstage/baseline-parts/"))
+    ).toBe(true);
+    expect((await reviewStoredPublish({ store, storagePrefix, mode: "import" })).blocked).toBe(
+      false
+    );
+    expect(await store.list(prefix)).toEqual([]);
+  } finally {
+    await client.close();
+  }
+});
+
+it("preserves extensionless downloads and rewrites media in streamed stylesheets", async () => {
+  const { client, db } = await database();
+  try {
+    const store = new MemoryBlobStore();
+    const pdf = Buffer.alloc(6 * 1024 ** 2, 255);
+    pdf.write('%PDF-1.7\n<!--#include virtual="/_inc/missing" -->');
+    const media = "https://media.example.org/background.png";
+    const css = Buffer.from(" ".repeat(5 * 1024 ** 2 - 2) + "url(" + media + "#icon) /* ✓ */");
+    const get = store.get.bind(store);
+    vi.spyOn(store, "getStream").mockImplementation(async (key) => {
+      const object = await get(key);
+      if (!object) return null;
+      const { body, contentType } = object;
+      return {
+        contentType,
+        size: body.length,
+        body: (async function* () {
+          for (let i = 0; i < body.length; i += 65536) yield body.subarray(i, i + 65536);
+        })()
+      };
+    });
+    vi.spyOn(store, "get").mockImplementation(async (key) => {
+      const object = await get(key);
+      if (object && object.body.length >= 5 * 1024 ** 2) throw Error("Buffered " + key);
+      return object;
+    });
+    const fetchPage: PageFetch = async (url, request) => {
+      const path = new URL(url).pathname;
+      if (path === "/")
+        return page('<link rel="stylesheet" href="/site.css"><a href="/guide">Guide</a>');
+      if (url === media)
+        return { status: 200, body: Buffer.from("image"), contentType: "image/png" };
+      if (path !== "/guide" && path !== "/site.css") return null;
+      const contentType = path === "/guide" ? "application/pdf" : "text/css";
+      const sink = request?.stream?.(contentType, 200);
+      if (!sink) throw Error("Missing stream");
+      await sink(
+        (async function* () {
+          yield path === "/guide" ? pdf : css;
+        })()
+      );
+      return { status: 200, body: new Uint8Array(), contentType };
+    };
+    await addRun(db, "downloads", "queued");
+    const result = await runImport({
+      ...importInput(db, store, "downloads", fetchPage),
+      source: "public",
+      hostIntervalMs: 0
+    });
+    if (!result.snapshotId)
+      throw Error((await db.select().from(importRun))[0]?.error ?? "Missing import");
+    const storagePrefix = snapshotPrefix("site", result.snapshotId);
+    const preview = await openPublicFile(store, storagePrefix, "/guide");
+    expect(preview?.contentType).toBe("application/pdf");
+    await reviewStoredPublish({ store, storagePrefix, mode: "import" });
+    await syncLive(store, { siteId: "site", storagePrefix });
+    const download = await get(livePrefix("site") + "guide/index.html");
+    expect(download?.contentType).toBe("application/pdf");
+    expect(hashBytes(download!.body)).toBe(hashBytes(pdf));
+    const style = await get(livePrefix("site") + "site.css");
+    const tail = Buffer.from(style!.body.subarray(-180)).toString();
+    expect(tail).toContain("url(/assets/hosted/");
+    expect(tail).toContain("#icon) /* ✓ */");
+  } finally {
+    await client.close();
+  }
 });

@@ -1,3 +1,5 @@
+import { Readable, addAbortSignal } from "node:stream";
+import { closeStream, collect, type StoredStream } from "@flagstage/storage";
 import {
   EDGE_FILE,
   edgeHeaders,
@@ -9,6 +11,13 @@ import type { BlobStore } from "@flagstage/storage";
 
 import { servePublicFile } from "./public-file";
 
+function webBody(body: AsyncIterable<Uint8Array>, signal: AbortSignal) {
+  const stream = body instanceof Readable ? body : Readable.from(body, { objectMode: false });
+  addAbortSignal(signal, stream);
+  return Readable.toWeb(stream, {
+    strategy: { highWaterMark: 1 }
+  }) as ReadableStream<Uint8Array>;
+}
 const decoder = new TextDecoder();
 const cache = new Map<string, { at: number; rules: ReturnType<typeof parseEdgeRules> }>();
 const TTL_MS = 5_000;
@@ -17,7 +26,12 @@ async function edgeRulesFor(store: BlobStore, storagePrefix: string) {
   let hit = cache.get(storagePrefix);
   if (!hit || Date.now() - hit.at > TTL_MS) {
     const object = await servePublicFile(store, storagePrefix, `/${EDGE_FILE}`);
-    hit = { at: Date.now(), rules: object ? parseEdgeRules(decoder.decode(object.body)) : [] };
+    hit = {
+      at: Date.now(),
+      rules: object
+        ? parseEdgeRules(decoder.decode(await collect(object.body, 32 * 1024 * 1024)))
+        : []
+    };
     if (cache.size > 200) cache.clear();
     cache.set(storagePrefix, hit);
   }
@@ -76,11 +90,28 @@ export async function servePreview(input: {
   };
   const respond = (body: BodyInit | null, status: number, type: string) =>
     new Response(body, { status, headers: { "content-type": type, ...extra } });
+  const sendFile = async (file: StoredStream, status: number) => {
+    if (input.request.method === "HEAD" || input.request.signal.aborted) {
+      await closeStream(file.body);
+      return respond(null, status, file.contentType);
+    }
+    const body = webBody(file.body, input.request.signal);
+    try {
+      return respond(body, status, file.contentType);
+    } catch (error) {
+      await body.cancel();
+      throw error;
+    }
+  };
   const failed = async (status: 404 | 410, fallback: string) => {
     const page = await servePublicFile(input.store, input.storagePrefix, `/${status}.html`);
     return page
-      ? respond(Buffer.from(page.body), status, page.contentType)
-      : respond(fallback, status, "text/plain; charset=utf-8");
+      ? sendFile(page, status)
+      : respond(
+          input.request.method === "HEAD" ? null : fallback,
+          status,
+          "text/plain; charset=utf-8"
+        );
   };
   let requestPath = input.requestPath;
   const action = rules.length > 0 ? resolveEdge(rules, requestPath, url.searchParams) : null;
@@ -96,5 +127,5 @@ export async function servePreview(input: {
   if (action?.type === "rewrite") requestPath = action.path;
   const object = await servePublicFile(input.store, input.storagePrefix, requestPath);
   if (!object) return failed(404, "Not found");
-  return respond(Buffer.from(object.body), 200, object.contentType);
+  return sendFile(object, 200);
 }

@@ -1,3 +1,5 @@
+import { MemoryBlobStore } from "@flagstage/storage";
+import { ANALYSIS_BYTES } from "../capture";
 import { describe, expect, it } from "vitest";
 
 import { ContentfulConfigError } from "./config";
@@ -5,7 +7,7 @@ import { createContentfulImporter } from "./importer";
 import { dryRun, formatDryRun, inspectSpace } from "./dryrun";
 import { fileMap, harness, previousFrom, storyPaths, textOf } from "./fixtures/harness";
 import { FIXTURE_SITE, FIXTURE_SPACE } from "./fixtures";
-import { STATE_PATH } from "./state";
+import { STATE_PATH, STORE_PATH } from "./state";
 import type { Entry } from "./types";
 
 const noSleep = async () => undefined;
@@ -684,3 +686,79 @@ describe("dry run", () => {
     expect(inspected.locales.map((locale) => locale.code)).toEqual(["en-US", "es"]);
   });
 });
+
+it("shares the page budget with rendered fragments and streams the sync store both ways", async () => {
+  const { run, mock } = harness({ space: { stories: 1 } });
+  const promo = mock.entries.get("promoStory")!;
+  for (let i = 0; i < 28; i++)
+    mock.upsertEntry({
+      ...promo,
+      sys: { ...promo.sys, id: "large" + i },
+      fields: { ...promo.fields, headline: { "en-US": "x".repeat(1024 ** 2) } }
+    });
+  const config = { templateSamples: 0, contentTypes: { contentPromoBlock: { role: "element" } } };
+  const store = new MemoryBlobStore();
+  const result = await run(config, { store, capturePrefix: "first/" });
+  const fragments = result.pages.filter((file) => file.path.startsWith("_inc/"));
+  expect(fragments.some((file) => file.stored)).toBe(true);
+  expect(fragments.reduce((sum, file) => sum + file.body.length, 0)).toBeLessThanOrEqual(
+    ANALYSIS_BYTES
+  );
+  const sync = result.pages.find((file) => file.path === STORE_PATH)!;
+  expect(sync.body.length).toBe(0);
+  expect(sync.stored).toBeDefined();
+  const previous = Object.assign(
+    async (path: string) => {
+      if (path === STORE_PATH) throw Error("Buffered sync store");
+      return previousFrom(result)(path);
+    },
+    {
+      ref: async (path: string) =>
+        path === STORE_PATH ? { path, ...sync.stored!, contentType: sync.contentType } : undefined
+    }
+  );
+  mock.requests.length = 0;
+  const next = await run(config, { store, capturePrefix: "next/", previous });
+  expect(mock.requests.some((r) => r.url.includes("sync_token="))).toBe(true);
+  expect(next.pages.filter((file) => file.path.startsWith("_inc/"))).toHaveLength(fragments.length);
+}, 30000);
+
+it("renders a story when unused links exceed the page budget", async () => {
+  const { run, mock } = harness({ space: { stories: 1 } });
+  const promo = mock.entries.get("promoStory")!;
+  const links = Array.from({ length: 25 }, (_, index) => {
+    const id = "unused" + index;
+    mock.upsertEntry({
+      sys: { ...promo.sys, id },
+      fields: { title: { "en-US": id }, headline: { "en-US": "x".repeat(1024 ** 2) } }
+    });
+    return { sys: { type: "Link", linkType: "Entry", id } };
+  });
+  const story = mock.entries.get("story0001")!;
+  story.fields.internal = { "en-US": links };
+  const store = new MemoryBlobStore();
+  const config = {
+    templateSamples: 1,
+    mode: "query",
+    contentTypes: { story: { urlPattern: "/story/{slug}" } }
+  };
+  const result = await run(config, { store });
+  const html = textOf(result, storyPaths(result)[0]!);
+  expect(html).toContain("Get the Acme Magazine");
+  expect(html).toContain("/assets/contentful/asset002/");
+
+  const rerun = (template: string) =>
+    run(config, {
+      store,
+      previous: async (path) =>
+        path === "_templates/cf-story.html"
+          ? new TextEncoder().encode(template)
+          : previousFrom(result)(path)
+    });
+  const limited = await rerun(
+    "<!--cf:if image--><!--cf:each internal limit=1-->{{cf.item.title}}<!--cf:end--><!--cf:else-->{{{cf.internalHtml}}}<!--cf:end-->"
+  );
+  expect(textOf(limited, storyPaths(limited)[0]!)).toBe("unused0");
+  await expect(rerun("{{{cf.internalHtml}}}")).rejects.toThrow("linked content budget");
+  expect([...store.objects.keys()].some((key) => key.includes("/records/"))).toBe(false);
+}, 30000);

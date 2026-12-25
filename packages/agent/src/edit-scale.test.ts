@@ -355,7 +355,8 @@ describe("a one-page edit and publish touch what changed", () => {
       await seedLegacy(db, mem, 10);
       const first = await editAndPublish(db, store, "first");
       const blobPuts = first.editPuts.filter((key) => key.startsWith(`blobs/${SITE}/`));
-      expect(blobPuts.length).toBeGreaterThan(10);
+      expect(first.edit.copy).toBeGreaterThan(10);
+      expect(blobPuts).toHaveLength(2);
       expect(first.editPuts.some((key) => key.includes("/src/"))).toBe(false);
       expect(first.changed).toEqual([TARGET]);
       const second = await editAndPublish(db, store, "second");

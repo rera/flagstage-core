@@ -1,9 +1,9 @@
 import {
   readOutputManifest,
-  readPublicFile,
+  openPublicFile,
   type BlobStore,
   type OutputManifest,
-  type StoredObject
+  type StoredStream
 } from "@flagstage/storage";
 
 /**
@@ -19,7 +19,7 @@ export async function servePublicFile(
   store: BlobStore,
   storagePrefix: string,
   requestPath: string
-): Promise<StoredObject | null> {
+): Promise<StoredStream | null> {
   const now = Date.now();
   let hit = cache.get(storagePrefix);
   if (!hit || now - hit.at >= MANIFEST_TTL_MS) {
@@ -32,5 +32,5 @@ export async function servePublicFile(
       cache.delete(oldest);
     }
   }
-  return readPublicFile(store, storagePrefix, requestPath, hit.manifest);
+  return openPublicFile(store, storagePrefix, requestPath, hit.manifest);
 }

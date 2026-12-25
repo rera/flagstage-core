@@ -7,24 +7,26 @@ import {
   withAlertsScript
 } from "./alerts-script";
 import { SiteBuildError } from "./errors";
-import {
-  articleFrom,
-  renderListingsFrom,
-  type ListingArticle,
-  type ListingsSource
-} from "./listings";
+import { articleFrom, listingPages, type ListingArticle, type ListingsSource } from "./listings";
 import { diffManifests, manifestFrom, sha256 } from "./manifest";
 import { createStitcherWith, listIncludes, type IncludeReader } from "./stitch";
 import type { BuildDiff, BuildIndex, BuildManifest, BuildSiteOptions } from "./types";
 import { PRIVATE_DIRECTORIES, pluginBuildFor, withPlugins } from "./build";
 
+const FRAGMENT_CACHE_BYTES = 8 * 1024 * 1024;
 const INCLUDE_MARK = "<!--#include";
 const LISTINGS_PATH = ".flagstage/listings.json";
 const DEFAULT_TEMPLATE = "_templates/listing.html";
 const PRIVATE = new Set<string>(PRIVATE_DIRECTORIES);
 
 export interface IncrementalOptions {
-  previous: { manifest: BuildManifest; index: BuildIndex };
+  /** Omit previous for a first build. An output sink stores each page as it finishes. */
+  emit?: (key: string, body: Buffer) => Promise<string>;
+  streamAsset?: (
+    key: string,
+    expand: (directive: string) => Promise<string>
+  ) => Promise<string | undefined>;
+  previous?: { manifest: BuildManifest; index: BuildIndex };
   /** Source paths that are new, or whose bytes differ from the source the previous build read. */
   changed: readonly string[];
   /** Source paths the previous build read that are gone. */
@@ -41,7 +43,7 @@ export interface IncrementalResult {
   manifest: BuildManifest;
   diff: BuildDiff;
   index: BuildIndex;
-  /** Built bytes of every key in `diff.changed`. Nothing else is held. */
+  /** Built bytes for changed keys, empty when emit handles the output. */
   outputs: Map<string, Buffer>;
   /** Source files read to build it. */
   reads: number;
@@ -76,7 +78,18 @@ export function isPublicPath(rel: string): boolean {
 export async function buildIncremental(
   options: IncrementalOptions
 ): Promise<IncrementalResult | null> {
-  const { previous, paths } = options;
+  const { paths } = options;
+  const previous: NonNullable<IncrementalOptions["previous"]> = options.previous ?? {
+    manifest: { files: {} },
+    index: {
+      version: 1,
+      includes: {},
+      nested: {},
+      articles: {},
+      listings: [],
+      alertsScript: ALERTS_SCRIPT_HASH
+    }
+  };
   const wantsListings = paths.has(LISTINGS_PATH);
   if (wantsListings && !previous.index.articles) return null;
   // Pages built before the alerts script was written have no tag, and only changed pages are rebuilt.
@@ -109,9 +122,18 @@ export async function buildIncremental(
       return null;
     }
   );
-  if ((plugins?.fingerprint ?? null) !== (previous.index.plugins?.fingerprint ?? null)) return null;
+  if (
+    options.previous &&
+    (plugins?.fingerprint ?? null) !== (previous.index.plugins?.fingerprint ?? null)
+  )
+    return null;
   // Every page that has an image depends on the asset map, so a change to it is a full build.
-  if (plugins && [...options.changed, ...options.removed].includes(ASSET_MAP_PATH)) return null;
+  if (
+    options.previous &&
+    plugins &&
+    [...options.changed, ...options.removed].includes(ASSET_MAP_PATH)
+  )
+    return null;
 
   const includes = { ...previous.index.includes };
   const nested = { ...previous.index.nested };
@@ -119,7 +141,7 @@ export async function buildIncremental(
   const files = { ...previous.manifest.files };
   const rebuilt = new Map<string, Buffer>();
 
-  const stitch = lazyStitcher(fragments, paths, readBytes);
+  let fragmentBytes = 0;
 
   const changedFragments = new Set<string>();
   for (const path of [...options.changed, ...options.removed]) {
@@ -133,7 +155,10 @@ export async function buildIncremental(
     const body = await readBytes(path);
     if (!body) continue;
     const text = body.toString("utf8");
-    fragments.set(`/${path}`, text);
+    if (fragmentBytes + body.length <= FRAGMENT_CACHE_BYTES) {
+      fragments.set(`/${path}`, text);
+      fragmentBytes += body.length;
+    }
     if (!text.includes(INCLUDE_MARK)) {
       delete nested[`/${path}`];
       continue;
@@ -146,6 +171,7 @@ export async function buildIncremental(
     }
   }
 
+  const stitch = lazyStitcher(fragments, paths, readBytes, fragmentBytes);
   const stale = reaching(changedFragments, nested);
   const pages = new Set<string>();
   for (const path of options.changed) if (isPublicPath(path)) pages.add(path);
@@ -171,6 +197,18 @@ export async function buildIncremental(
 
   async function rebuild(rel: string, indexed = true): Promise<void> {
     if (!paths.has(rel)) return;
+
+    const dependencies = new Set<string>();
+    const existing = await options.streamAsset?.(rel, async (directive) => {
+      for (const virtual of listIncludes(directive, rel)) dependencies.add(virtual);
+      return stitch(directive, rel);
+    });
+    if (existing) {
+      files[rel] = existing;
+      if (dependencies.size) includes[rel] = [...dependencies];
+      else delete includes[rel];
+      return;
+    }
     const body = await readBytes(rel);
     if (!body) return;
     let out = body;
@@ -196,20 +234,25 @@ export async function buildIncremental(
       );
     }
     if (isHtml(rel)) out = withAlertsScript(out);
-    rebuilt.set(rel, out);
-    files[rel] = sha256(out);
+    if (!options.emit) rebuilt.set(rel, out);
+    files[rel] = options.emit ? await options.emit(rel, out) : sha256(out);
   }
 
   for (const rel of [...pages].sort()) await rebuild(rel);
 
-  const listed = new Map<string, Buffer>();
+  const listed = new Set<string>();
+  async function generated(key: string, out: Buffer) {
+    listed.add(key);
+    if (!options.emit) rebuilt.set(key, out);
+    files[key] = options.emit ? await options.emit(key, out) : sha256(out);
+  }
   if (wantsListings) {
     const source = await listingsSource(paths, readBytes);
-    for (const file of renderListingsFrom(source, Object.values(articles))) {
+    for (const file of listingPages(source, Object.values(articles))) {
       let text = file.html;
       if (text.includes(INCLUDE_MARK)) text = await stitch(text, file.rel);
       if (plugins) text = withPlugins(() => plugins.transform(file.rel, text));
-      listed.set(file.rel, withAlertsScript(Buffer.from(text, "utf8")));
+      await generated(file.rel, withAlertsScript(Buffer.from(text, "utf8")));
     }
   }
   if (plugins) {
@@ -223,27 +266,26 @@ export async function buildIncremental(
         );
       }
       const body = Buffer.from(file.body);
-      listed.set(file.path, isHtml(file.path) ? withAlertsScript(body) : body);
+      await generated(file.path, isHtml(file.path) ? withAlertsScript(body) : body);
     }
   }
-  if (!listed.has(ALERTS_SCRIPT_PATH)) listed.set(ALERTS_SCRIPT_PATH, alertsScriptBytes());
+  if (!paths.has(ALERTS_SCRIPT_PATH) && !listed.has(ALERTS_SCRIPT_PATH))
+    await generated(ALERTS_SCRIPT_PATH, alertsScriptBytes());
   for (const key of previous.index.listings) {
-    if (listed.has(key) || rebuilt.has(key)) continue;
+    if (listed.has(key) || pages.has(key)) continue;
     if (paths.has(key) && isPublicPath(key)) await rebuild(key, false);
     else delete files[key];
-  }
-  for (const [key, out] of listed) {
-    files[key] = sha256(out);
   }
 
   const manifest = manifestFrom(new Map(Object.entries(files)));
   const diff = diffManifests(previous.manifest, manifest);
   const outputs = new Map<string, Buffer>();
-  for (const key of diff.changed) {
-    const out = listed.get(key) ?? rebuilt.get(key);
-    if (!out) throw new Error(`No built bytes for ${key}`);
-    outputs.set(key, out);
-  }
+  if (!options.emit)
+    for (const key of diff.changed) {
+      const out = rebuilt.get(key);
+      if (!out) throw new Error(`No built bytes for ${key}`);
+      outputs.set(key, out);
+    }
   const index: BuildIndex = {
     version: 1,
     includes,
@@ -277,7 +319,9 @@ export async function buildIncremental(
       html.includes(INCLUDE_MARK) ? include.stitch(html, path) : html;
     for (;;) {
       try {
-        const files = withPlugins(() => run.finish({ changed, prepare }));
+        const files = withPlugins(() =>
+          run.finish({ changed: options.previous ? changed : undefined, prepare })
+        );
         if (wanted.size === 0) return files;
       } catch (error) {
         if (wanted.size === 0) throw error;
@@ -334,7 +378,8 @@ class NeedFragment extends Error {
 function lazyStitcher(
   fragments: Map<string, string>,
   paths: ReadonlySet<string>,
-  read: (path: string) => Promise<Buffer | null>
+  read: (path: string) => Promise<Buffer | null>,
+  cachedBytes: number
 ): (text: string, page: string) => Promise<string> {
   const reader: IncludeReader = (virtual, where) => {
     const text = fragments.get(virtual);
@@ -342,8 +387,15 @@ function lazyStitcher(
     if (paths.has(virtual.slice(1))) throw new NeedFragment(virtual);
     throw new SiteBuildError("missing-include", `Missing include "${virtual}" (from ${where})`);
   };
-  const stitcher = createStitcherWith(reader);
+  let stitcher = createStitcherWith(reader);
   return async (text, page) => {
+    // Finish a page with its dependencies, then release both raw and expanded
+    // fragments together. A later page can fetch them again on demand.
+    if (cachedBytes > FRAGMENT_CACHE_BYTES) {
+      fragments.clear();
+      stitcher = createStitcherWith(reader);
+      cachedBytes = 0;
+    }
     for (;;) {
       try {
         return stitcher.stitch(text, page);
@@ -356,6 +408,7 @@ function lazyStitcher(
             `Missing include "${error.virtual}" (from ${page})`
           );
         }
+        cachedBytes += body.length;
         fragments.set(error.virtual, body.toString("utf8"));
       }
     }

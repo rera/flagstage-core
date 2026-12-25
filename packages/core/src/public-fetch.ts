@@ -75,6 +75,11 @@ export type PublicFetchOptions = {
 
 /** What one call to a public fetch may narrow for itself. */
 export type PublicRequest = {
+  /** Select a streaming consumer from the headers. Return false to discard the response. Both options return an empty body. */
+  stream?: (
+    contentType: string,
+    status: number
+  ) => ((body: AsyncIterable<Uint8Array>) => Promise<void>) | undefined | false;
   /**
    * The most to read for a response with this content type. It is applied from
    * the headers, so a body over the limit is refused before any of it is read.
@@ -113,34 +118,61 @@ function megabytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
 }
 
+// A cloned response shares its source. Cancellation closes our branch
+// immediately, but its promise can wait indefinitely for the other reader.
+function discard(body: ReadableStream | ReadableStreamDefaultReader<Uint8Array> | null) {
+  void body?.cancel().catch(() => undefined);
+}
+
 async function responseBody(
   response: Response,
   limit: number,
-  truncate: boolean
+  truncate: boolean,
+  sink?: ((body: AsyncIterable<Uint8Array>) => Promise<void>) | false
 ): Promise<Uint8Array> {
   const tooLarge = () => new PublicFetchTooLarge(limit);
   const length = response.headers.get("content-length");
   if (!truncate && length && /^\d+$/.test(length) && Number(length) > limit) {
-    await response.body?.cancel().catch(() => undefined);
+    discard(response.body);
     throw tooLarge();
   }
   if (!response.body) return new Uint8Array();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  const reader = response.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (total + value.byteLength > limit) {
-      await reader.cancel();
-      if (!truncate) throw tooLarge();
-      chunks.push(value.subarray(0, limit - total));
-      total = limit;
-      break;
-    }
-    total += value.byteLength;
-    chunks.push(value);
+
+  if (sink === false) {
+    discard(response.body);
+    return new Uint8Array();
   }
+  const reader = response.body.getReader();
+  let total = 0;
+  async function* limited() {
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        if (total + value.length > limit) {
+          if (!truncate) throw tooLarge();
+          const tail = value.subarray(0, limit - total);
+          total = limit;
+          yield tail;
+          return;
+        }
+        total += value.length;
+        yield value;
+      }
+    } finally {
+      discard(reader);
+    }
+  }
+  if (sink) {
+    try {
+      await sink(limited());
+    } finally {
+      discard(reader);
+    }
+    return new Uint8Array();
+  }
+  const chunks: Uint8Array[] = [];
+  for await (const chunk of limited()) chunks.push(chunk);
   const body = new Uint8Array(total);
   let offset = 0;
   for (const chunk of chunks) {
@@ -267,10 +299,15 @@ export function pinnedFetch(
             headers.delete("content-length");
           }
           resolve(
-            new Response(Readable.toWeb(body) as unknown as ReadableStream<Uint8Array>, {
-              status,
-              headers
-            })
+            new Response(
+              Readable.toWeb(body, {
+                strategy: { highWaterMark: 1 }
+              }) as unknown as ReadableStream<Uint8Array>,
+              {
+                status,
+                headers
+              }
+            )
           );
         } catch (error) {
           incoming.destroy();
@@ -332,16 +369,24 @@ export function publicFetch(
       );
       const location = response.headers.get("location");
       if (response.status >= 300 && response.status < 400 && location) {
-        await response.body?.cancel().catch(() => undefined);
+        discard(response.body);
         if (hop >= MAX_REDIRECTS) throw new Error(`${start} redirected too many times.`);
         url = new URL(location, url);
         continue;
       }
       const contentType = response.headers.get("content-type") ?? "";
-      const limit = Math.min(ceiling, request.maxBytes?.(contentType) ?? ceiling);
+      let limit: number;
+      let sink: ReturnType<NonNullable<PublicRequest["stream"]>>;
+      try {
+        limit = Math.min(ceiling, request.maxBytes?.(contentType) ?? ceiling);
+        sink = request.stream?.(contentType, response.status);
+      } catch (error) {
+        discard(response.body);
+        throw error;
+      }
       return {
         status: response.status,
-        body: await responseBody(response, limit, request.truncate === true),
+        body: await responseBody(response, limit, request.truncate === true, sink),
         contentType,
         url: url.toString()
       };

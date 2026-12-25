@@ -15,6 +15,20 @@ const resolve = async (host: string) => [
 ];
 
 describe("public fetch options", () => {
+  it("can discard a response while another reader still holds a clone", async () => {
+    const response = new Response("missing", { status: 404 });
+    const clone = response.clone();
+    const read = publicFetch({ resolve, fetch: async () => response });
+    try {
+      const result = await read("https://example.org/missing", { stream: () => false });
+      expect(result.status).toBe(404);
+      expect(result.body.byteLength).toBe(0);
+      expect(response.bodyUsed).toBe(true);
+    } finally {
+      await clone.body?.cancel();
+    }
+  });
+
   it("sends the given accept and user agent, and reports the address after redirects", async () => {
     const seen: Array<{ url: string; init: RequestInit }> = [];
     const fetch = async (url: string, init: RequestInit) => {
@@ -382,4 +396,27 @@ describe("a limit chosen per response", () => {
     controller.abort();
     expect(seen?.aborted).toBe(true);
   });
+});
+
+it("cancels the download when selecting its consumer fails", async () => {
+  let closed = false;
+  const read = publicFetch({
+    resolve,
+    fetch: async () =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            closed = true;
+          }
+        })
+      )
+  });
+  await expect(
+    read("https://example.com/", {
+      stream() {
+        throw new Error("rejected");
+      }
+    })
+  ).rejects.toThrow("rejected");
+  expect(closed).toBe(true);
 });

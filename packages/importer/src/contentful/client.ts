@@ -254,10 +254,12 @@ export class CdaClient {
 
   /**
    * Entries of one content type, up to `max`, with linked entries and assets
-   * in `includes`. All locales are returned.
+   * in `includes`. All locales are returned. With onPage, deliver each page
+   * to the consumer instead of accumulating results.
    */
   async entries(
-    params: PageParams & { max: number | null; pageSize?: number; pagination: "cursor" | "skip" }
+    params: PageParams & { max: number | null; pageSize?: number; pagination: "cursor" | "skip" },
+    onPage?: (page: EntriesResult) => Promise<void>
   ): Promise<EntriesResult> {
     const result: EntriesResult = { entries: [], linked: [], assets: [], unresolved: [] };
     const seenEntries = new Set<string>();
@@ -268,7 +270,7 @@ export class CdaClient {
     let cursor: string | undefined;
     let useCursor = params.pagination === "cursor";
     for (;;) {
-      const remaining = params.max === null ? pageSize : params.max - result.entries.length;
+      const remaining = params.max === null ? pageSize : params.max - seenEntries.size;
       if (remaining <= 0) break;
       const limit = Math.max(1, Math.min(pageSize, remaining));
       const query: Query = {
@@ -323,6 +325,13 @@ export class CdaClient {
         if (details?.id && details.linkType) {
           result.unresolved.push({ linkType: details.linkType, id: details.id });
         }
+      }
+      if (onPage) {
+        await onPage({ ...result });
+        result.entries = [];
+        result.linked = [];
+        result.assets = [];
+        result.unresolved = [];
       }
       if (useCursor) {
         const next = body.pages?.next;
@@ -389,13 +398,22 @@ export class CdaClient {
 
   /**
    * One Sync API stream. Pass `token` for a delta. Otherwise the first request
-   * is an initial sync with `params`. Returns the next sync token to save.
+   * is an initial sync with `params`. Returns the next sync token to save. When
+   * onPage is supplied, only the token is retained across pages.
    */
-  async sync(input: {
-    token?: string;
-    params?: { type: "Entry" | "Asset" | "Deletion"; contentType?: string };
-    pageSize?: number;
-  }): Promise<{
+  async sync(
+    input: {
+      token?: string;
+      params?: { type: "Entry" | "Asset" | "Deletion"; contentType?: string };
+      pageSize?: number;
+    },
+    onPage?: (page: {
+      entries: Entry[];
+      assets: Asset[];
+      deletedEntries: string[];
+      deletedAssets: string[];
+    }) => Promise<void>
+  ): Promise<{
     entries: Entry[];
     assets: Asset[];
     deletedEntries: string[];
@@ -425,6 +443,13 @@ export class CdaClient {
         else if (kind === "Asset") out.assets.push(item as Asset);
         else if (kind === "DeletedEntry") out.deletedEntries.push(syncId(item));
         else if (kind === "DeletedAsset") out.deletedAssets.push(syncId(item));
+      }
+      if (onPage) {
+        await onPage({ ...out });
+        out.entries = [];
+        out.assets = [];
+        out.deletedEntries = [];
+        out.deletedAssets = [];
       }
       if (body.nextPageUrl) {
         target = this.rebase(body.nextPageUrl);
