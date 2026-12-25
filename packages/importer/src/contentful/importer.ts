@@ -1,5 +1,10 @@
 import { writeStream } from "@flagstage/storage";
-import { hydrateCaptured, needsRewrite, captureFileKey, normalizeCapturePrefix } from "../capture";
+import {
+  hydrateCaptured,
+  ANALYSIS_BYTES,
+  captureFileKey,
+  normalizeCapturePrefix
+} from "../capture";
 import { crawlSite, storagePath } from "../crawl";
 import type { Importer, ImportOptions } from "../interface";
 import { originOf } from "../site-url";
@@ -277,6 +282,10 @@ async function runContentful(
     fieldTypes
   );
 
+  const capturePrefix = options.store
+    ? normalizeCapturePrefix(options.capturePrefix ?? `imports/${options.siteId}/contentful/`)
+    : undefined;
+  let remaining = ANALYSIS_BYTES;
   const files: CapturedFile[] = [];
   const pagePaths: Record<string, string> = {};
   const unbound = new Map<string, { type: string; path: string; pages: number }>();
@@ -300,9 +309,19 @@ async function runContentful(
           seen.pages += 1;
           unbound.set(key, seen);
         }
+        const output = storagePath(path);
+        let body = ENCODER.encode(html);
+        if (options.store && capturePrefix && body.length > remaining) {
+          await options.store.put(
+            captureFileKey(capturePrefix, output),
+            body,
+            "text/html; charset=utf-8"
+          );
+          body = new Uint8Array();
+        } else remaining -= body.length;
         files.push({
-          path: storagePath(path),
-          body: ENCODER.encode(html),
+          path: output,
+          body,
           contentType: "text/html; charset=utf-8",
           source: entrySource(entry)
         });
@@ -363,9 +382,6 @@ async function runContentful(
   });
 
   const assetBudget = Math.max(0, options.caps.maxAssets - templates.crawl.assets.length);
-  const capturePrefix = options.store
-    ? normalizeCapturePrefix(options.capturePrefix ?? `imports/${options.siteId}/contentful/`)
-    : undefined;
   const rehosted = await assets.download(fetchPage, {
     maxAssets: assetBudget,
     stream: options.store
@@ -623,7 +639,7 @@ async function resolveTemplates(input: {
       if (crawl.assets.some((asset) => asset.path === item.path)) continue;
 
       const ref = await options.previous?.ref?.(item.path);
-      if (ref?.hash && !needsRewrite(item.path, ref.size)) {
+      if (ref?.hash && options.store) {
         carried.push({
           ...item,
           body: new Uint8Array(),
@@ -639,11 +655,13 @@ async function resolveTemplates(input: {
   crawl = { ...crawl, assets: crawl.assets.filter((file) => !isFrameworkBundlePath(file.path)) };
   let runtimeRemoved = 0;
   const crawled = new Map(
-    crawl.pages.map((file) => {
-      const stripped = stripClientRuntime(TEXT.decode(file.body));
-      runtimeRemoved += stripped.removed;
-      return [file.path, stripped.html];
-    })
+    crawl.pages
+      .filter((file) => !file.stored)
+      .map((file) => {
+        const stripped = stripClientRuntime(TEXT.decode(file.body));
+        runtimeRemoved += stripped.removed;
+        return [file.path, stripped.html];
+      })
   );
 
   for (const item of wanted) {

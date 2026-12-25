@@ -1,8 +1,10 @@
+import { streamAsset } from "./stream-asset";
 import { createHash } from "node:crypto";
 
 import { ASSET_MAP_PATH, PLUGINS_PATH, isHtmlPath } from "@flagstage/plugins";
 import {
   buildIncremental,
+  BASELINE_PARTS_PREFIX,
   diffManifests,
   reviewSnapshot,
   type BuildDiff,
@@ -136,24 +138,10 @@ export async function materializeOutput(input: {
         const object = await source.get(path);
         return object ? Buffer.from(object.body) : null;
       },
-      passthrough: async (path) => {
-        // Only editable text can have include directives. Binary assets already
-        // have the exact output bytes in the source pool.
+      streamAsset: async (path, expand) => {
         const ref = source.refs.get(path);
-        if (
-          isHtmlKey(path) ||
-          ((ref?.size ?? 0) < 5 * 1024 * 1024 &&
-            /\.(css|js|mjs|txt|xml|svg|json|shtml)$/i.test(path))
-        )
-          return;
-        if (!ref?.hash) return;
-        if (!stored.has(ref.hash)) {
-          await input.store.copy(ref.key, blobKey(pool, ref.hash), {
-            contentType: "application/octet-stream"
-          });
-          stored.add(ref.hash);
-        }
-        return ref.hash;
+        if (isHtmlKey(path) || !ref?.hash) return;
+        return streamAsset(input.store, pool, { ...ref, hash: ref.hash }, expand);
       },
       emit: async (key, body) => {
         processed.add(key);
@@ -449,6 +437,7 @@ export async function reviewStoredPublish(input: {
     mode: input.mode,
     diff,
     driftPages: pages,
+    baselineParts: [...source.refs.keys()].filter((path) => path.startsWith(BASELINE_PARTS_PREFIX)),
     source: async (path) => {
       const object = await source.get(path);
       return object ? decoder.decode(object.body) : null;

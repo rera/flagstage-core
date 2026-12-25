@@ -34,6 +34,9 @@ import {
   type StepRunner
 } from "@flagstage/publish";
 import {
+  blobKey,
+  blobPrefix,
+  type SourceEntry,
   commitSourceDelta,
   hashBytes,
   loadSourceManifest,
@@ -55,7 +58,13 @@ import { checkTrust } from "./runner";
 import { customerReply } from "./site-tools/guard";
 import { editWithinHandLimit, type GuardedEdit } from "./site-tools/retry";
 import type { AgentRunner } from "./subprocess";
-import { selectStaged, stageFiles, workspaceSource, type WorkspaceSource } from "./workspace";
+import {
+  workspaceBudget,
+  selectStaged,
+  stageFiles,
+  workspaceSource,
+  type WorkspaceSource
+} from "./workspace";
 
 const LOCK_MS = 15 * 60 * 1000;
 
@@ -83,9 +92,12 @@ async function loadSession(
   baseId: string
 ): Promise<Map<string, Uint8Array> | "missing" | "corrupt"> {
   const prefix = sessionPrefix(siteId);
-  let items: Array<{ key: string }>;
+  let items: Array<{ key: string; size: number }>;
   try {
     items = await store.list(prefix);
+    workspaceBudget()(
+      items.filter((item) => !item.key.endsWith("/_ready")).map((item) => item.size)
+    );
   } catch {
     return "corrupt";
   }
@@ -144,6 +156,7 @@ async function loadAccountSkills(db: Database, accountId: string | undefined): P
 
 /** What an edit changed, against the snapshot it started from. */
 type Changes = {
+  references?: Map<string, SourceEntry & { key: string }>;
   upserts: Map<string, Uint8Array>;
   removals: string[];
   /** Replaces the parent's facts about the tree when set. */
@@ -171,6 +184,7 @@ async function writeSnapshot(input: {
     siteId: input.siteId,
     storagePrefix: prefix,
     parent: input.parentManifest,
+    references: input.changes.references,
     upserts: input.changes.upserts,
     removals: input.changes.removals,
     meta: input.changes.meta
@@ -223,6 +237,7 @@ function changesOf(
  * brought up to date once.
  */
 async function withBeacon(input: {
+  store: BlobStore;
   changes: Changes;
   parent: SourceManifest;
   source: WorkspaceSource;
@@ -237,6 +252,7 @@ async function withBeacon(input: {
     input.appOrigin,
     input.siteId
   );
+  const references = new Map<string, SourceEntry & { key: string }>();
   if (input.parent.meta?.analytics !== stamp) {
     const removed = new Set(input.changes.removals);
     const others = [...input.source.entries.keys()].filter(
@@ -251,11 +267,17 @@ async function withBeacon(input: {
         input.appOrigin,
         input.siteId
       ).get(path);
-      if (updated && Buffer.compare(updated, body) !== 0) upserts.set(path, updated);
+      if (updated && Buffer.compare(updated, body) !== 0) {
+        const hash = hashBytes(updated);
+        const key = blobKey(blobPrefix(input.siteId), hash);
+        await input.store.put(key, updated, "application/octet-stream");
+        references.set(path, { key, hash, size: updated.length });
+      }
     });
   }
   return {
     upserts,
+    references,
     removals: input.changes.removals,
     meta: { ...input.parent.meta, analytics: stamp }
   };
@@ -576,6 +598,7 @@ export async function postMessage(input: {
     }
     const changes = await withMoveRedirects(
       await withBeacon({
+        store: input.store,
         changes: changesOf(outcome, files, source),
         parent,
         source,
@@ -754,6 +777,7 @@ export async function approveChange(input: {
           changes: await withMoveRedirects(
             input.appOrigin
               ? await withBeacon({
+                  store: input.store,
                   changes: rebuilt,
                   parent,
                   source,

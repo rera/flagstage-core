@@ -333,6 +333,7 @@ async function readRemote<T>(
 export async function reviewSnapshot(
   options: Pick<ReviewOptions, "mode" | "driftPages" | "diff"> & {
     source: (path: string) => Promise<string | null>;
+    baselineParts?: Iterable<string>;
     output: (path: string, previous?: boolean) => Promise<string | null>;
   }
 ): Promise<PublishChecks> {
@@ -348,6 +349,11 @@ export async function reviewSnapshot(
   let missing: MissingFinding[] = [];
   if (mode === "import") {
     missing = await readRemote(equivalenceChecks(await baseline()), output);
+    for (const path of options.baselineParts ?? []) {
+      const part = parseBaseline((await source(path)) ?? "");
+      if (!part) throw new Error("Unreadable import inventory: " + path);
+      missing.push(...(await readRemote(equivalenceChecks(part), output)));
+    }
   } else if (diff) {
     const covered =
       parseCovered(await source(COVERED_PATH)) ??

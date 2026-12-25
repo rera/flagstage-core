@@ -3,6 +3,7 @@ export { checkDrift, reviewPublish, reviewSnapshot } from "./check";
 export type { DriftFinding, MissingFinding, PublishChecks, ReviewOptions } from "./check";
 export {
   BASELINE_PATH,
+  BASELINE_PARTS_PREFIX,
   COVERED_PATH,
   coverBaseline,
   coverPaths,

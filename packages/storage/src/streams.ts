@@ -1,3 +1,4 @@
+import { Readable } from "node:stream";
 import type { BlobStore, StoredStream } from "./types";
 
 // Older, third-party stores may only implement the byte API.
@@ -36,4 +37,10 @@ export async function writeStream(
 ) {
   if (store.putStream) return store.putStream(key, body, contentType);
   return store.put(key, await collect(body), contentType);
+}
+
+// Returning a Node iterator before its first read leaves the socket open.
+export async function closeStream(body: AsyncIterable<Uint8Array>) {
+  if (body instanceof Readable) body.destroy();
+  else await body[Symbol.asyncIterator]().return?.();
 }

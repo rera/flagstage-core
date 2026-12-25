@@ -29,6 +29,7 @@ export interface Baseline {
 }
 
 export const BASELINE_PATH = ".flagstage/baseline.json";
+export const BASELINE_PARTS_PREFIX = ".flagstage/baseline-parts/";
 
 /**
  * The paths from the baseline's `covered` list, on their own. The baseline

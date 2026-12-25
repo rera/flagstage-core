@@ -2,7 +2,7 @@ import { describeTransfer } from "./capture";
 import { createHash } from "node:crypto";
 
 import { ASSET_MAP_PATH, emptyAssetMap, parseAssetMap, type AssetMap } from "@flagstage/plugins";
-import { contentTypeForKey } from "@flagstage/storage";
+import { streamOf, contentTypeForKey } from "@flagstage/storage";
 
 import { isActiveContent } from "./asset-download";
 import { imageSize } from "./image-size";
@@ -495,6 +495,14 @@ export class MediaDownloads implements MediaScanner {
       this.full = true;
       return fail(this.totalReason(total));
     }
+    if (destination && !stored) {
+      stored = await describeTransfer(
+        destination.prefix + createHash("sha256").update(key).digest("hex"),
+        streamOf(response.body, contentType).body,
+        { store: destination.store, contentType }
+      );
+      if (this.bytes + size > total) return fail(this.totalReason(total));
+    }
     this.bytes += size;
     return {
       ok: true,
@@ -502,7 +510,7 @@ export class MediaDownloads implements MediaScanner {
       file: {
         ...(stored ? { stored } : {}),
         path: hostedPath(key, contentType),
-        body: response.body,
+        body: stored ? new Uint8Array() : response.body,
         contentType
       }
     };

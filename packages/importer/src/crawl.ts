@@ -1,4 +1,10 @@
-import { collect, openStream, type BlobStore, type StoredObject } from "@flagstage/storage";
+import {
+  closeStream,
+  collect,
+  openStream,
+  type BlobStore,
+  type StoredObject
+} from "@flagstage/storage";
 
 import {
   describeTransfer,
@@ -238,28 +244,48 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const transfers = new Map<string, CapturedFile>();
   const acquire = async (path: string, fetch: PageFetch, page = false) => {
     let streamed = false;
+    let sniffedHtml: Uint8Array | undefined;
     const response = await fetch(path === "/" ? origin.origin : new URL(path, origin).toString(), {
       stream: (type, status) => {
         if (!external) return;
         if (status >= 400) return false;
-        if (
-          page &&
-          !/^(image|video|audio|font)\/|^application\/(octet-stream|pdf)|^text\/css/i.test(type)
-        )
-          return;
+        if (page && type.toLowerCase().includes("html")) return;
         return async (body) => {
           const rel = storagePath(path);
           const contentType = type || "application/octet-stream";
-          const stored = await describeTransfer(captureFileKey(prefix, rel), body, {
-            store,
-            contentType
-          });
+          const head = Buffer.alloc(64);
+          let used = 0;
+          async function* sniff() {
+            for await (const chunk of body) {
+              if (used < head.length) {
+                const take = chunk.subarray(0, head.length - used);
+                head.set(take, used);
+                used += take.length;
+              }
+              yield chunk;
+            }
+          }
+          const stored = await describeTransfer(
+            captureFileKey(prefix, rel),
+            page ? sniff() : body,
+            {
+              store,
+              contentType
+            }
+          );
+          if (page && isHtml({ body: head.subarray(0, used), contentType, status })) {
+            const object = await openStream(store, stored.key);
+            if (!object) throw new Error("Missing capture " + rel);
+            sniffedHtml = await collect(object.body, 32 * 1024 * 1024);
+            return;
+          }
           if (!needsRewrite(rel, stored.size))
             transfers.set(rel, { path: rel, body: new Uint8Array(), contentType, stored });
           streamed = true;
         };
       }
     });
+    if (response && sniffedHtml) return { ...response, body: sniffedHtml };
     return streamed && response ? { ...response, streamed } : response;
   };
   if (robots.allowed("/") && !donePages.has("/")) {
@@ -326,10 +352,10 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
 
   const readPage = async (path: string) => {
     const stored = storagePath(path);
-    return (
-      (await store.get(rawPageKey(prefix, stored))) ??
-      (await store.get(captureFileKey(prefix, stored)))
-    );
+    const page =
+      (await openStream(store, rawPageKey(prefix, stored))) ??
+      (await openStream(store, captureFileKey(prefix, stored)));
+    return page && { body: await collect(page.body, 32 * 1024 * 1024) };
   };
 
   const processPage = async (path: string, depth: number) => {
@@ -388,7 +414,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     const object = await openStream(store, captureFileKey(prefix, storagePath(path)));
     if (!object) return;
     if (object.size >= REWRITE_LIMIT) {
-      await object.body[Symbol.asyncIterator]().return?.();
+      await closeStream(object.body);
       return;
     }
     input.media?.scan(TEXT.decode(await collect(object.body, REWRITE_LIMIT)), "css");
@@ -648,33 +674,30 @@ async function runJobs<T>(
 ): Promise<void> {
   let next = 0;
   let active = 0;
-  let settled = false;
+  let failure: { error: unknown } | undefined;
   await new Promise<void>((resolve, reject) => {
-    const fail = (error: unknown) => {
-      if (settled) return;
-      settled = true;
-      reject(error);
-    };
-    const succeed = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
     const launch = () => {
-      if (settled) return;
+      // Stop scheduling on failure, then drain active writes before journal
+      // flush and cleanup so no late completion can recreate a capture.
+      if (failure) {
+        if (!active) reject(failure.error);
+        return;
+      }
       while (active < concurrency && next < jobs.length) {
         const job = jobs[next];
         next += 1;
         if (job === undefined) continue;
         active += 1;
         handler(job)
-          .then(() => {
-            active -= 1;
-            launch();
+          .catch((error) => {
+            failure ??= { error };
           })
-          .catch(fail);
+          .then(() => {
+            active--;
+            launch();
+          });
       }
-      if (active === 0 && next >= jobs.length) succeed();
+      if (active === 0 && next >= jobs.length) resolve();
     };
     launch();
   });

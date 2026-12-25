@@ -142,7 +142,7 @@ export const wordpressImporter: Importer = {
     if (!input.fetchPage) throw new Error("The importer needs a page fetch.");
     const fetchPage = input.fetchPage;
     const origin = originOf(input.sourceUrl);
-    const home = await fetchPage(origin.origin);
+    const home = await fetchPage(origin.origin, { stream: () => false });
     if (!home || home.status >= 400) throw new Error("The site did not answer.");
     const discovered = await wordpressDiscovery(origin, fetchPage);
     const result = await crawlSite({

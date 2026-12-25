@@ -408,3 +408,21 @@ describe("content-addressed source", () => {
     });
   });
 });
+
+it("rejects a changed staged object before copying it into the shared pool", async () => {
+  const store = new MemoryBlobStore();
+  await store.put("capture/movie", Buffer.from("bad"));
+  await expect(
+    commitSourceTree(store, {
+      siteId: SITE,
+      storagePrefix: "draft/",
+      files: new Map(),
+      parent: null,
+      references: new Map([
+        ["movie", { key: "capture/movie", hash: hashBytes(Buffer.from("old")), size: 3 }]
+      ])
+    })
+  ).rejects.toThrow(/hash/);
+  expect(await store.list(blobPrefix(SITE))).toEqual([]);
+  expect(await readSourceManifest(store, "draft/")).toBeNull();
+});

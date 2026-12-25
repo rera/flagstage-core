@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { imageSize } from "./image-size";
 import {
   collect as collectBytes,
+  verifiedChunks,
+  streamOf,
   openStream,
   writeStream,
   type BlobStore
@@ -392,46 +394,63 @@ export function needsRewrite(path: string, size = 0) {
   return /\.(?:html?|css|xml|rss|atom|json|txt|webmanifest)$/i.test(path);
 }
 
-/** Only pages and editable text need their bytes for rewriting. */
+// Keep a bounded sample for cross-page analysis. Remaining pages and
+// editable assets are opened one at a time by the later rewrite passes.
+export const ANALYSIS_BYTES = 24 * 1024 * 1024;
 export async function hydrateCaptured(
   store: BlobStore,
   result: ImportResult
 ): Promise<ImportResult> {
-  if (!result.capturePrefix) return result;
   const prefix = result.capturePrefix;
-  const load = async (file: CapturedFile, asset = false): Promise<CapturedFile> => {
-    if (file.stored || file.body.byteLength > 0) return file;
-    if (asset) {
-      const key = captureFileKey(prefix, file.path);
-      const object = await openStream(store, key);
-      if (!object) throw new Error("Missing capture " + file.path);
-      if (needsRewrite(file.path, object.size)) {
-        return {
-          ...file,
-          contentType: object.contentType || file.contentType,
-          body: await collectBytes(object.body, REWRITE_LIMIT)
-        };
-      }
-      return {
-        ...file,
-        contentType: object.contentType || file.contentType,
-        stored: await describeTransfer(key, object.body)
-      };
+  if (!prefix) return result;
+  let remaining = ANALYSIS_BYTES;
+  const load = async (file: CapturedFile, asset: boolean): Promise<CapturedFile> => {
+    if (file.stored) return file;
+    const key = captureFileKey(prefix, file.path);
+    const inline = file.body.byteLength > 0;
+    const object = inline ? streamOf(file.body, file.contentType) : await openStream(store, key);
+    if (!object) throw new Error(`Imported file is missing from storage (${file.path}).`);
+    const contentType = object.contentType || file.contentType;
+    const editable = asset ? needsRewrite(file.path, object.size) : true;
+    if (editable && object.size >= 0 && object.size <= remaining) {
+      const body = inline ? file.body : await collectBytes(object.body, remaining);
+      remaining -= body.byteLength;
+      return { ...file, contentType, body };
     }
-    const stored = await store.get(captureFileKey(prefix, file.path));
-    if (!stored) throw new Error(`Imported file is missing from storage (${file.path}).`);
-    return {
-      path: file.path,
-      body: stored.body,
-      contentType: stored.contentType || file.contentType,
-      ...(file.source ? { source: file.source } : {})
-    };
+    const stored = await describeTransfer(
+      key,
+      object.body,
+      inline ? { store, contentType } : undefined
+    );
+    return { ...file, contentType, body: new Uint8Array(), stored };
   };
-  return {
-    ...result,
-    pages: await mapLimited(result.pages, load),
-    assets: await mapLimited(result.assets, (file) => load(file, true))
-  };
+  const pages: CapturedFile[] = [];
+  const assets: CapturedFile[] = [];
+  for (const file of result.pages) pages.push(await load(file, false));
+  for (const file of result.assets) assets.push(await load(file, true));
+  return { ...result, pages, assets };
+}
+
+export async function readCapturedText(
+  store: BlobStore,
+  file: CapturedFile
+): Promise<CapturedFile> {
+  if (!file.stored) return file;
+  const { stored, ...rest } = file;
+  return { ...rest, body: await collectBytes(verifiedChunks(store, stored), 32 * 1024 * 1024) };
+}
+
+export async function stageText(
+  destination: { store: BlobStore; prefix: string },
+  file: CapturedFile
+): Promise<CapturedFile> {
+  const { body, contentType } = file;
+  const key = captureFileKey(destination.prefix, file.path);
+  const stored = await describeTransfer(key, streamOf(body, contentType).body, {
+    store: destination.store,
+    contentType
+  });
+  return { ...file, stored, body: new Uint8Array() };
 }
 
 export async function deleteCapture(store: BlobStore, prefix: string | undefined): Promise<void> {

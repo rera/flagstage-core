@@ -9,8 +9,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { account, importRun, site, type Database } from "@flagstage/db";
 import * as fullSchema from "@flagstage/db";
-import { MemoryBlobStore } from "@flagstage/storage";
+import { reviewStoredPublish } from "@flagstage/publish";
+import { MemoryBlobStore, snapshotPrefix, openSource } from "@flagstage/storage";
 
+import { registerImporter } from "./registry";
+import { stageText } from "./capture";
 import { storeImport } from "./persist";
 import { runImport } from "./run";
 import { RunSupersededError, trackRunProgress } from "./run-progress";
@@ -373,4 +376,61 @@ describe("import progress writes", () => {
       await client.close();
     }
   });
+});
+
+it("rewrites, inventories and publishes pages outside the analysis sample", async () => {
+  const { client, db } = await database();
+  try {
+    const store = new MemoryBlobStore();
+    await addRun(db, "large", "queued");
+    const prefix = "imports/large/";
+    registerImporter({
+      id: "stored-pages",
+      label: "Stored pages",
+      detect: () => null,
+      async run() {
+        const file = await stageText(
+          { store, prefix },
+          {
+            path: "late.html",
+            ...page(
+              '<html><body>Late page<img src="https://media.example.org/p.jpg"></body></html>'
+            )
+          }
+        );
+        return {
+          capturePrefix: prefix,
+          pages: [{ path: "index.html", ...page("<html><body>Home</body></html>") }, file],
+          assets: [],
+          forms: [],
+          redirects: [],
+          stats: { pages: 2, assets: 0 },
+          report: { forms: [], plugins: [], uncertain: [], missingAssets: [], cssBackgrounds: [] }
+        };
+      }
+    });
+    const result = await runImport({
+      ...importInput(db, store, "large", async () => ({
+        status: 200,
+        contentType: "image/jpeg",
+        body: Buffer.from("image")
+      })),
+      source: "stored-pages"
+    });
+    if (!result.snapshotId) throw new Error("Missing import");
+    const storagePrefix = snapshotPrefix("site", result.snapshotId);
+    const source = await openSource(store, storagePrefix);
+    const html = new TextDecoder().decode((await source.get("late.html"))?.body);
+    expect(html).toContain("Late page");
+    expect(html).toContain("/assets/hosted/");
+    expect(
+      [...source.refs.keys()].some((key) => key.startsWith(".flagstage/baseline-parts/"))
+    ).toBe(true);
+    expect((await reviewStoredPublish({ store, storagePrefix, mode: "import" })).blocked).toBe(
+      false
+    );
+    expect(await store.list(prefix)).toEqual([]);
+  } finally {
+    await client.close();
+  }
 });

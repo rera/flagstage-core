@@ -109,6 +109,22 @@ function parseMeta(value: unknown): Record<string, string> | undefined | null {
   return meta;
 }
 
+/** Verify the actual bytes before making a reference visible. */
+export async function* verifiedChunks(store: BlobStore, ref: SourceEntry & { key: string }) {
+  const object = await openStream(store, ref.key);
+  if (!object) throw new Error("Snapshot object is missing: " + ref.key);
+  const digest = createHash("sha256");
+  let size = 0;
+  for await (const chunk of object.body) {
+    size += chunk.byteLength;
+    if (size > ref.size) throw new Error("Snapshot object does not match its size: " + ref.key);
+    digest.update(chunk);
+    yield chunk;
+  }
+  if (size !== ref.size || digest.digest("hex") !== ref.hash)
+    throw new Error("Snapshot object does not match its hash or size: " + ref.key);
+}
+
 /**
  * Store a whole source tree as a snapshot. Files the parent already lists
  * with the same bytes are not uploaded again, and a path the parent lists
@@ -143,6 +159,7 @@ export async function commitSourceDelta(
     siteId: string;
     storagePrefix: string;
     parent: SourceManifest;
+    references?: ReadonlyMap<string, SourceEntry & { key: string }>;
     upserts: ReadonlyMap<string, Uint8Array>;
     removals?: Iterable<string>;
     meta?: Record<string, string>;
@@ -203,6 +220,9 @@ async function commit(
       if (stored.has(hash) || pending.has(hash)) return;
       stored.add(hash);
       const target = blobKey(blobs, hash);
+      for await (const _chunk of verifiedChunks(store, { key, hash, size })) {
+        // Verify before copying into the shared pool.
+      }
       if (key === target) return;
       await store.copy(key, target, { contentType: "application/octet-stream" });
       uploadedBytes += size;

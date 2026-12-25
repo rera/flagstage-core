@@ -1,5 +1,7 @@
 import {
   blobKey,
+  collect,
+  openStream,
   hashBytes,
   mapLimit,
   SOURCE_CONCURRENCY,
@@ -10,11 +12,7 @@ import {
 
 import { pathMatchesGlob } from "./site-tools/html";
 
-/**
- * A site with at most this many pages is handed to the editor whole, as it
- * always was. Above it the editor starts with the pages the request names and
- * brings the rest in as it reads them.
- */
+/** Sites under both the page threshold and the byte budget start fully loaded. */
 export const FULL_WORKSPACE_PAGES = 200;
 
 /** Most pages loaded because the request names them. */
@@ -22,6 +20,23 @@ const MENTION_LIMIT = 25;
 /** Stylesheets and scripts small enough to load up front, so a style change can find them. */
 const STYLE_FILE_LIMIT = 100;
 const STYLE_FILE_BYTES = 200_000;
+
+const FILE_LIMIT = 5 * 1024 * 1024;
+const WORKSPACE_LIMIT = 32 * 1024 * 1024;
+
+// Reserve the whole request before any parallel reads or writes start.
+export function workspaceBudget() {
+  let remaining = WORKSPACE_LIMIT;
+  return (sizes: Iterable<number>) => {
+    let total = 0;
+    for (const size of sizes) {
+      total += size;
+      if (size >= FILE_LIMIT || total > remaining)
+        throw new Error("Editor workspace limit exceeded. Select fewer or smaller files.");
+    }
+    remaining -= total;
+  };
+}
 
 /** The snapshot the editor starts from, readable one file at a time. */
 export type WorkspaceSource = {
@@ -36,12 +51,14 @@ export function workspaceSource(store: BlobStore, manifest: SourceManifest): Wor
     async read(path) {
       const entry = entries.get(path);
       if (!entry) return null;
-      const object = await store.get(blobKey(manifest.blobs, entry.hash));
+      if (entry.size >= FILE_LIMIT) throw new Error("File too large for the editor: " + path);
+      const object = await openStream(store, blobKey(manifest.blobs, entry.hash));
       if (!object) throw new Error(`Snapshot object is missing: ${path}`);
-      if (hashBytes(object.body) !== entry.hash) {
+      const body = await collect(object.body, FILE_LIMIT);
+      if (body.length !== entry.size || hashBytes(body) !== entry.hash) {
         throw new Error(`Snapshot object does not match its hash: ${path}`);
       }
-      return object.body;
+      return body;
     }
   };
 }
@@ -50,6 +67,7 @@ export async function stageFiles(
   source: WorkspaceSource,
   paths: readonly string[]
 ): Promise<Map<string, Uint8Array>> {
+  workspaceBudget()(paths.map((path) => source.entries.get(path)?.size ?? 0));
   const files = new Map<string, Uint8Array>();
   await mapLimit(paths, SOURCE_CONCURRENCY, async (path) => {
     const body = await source.read(path);
@@ -103,11 +121,13 @@ export function selectStaged(
   const sizes = [...entries.values()].map((entry) => entry.size);
   if (
     pages.length <= (options.fullBelowPages ?? FULL_WORKSPACE_PAGES) &&
-    sizes.every((size) => size < 5 * 1024 * 1024) &&
-    sizes.reduce((sum, size) => sum + size, 0) <= 32 * 1024 * 1024
+    sizes.every((size) => size < FILE_LIMIT) &&
+    sizes.reduce((sum, size) => sum + size, 0) <= WORKSPACE_LIMIT
   )
     return paths;
   const staged = new Set<string>();
+  if (entries.has("index.html")) staged.add("index.html");
+  for (const page of mentionedPages(pages, request)) staged.add(page);
   let styles = 0;
   for (const path of paths) {
     if (isCore(path)) staged.add(path);
@@ -118,9 +138,15 @@ export function selectStaged(
       }
     }
   }
-  if (entries.has("index.html")) staged.add("index.html");
-  for (const page of mentionedPages(pages, request)) staged.add(page);
-  return [...staged].sort();
+  let remaining = WORKSPACE_LIMIT;
+  return [...staged]
+    .filter((path) => {
+      const size = entries.get(path)?.size ?? 0;
+      if (size >= FILE_LIMIT || size > remaining) return false;
+      remaining -= size;
+      return true;
+    })
+    .sort();
 }
 
 function namesFor(page: string): string[] {

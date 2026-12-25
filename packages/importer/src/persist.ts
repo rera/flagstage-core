@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { and, eq, inArray } from "drizzle-orm";
 
-import { analyticsStamp, withAnalytics } from "@flagstage/analytics";
+import { isBeaconPage, analyticsStamp, withAnalytics } from "@flagstage/analytics";
 import type { Database } from "@flagstage/db";
 import { importRun, leadForm, site, siteRedirect, snapshot } from "@flagstage/db";
 import {
@@ -18,6 +18,9 @@ import {
 } from "@flagstage/publish";
 import type { PublishChecks } from "@flagstage/sitebuild";
 import {
+  hashBytes,
+  blobPrefix,
+  blobKey,
   commitSourceTree,
   livePrefix,
   readOutputFile,
@@ -26,6 +29,7 @@ import {
   type BlobStore
 } from "@flagstage/storage";
 
+import { readCapturedText } from "./capture";
 import { legacyFormPosts, type LegacyFormPost } from "./forms";
 import { RunSupersededError } from "./run-progress";
 import type { ImportResult } from "./types";
@@ -58,6 +62,22 @@ export async function storeImport(input: {
   if (input.appOrigin) {
     const enabled = sites[0]?.analyticsEnabled !== false;
     files = withAnalytics(files, enabled, input.appOrigin, input.siteId);
+    for (const file of input.result.pages) {
+      if (!file.stored || !isBeaconPage(file.path)) continue;
+      const page = await readCapturedText(input.store, file);
+      const body = withAnalytics(
+        new Map([[page.path, page.body]]),
+        enabled,
+        input.appOrigin,
+        input.siteId
+      ).get(page.path);
+      if (body && Buffer.compare(body, page.body) !== 0) {
+        const hash = hashBytes(body);
+        const key = blobKey(blobPrefix(input.siteId), hash);
+        await input.store.put(key, body, "application/octet-stream");
+        references.set(page.path, { key, hash, size: body.length });
+      }
+    }
     meta = { analytics: analyticsStamp(enabled, input.appOrigin) };
   }
   const stored = await commitSourceTree(input.store, {

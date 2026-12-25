@@ -38,6 +38,7 @@ export {
   commitSourceTree,
   ensureSourceLayout,
   forEachSourceFile,
+  verifiedChunks,
   hashBytes,
   isSafeSourcePath,
   loadSourceManifest,
@@ -54,7 +55,7 @@ export type {
   SourceFileRef,
   SourceManifest
 } from "./source";
-export { openStream, writeStream, collect, streamOf } from "./streams";
+export { closeStream, openStream, writeStream, collect, streamOf } from "./streams";
 export type { BlobStore, StorageDriver, StoredObject, StoredStream } from "./types";
 
 import type { Config } from "@flagstage/config";

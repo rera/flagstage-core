@@ -375,15 +375,18 @@ export function publicFetch(
         continue;
       }
       const contentType = response.headers.get("content-type") ?? "";
-      const limit = Math.min(ceiling, request.maxBytes?.(contentType) ?? ceiling);
+      let limit: number;
+      let sink: ReturnType<NonNullable<PublicRequest["stream"]>>;
+      try {
+        limit = Math.min(ceiling, request.maxBytes?.(contentType) ?? ceiling);
+        sink = request.stream?.(contentType, response.status);
+      } catch (error) {
+        discard(response.body);
+        throw error;
+      }
       return {
         status: response.status,
-        body: await responseBody(
-          response,
-          limit,
-          request.truncate === true,
-          request.stream?.(contentType, response.status)
-        ),
+        body: await responseBody(response, limit, request.truncate === true, sink),
         contentType,
         url: url.toString()
       };

@@ -20,7 +20,7 @@ import { buildPrompt } from "./prompt";
 import { SITE_EDIT_PLUGIN_SOURCE } from "./site-tools/plugin";
 import { startSiteToolServer } from "./site-tools/server";
 import type { ToolCallRecord } from "./site-tools/run";
-import { pathsForTool, type WorkspaceSource } from "./workspace";
+import { workspaceBudget, pathsForTool, type WorkspaceSource } from "./workspace";
 
 export interface AgentRunner {
   readonly name: "subprocess";
@@ -84,6 +84,8 @@ export async function runSubprocessEdit(input: {
   const dir = mkdtempSync(join(tmpdir(), "flagstage-turn-"));
   let tools: Awaited<ReturnType<typeof startSiteToolServer>> | undefined;
   try {
+    const reserve = workspaceBudget();
+    reserve(Array.from(input.files.values(), (body) => body.byteLength));
     const loaded = new Set<string>();
     for (const [path, body] of input.files) {
       const full = join(dir, path);
@@ -133,9 +135,12 @@ export async function runSubprocessEdit(input: {
             const wanted = pathsForTool(name, toolInput, source.entries).filter(
               (path) => !loaded.has(path)
             );
+            reserve(wanted.map((path) => source.entries.get(path)?.size ?? 0));
             await mapLimit(wanted, SOURCE_CONCURRENCY, async (path) => {
               const body = await source.read(path);
               if (!body) return;
+              if (body.length !== source.entries.get(path)?.size)
+                throw new Error("Unexpected file size");
               const full = join(dir, path);
               mkdirSync(dirname(full), { recursive: true });
               writeFileSync(full, body);

@@ -1,5 +1,5 @@
 import type { CapturedFile, PageFetch } from "./types";
-import { MAX_PUBLIC_FETCH_BYTES } from "./public-fetch";
+import { MAX_PUBLIC_FETCH_BYTES, PublicFetchTooLarge } from "./public-fetch";
 
 export type AssetRequest = {
   id: string;
@@ -63,13 +63,23 @@ export async function downloadAssets(
         try {
           let streamed = false;
           const response = await fetchPage(request.url, {
+            maxBytes: () => MAX_PUBLIC_FETCH_BYTES,
             stream: (type, status) => {
               const save = options.stream;
               if (!save) return;
               if (status < 200 || status >= 300 || isActiveContent(request.contentType || type))
                 return false;
               return async (body) => {
-                await save(request.path, request.contentType || type, body);
+                async function* limited() {
+                  let size = 0;
+                  for await (const chunk of body) {
+                    size += chunk.length;
+                    if (size > MAX_PUBLIC_FETCH_BYTES)
+                      throw new PublicFetchTooLarge(MAX_PUBLIC_FETCH_BYTES);
+                    yield chunk;
+                  }
+                }
+                await save(request.path, request.contentType || type, limited());
                 streamed = true;
               };
             }
@@ -102,8 +112,14 @@ export async function downloadAssets(
             contentType
           };
           files.push(!streamed && options.save ? await options.save(file) : file);
-        } catch {
-          notes.push({ id: request.id, reason: "The file did not download." });
+        } catch (error) {
+          notes.push({
+            id: request.id,
+            reason:
+              error instanceof PublicFetchTooLarge
+                ? "The file is larger than the 32 MB asset limit."
+                : "The file did not download."
+          });
           missing.push(`/${request.path}`);
         }
       }

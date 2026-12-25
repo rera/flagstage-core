@@ -7,6 +7,7 @@ import { getImporterSettings } from "@flagstage/core";
 import type { Database } from "@flagstage/db";
 import { importRun, site, snapshot } from "@flagstage/db";
 import { ensurePlugins, sharpEncoder } from "@flagstage/publish";
+import { serializeBaselineParts, BASELINE_PARTS_PREFIX } from "@flagstage/sitebuild";
 import {
   DISCOVERY_PATH,
   IMAGES_PLUGIN_ID,
@@ -21,7 +22,13 @@ import { importPrefix, openStream, openSource, type BlobStore } from "@flagstage
 import { addInventoryBaseline, inventoryOriginals, type OriginalInventory } from "./baseline";
 import { rehostAssets, type RehostOutcome } from "./assets";
 import { readImportCaps, type CapOverrides } from "./caps";
-import { describeTransfer, deleteCapture, hydrateCaptured } from "./capture";
+import {
+  describeTransfer,
+  deleteCapture,
+  hydrateCaptured,
+  readCapturedText,
+  stageText
+} from "./capture";
 import { discoverForImport } from "./discovery";
 import { explainUncertainBlocks } from "./explain";
 import { extractSharedBlocks } from "./extract";
@@ -466,7 +473,11 @@ export async function runImport(input: {
     );
     await downloads.close();
     const assetMap = rehosted.map;
-    const stages = new Stages(rehosted.result);
+    const deferred = rehosted.result.pages.filter((file) => file.stored);
+    const stages = new Stages({
+      ...rehosted.result,
+      pages: rehosted.result.pages.filter((file) => !file.stored)
+    });
     rehosted = undefined;
     // The baseline compares the finished site with the pages as they were
     // here, so what it needs of them is kept in place of the pages.
@@ -516,6 +527,44 @@ export async function runImport(input: {
         inventory
       );
     });
+    // Keep the cross-page analysis bounded. Apply page-local rewrites and
+    // inventory every remaining page directly from its captured object.
+    if (deferred.length)
+      await stages.advance(async (result) => {
+        const shared = result.pages.filter(
+          (file) => file.path === PLUGINS_PATH || file.path.startsWith("_inc/")
+        );
+        const pages = [...result.pages];
+        const paths = new Set(pages.map((file) => file.path));
+        for (const file of deferred) {
+          if (paths.has(file.path)) throw new Error("Duplicate imported path: " + file.path);
+          if (!/\.html?$/i.test(file.path) || file.path.startsWith(".flagstage/")) {
+            pages.push(file);
+            continue;
+          }
+          const page = await readCapturedText(input.store, file);
+          const inventory = inventoryOriginals([page]);
+          if (inventory.length)
+            pages.push(
+              await stageText(mediaOptions.destination, {
+                path: BASELINE_PARTS_PREFIX + pages.length + ".json",
+                contentType: "application/json",
+                body: serializeBaselineParts(inventory, [])
+              })
+            );
+          const rewritten = runHtmlSteps(
+            { ...result, pages: [page, ...shared] },
+            { sourceUrl: input.sourceUrl, assets: assetMap, canMakeVariants },
+            IMPORT_HTML_STEPS
+          ).pages[0];
+          pages.push(
+            rewritten && rewritten !== page
+              ? await stageText(mediaOptions.destination, rewritten)
+              : file
+          );
+        }
+        return { ...result, pages };
+      });
     await progress.confirm();
     const finishedCapture = stages.read((finished) => finished.capturePrefix);
     const stored = await storeImport({

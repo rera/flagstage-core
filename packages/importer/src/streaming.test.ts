@@ -105,3 +105,28 @@ it("resumes with editable stylesheets and references to stored media", async () 
   expect(result.assets[1]?.body.length).toBe(0);
   expect(result.assets[1]?.stored?.size).toBe(6 * MiB);
 });
+
+it("bounds the combined retained page and stylesheet bytes during resume", async () => {
+  const store = new MemoryBlobStore();
+  const chunk = Buffer.alloc(2 * MiB, 65);
+  const files = Array.from({ length: 32 }, (_, i) => ({
+    path: i + (i < 16 ? ".html" : ".css"),
+    body: new Uint8Array(),
+    contentType: "text/plain"
+  }));
+  for (const file of files) await store.put(captureFileKey(prefix, file.path), chunk);
+  const result = await hydrateCaptured(store, {
+    capturePrefix: prefix,
+    pages: files.slice(0, 16),
+    assets: files.slice(16),
+    forms: [],
+    redirects: [],
+    stats: { pages: 16, assets: 16 },
+    report: { forms: [], plugins: [], cssBackgrounds: [], missingAssets: [], uncertain: [] }
+  });
+  const all = [...result.pages, ...result.assets];
+  expect(all.reduce((sum, file) => sum + file.body.length, 0)).toBeLessThanOrEqual(24 * MiB);
+  expect(all.reduce((sum, file) => sum + (file.stored?.size ?? file.body.length), 0)).toBe(
+    64 * MiB
+  );
+});

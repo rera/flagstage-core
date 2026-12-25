@@ -1,5 +1,5 @@
-import { Readable } from "node:stream";
-import { collect } from "@flagstage/storage";
+import { Readable, addAbortSignal } from "node:stream";
+import { closeStream, collect, type StoredStream } from "@flagstage/storage";
 import {
   EDGE_FILE,
   edgeHeaders,
@@ -11,8 +11,10 @@ import type { BlobStore } from "@flagstage/storage";
 
 import { servePublicFile } from "./public-file";
 
-function webBody(body: AsyncIterable<Uint8Array>) {
-  return Readable.toWeb(Readable.from(body, { objectMode: false }), {
+function webBody(body: AsyncIterable<Uint8Array>, signal: AbortSignal) {
+  const stream = body instanceof Readable ? body : Readable.from(body, { objectMode: false });
+  addAbortSignal(signal, stream);
+  return Readable.toWeb(stream, {
     strategy: { highWaterMark: 1 }
   }) as ReadableStream<Uint8Array>;
 }
@@ -88,11 +90,28 @@ export async function servePreview(input: {
   };
   const respond = (body: BodyInit | null, status: number, type: string) =>
     new Response(body, { status, headers: { "content-type": type, ...extra } });
+  const sendFile = async (file: StoredStream, status: number) => {
+    if (input.request.method === "HEAD" || input.request.signal.aborted) {
+      await closeStream(file.body);
+      return respond(null, status, file.contentType);
+    }
+    const body = webBody(file.body, input.request.signal);
+    try {
+      return respond(body, status, file.contentType);
+    } catch (error) {
+      await body.cancel();
+      throw error;
+    }
+  };
   const failed = async (status: 404 | 410, fallback: string) => {
     const page = await servePublicFile(input.store, input.storagePrefix, `/${status}.html`);
     return page
-      ? respond(webBody(page.body), status, page.contentType)
-      : respond(fallback, status, "text/plain; charset=utf-8");
+      ? sendFile(page, status)
+      : respond(
+          input.request.method === "HEAD" ? null : fallback,
+          status,
+          "text/plain; charset=utf-8"
+        );
   };
   let requestPath = input.requestPath;
   const action = rules.length > 0 ? resolveEdge(rules, requestPath, url.searchParams) : null;
@@ -108,5 +127,5 @@ export async function servePreview(input: {
   if (action?.type === "rewrite") requestPath = action.path;
   const object = await servePublicFile(input.store, input.storagePrefix, requestPath);
   if (!object) return failed(404, "Not found");
-  return respond(webBody(object.body), 200, object.contentType);
+  return sendFile(object, 200);
 }

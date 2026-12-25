@@ -8,6 +8,7 @@ import {
   type AssetMap
 } from "@flagstage/plugins";
 
+import { readCapturedText, stageText, needsRewrite } from "./capture";
 import { imageSize } from "./image-size";
 import type { PreviousSource } from "./interface";
 import {
@@ -29,6 +30,7 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const encoder = new TextEncoder();
 
 export type RehostOptions = {
+  destination?: { store: import("@flagstage/storage").BlobStore; prefix: string };
   /** The imported site's address. Crawled images keep the address they had on it. */
   sourceUrl?: string;
   /** Hosts whose files are all copied into the site, as the site's settings name them. */
@@ -147,10 +149,20 @@ export async function rehostAssets(
     return linked.has(new URL(found.key).host) ? null : found;
   };
 
+  const destination = options.destination;
+  const pageSet = new Set(result.pages);
+  const editable = async (file: CapturedFile) =>
+    file.stored &&
+    destination &&
+    !file.path.startsWith(".flagstage/") &&
+    (needsRewrite(file.path, file.stored.size) ||
+      (/\.html?$/i.test(file.path) && pageSet.has(file)))
+      ? readCapturedText(destination.store, file)
+      : file;
   const wanted = new Set<string>();
   const pattern = media.hosts.size > 0 ? urlPattern([...media.hosts]) : null;
   for (const file of [...result.pages, ...result.assets]) {
-    const text = textOf(file);
+    const text = textOf(await editable(file));
     if (text === null) continue;
     for (const match of pattern ? text.matchAll(pattern) : []) {
       const found = addressOf(trimMatch(match[0]).replaceAll("&amp;", "&"));
@@ -227,8 +239,23 @@ export async function rehostAssets(
     return next === text ? file : { ...file, body: encoder.encode(next) };
   };
 
-  const pages = result.pages.map(rewriteFile);
-  const assets = [...result.assets.map(rewriteFile), ...stored.values()];
+  async function rewriteFiles(files: CapturedFile[]) {
+    const out: CapturedFile[] = [];
+    for (const file of files) {
+      const loaded = await editable(file);
+      const next = rewriteFile(loaded);
+      out.push(
+        loaded === file
+          ? next
+          : next === loaded || !destination
+            ? file
+            : await stageText(destination, next)
+      );
+    }
+    return out;
+  }
+  const pages = await rewriteFiles(result.pages);
+  const assets = [...(await rewriteFiles(result.assets)), ...stored.values()];
 
   const map = emptyAssetMap();
   const present = new Set(assets.map((file) => `/${file.path}`));

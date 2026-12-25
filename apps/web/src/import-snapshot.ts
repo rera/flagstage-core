@@ -23,7 +23,11 @@ export async function readSnapshotImport(
   await mapLimit(flagPagePaths(report), 4, async (path) => {
     labels.set(path, pageLabel(path, await readText(source, path)));
   });
-  return readImportSummary({ stats, report, drift, skill, baseline, siteId, labels });
+  const summary = readImportSummary({ stats, report, drift, skill, baseline, siteId, labels });
+  const additional = [...source.refs.keys()].filter((path) =>
+    path.startsWith(".flagstage/baseline-parts/")
+  ).length;
+  return baseline && additional ? { ...summary, pages: summary.pages + additional } : summary;
 }
 
 async function readText(source: OpenSource, path: string): Promise<string | null> {

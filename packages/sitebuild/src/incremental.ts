@@ -13,6 +13,7 @@ import { createStitcherWith, listIncludes, type IncludeReader } from "./stitch";
 import type { BuildDiff, BuildIndex, BuildManifest, BuildSiteOptions } from "./types";
 import { PRIVATE_DIRECTORIES, pluginBuildFor, withPlugins } from "./build";
 
+const FRAGMENT_CACHE_BYTES = 8 * 1024 * 1024;
 const INCLUDE_MARK = "<!--#include";
 const LISTINGS_PATH = ".flagstage/listings.json";
 const DEFAULT_TEMPLATE = "_templates/listing.html";
@@ -21,7 +22,10 @@ const PRIVATE = new Set<string>(PRIVATE_DIRECTORIES);
 export interface IncrementalOptions {
   /** Omit previous for a first build. An output sink stores each page as it finishes. */
   emit?: (key: string, body: Buffer) => Promise<string>;
-  passthrough?: (key: string) => Promise<string | undefined>;
+  streamAsset?: (
+    key: string,
+    expand: (directive: string) => Promise<string>
+  ) => Promise<string | undefined>;
   previous?: { manifest: BuildManifest; index: BuildIndex };
   /** Source paths that are new, or whose bytes differ from the source the previous build read. */
   changed: readonly string[];
@@ -137,7 +141,7 @@ export async function buildIncremental(
   const files = { ...previous.manifest.files };
   const rebuilt = new Map<string, Buffer>();
 
-  const stitch = lazyStitcher(fragments, paths, readBytes);
+  let fragmentBytes = 0;
 
   const changedFragments = new Set<string>();
   for (const path of [...options.changed, ...options.removed]) {
@@ -151,7 +155,10 @@ export async function buildIncremental(
     const body = await readBytes(path);
     if (!body) continue;
     const text = body.toString("utf8");
-    fragments.set(`/${path}`, text);
+    if (fragmentBytes + body.length <= FRAGMENT_CACHE_BYTES) {
+      fragments.set(`/${path}`, text);
+      fragmentBytes += body.length;
+    }
     if (!text.includes(INCLUDE_MARK)) {
       delete nested[`/${path}`];
       continue;
@@ -164,6 +171,7 @@ export async function buildIncremental(
     }
   }
 
+  const stitch = lazyStitcher(fragments, paths, readBytes, fragmentBytes);
   const stale = reaching(changedFragments, nested);
   const pages = new Set<string>();
   for (const path of options.changed) if (isPublicPath(path)) pages.add(path);
@@ -190,10 +198,15 @@ export async function buildIncremental(
   async function rebuild(rel: string, indexed = true): Promise<void> {
     if (!paths.has(rel)) return;
 
-    const existing = await options.passthrough?.(rel);
+    const dependencies = new Set<string>();
+    const existing = await options.streamAsset?.(rel, async (directive) => {
+      for (const virtual of listIncludes(directive, rel)) dependencies.add(virtual);
+      return stitch(directive, rel);
+    });
     if (existing) {
       files[rel] = existing;
-      delete includes[rel];
+      if (dependencies.size) includes[rel] = [...dependencies];
+      else delete includes[rel];
       return;
     }
     const body = await readBytes(rel);
@@ -365,7 +378,8 @@ class NeedFragment extends Error {
 function lazyStitcher(
   fragments: Map<string, string>,
   paths: ReadonlySet<string>,
-  read: (path: string) => Promise<Buffer | null>
+  read: (path: string) => Promise<Buffer | null>,
+  cachedBytes: number
 ): (text: string, page: string) => Promise<string> {
   const reader: IncludeReader = (virtual, where) => {
     const text = fragments.get(virtual);
@@ -373,8 +387,15 @@ function lazyStitcher(
     if (paths.has(virtual.slice(1))) throw new NeedFragment(virtual);
     throw new SiteBuildError("missing-include", `Missing include "${virtual}" (from ${where})`);
   };
-  const stitcher = createStitcherWith(reader);
+  let stitcher = createStitcherWith(reader);
   return async (text, page) => {
+    // Finish a page with its dependencies, then release both raw and expanded
+    // fragments together. A later page can fetch them again on demand.
+    if (cachedBytes > FRAGMENT_CACHE_BYTES) {
+      fragments.clear();
+      stitcher = createStitcherWith(reader);
+      cachedBytes = 0;
+    }
     for (;;) {
       try {
         return stitcher.stitch(text, page);
@@ -387,6 +408,7 @@ function lazyStitcher(
             `Missing include "${error.virtual}" (from ${page})`
           );
         }
+        cachedBytes += body.length;
         fragments.set(error.virtual, body.toString("utf8"));
       }
     }
