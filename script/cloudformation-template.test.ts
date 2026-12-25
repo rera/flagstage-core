@@ -401,6 +401,7 @@ describe("CloudFormation template task roles and import sizing", () => {
       Target: { Arn: { "Fn::GetAtt": ["PublishFunction", "Arn"] }, Input: '{"maintenance":true}' }
     });
     expect(r.PublishFunction.Properties).toMatchObject({
+      MemorySize: 3008,
       Timeout: 900,
       Environment: { Variables: { MAINTENANCE_TASK: "1" } }
     });
