@@ -301,6 +301,10 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
       const status = response.status();
       const type = response.headers()["content-type"] ?? "";
       if (!HTML_TYPE.test(type)) {
+        // The crawler can discard an error from its headers alone. Re-fetching
+        // it would repeat a failed request and could change its status.
+        if (status >= 400 && request?.stream?.(type, status) === false)
+          return { status, contentType: type, body: new Uint8Array() };
         if (request?.stream)
           return fallback(url, {
             ...request,

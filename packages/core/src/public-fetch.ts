@@ -118,6 +118,12 @@ function megabytes(bytes: number): string {
   return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MB`;
 }
 
+// A cloned response shares its source. Cancellation closes our branch
+// immediately, but its promise can wait indefinitely for the other reader.
+function discard(body: ReadableStream | ReadableStreamDefaultReader<Uint8Array> | null) {
+  void body?.cancel().catch(() => undefined);
+}
+
 async function responseBody(
   response: Response,
   limit: number,
@@ -127,13 +133,13 @@ async function responseBody(
   const tooLarge = () => new PublicFetchTooLarge(limit);
   const length = response.headers.get("content-length");
   if (!truncate && length && /^\d+$/.test(length) && Number(length) > limit) {
-    await response.body?.cancel().catch(() => undefined);
+    discard(response.body);
     throw tooLarge();
   }
   if (!response.body) return new Uint8Array();
 
   if (sink === false) {
-    await response.body.cancel().catch(() => undefined);
+    discard(response.body);
     return new Uint8Array();
   }
   const reader = response.body.getReader();
@@ -154,14 +160,14 @@ async function responseBody(
         yield value;
       }
     } finally {
-      await reader.cancel().catch(() => undefined);
+      discard(reader);
     }
   }
   if (sink) {
     try {
       await sink(limited());
     } finally {
-      await reader.cancel().catch(() => undefined);
+      discard(reader);
     }
     return new Uint8Array();
   }
@@ -363,7 +369,7 @@ export function publicFetch(
       );
       const location = response.headers.get("location");
       if (response.status >= 300 && response.status < 400 && location) {
-        await response.body?.cancel().catch(() => undefined);
+        discard(response.body);
         if (hop >= MAX_REDIRECTS) throw new Error(`${start} redirected too many times.`);
         url = new URL(location, url);
         continue;
