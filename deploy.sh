@@ -108,6 +108,9 @@ if [[ "$(aws s3api get-public-access-block "${bucket_args[@]}" \
   exit 1
 fi
 
+account="$(aws sts get-caller-identity --query Account --output text --region "$REGION")"
+python3 "$root/script/web-bucket.py" "$CFN_TEMPLATE_BUCKET" "$REGION" "$account"
+
 if [[ -n "${WEB_KEY:-}" || -n "${WEB_VERSION:-}" ]]; then
   if [[ ! "${WEB_KEY:-}" =~ ^flagstage-core/web/[a-f0-9]{64}\.zip$ || -z "${WEB_VERSION:-}" ]]; then
     echo "Supply both WEB_KEY and WEB_VERSION from a successful deployment." >&2
@@ -120,7 +123,7 @@ else
   digest=$(sha256sum "$archive")
   WEB_KEY="flagstage-core/web/${digest%% *}.zip"
   WEB_VERSION=$(aws s3api put-object "${bucket_args[@]}" --key "$WEB_KEY" --body "$archive" \
-    --checksum-algorithm SHA256 --query VersionId --output text)
+    --server-side-encryption AES256 --checksum-algorithm SHA256 --query VersionId --output text)
 fi
 if [[ -z "$WEB_VERSION" || "$WEB_VERSION" == None || "$WEB_VERSION" == null ]]; then
   echo "Deployment requires a versioned web package." >&2
@@ -129,7 +132,6 @@ fi
 overrides+=("WebBucket=$CFN_TEMPLATE_BUCKET" "WebKey=$WEB_KEY" "WebVersion=$WEB_VERSION")
 
 if [[ "$build" == "1" ]]; then
-  account="$(aws sts get-caller-identity --query Account --output text --region "$REGION")"
   repo="flagstage"
   registry="${account}.dkr.ecr.${REGION}.amazonaws.com"
   tag="$(git -C "$root" rev-parse --short HEAD)"

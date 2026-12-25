@@ -55,16 +55,29 @@ describe("deployment template upload", () => {
       }
       mkdirSync(join(bin, "script"));
       copyFileSync(script, join(bin, "deploy"));
-      writeFileSync(join(bin, "flagstage.config.json"), "{}");
+      copyFileSync(
+        join(dirname(script), "script/web-bucket.py"),
+        join(bin, "script/web-bucket.py")
+      );
+      writeFileSync(
+        join(bin, "flagstage.config.json"),
+        JSON.stringify({
+          domain: "example.org",
+          bedrockModelId: "model",
+          region: "us-east-1",
+          sesFrom: "admin@example.org"
+        })
+      );
       stub("script/package-web.sh", "echo packaged");
       stub("sha256sum", "echo " + "a".repeat(64));
       stub(
-        "python3",
-        "echo 'DOMAIN=example.org MODEL=model REGION=us-east-1 SES_FROM=admin@example.org'"
-      );
-      stub(
         "aws",
         `case "$2" in
+        get-caller-identity) echo 123456789012 ;;
+        get-bucket-policy)
+          if [ -n "$POLICY" ]; then echo "$POLICY"; exit 0; fi
+          echo "(NoSuchBucketPolicy)" >&2; exit 1 ;;
+        put-bucket-policy) echo "$@" ;;
         get-bucket-versioning) echo "\${VERSIONING:-Enabled}" ;;
         get-public-access-block) printf "\${BLOCK:-True}\\tTrue\\tTrue\\tTrue" ;;
         head-object) echo "$@" >&2 ;;
@@ -79,7 +92,7 @@ describe("deployment template upload", () => {
         encoding: "utf8",
         env: {
           ...images,
-          PATH: bin + ":/usr/bin:/bin",
+          PATH: bin + ":" + process.env.PATH,
           CFN_TEMPLATE_BUCKET: "acme-templates",
           ...env
         }
@@ -88,6 +101,33 @@ describe("deployment template upload", () => {
       rmSync(bin, { recursive: true, force: true });
     }
   }
+
+  it("grants only the web revisions read access and preserves shared policies", () => {
+    const result = staged({});
+    const policy = JSON.parse(result.stdout.match(/--policy (.*)/)?.[1] ?? "{}");
+    expect(policy.Statement).toEqual([
+      {
+        Sid: "FlagstageWebRevisions",
+        Effect: "Allow",
+        Principal: { Service: "lambda.amazonaws.com" },
+        Action: ["s3:GetObject", "s3:GetObjectVersion"],
+        Resource: "arn:aws:s3:::acme-templates/flagstage-core/web/*",
+        Condition: {
+          ArnLike: {
+            "aws:SourceArn":
+              "arn:aws:lambda:us-east-1:123456789012:web-function/flagstage-web/revision/*"
+          }
+        }
+      }
+    ]);
+    const existing = staged({ POLICY: JSON.stringify(policy) });
+    expect(existing.status).toBe(0);
+    expect(existing.stdout).not.toContain("put-bucket-policy");
+    const shared = staged({ POLICY: JSON.stringify({ Statement: [] }) });
+    expect(shared.status).toBe(1);
+    expect(shared.stderr).toContain("Merge this statement");
+    expect(shared.stdout).not.toMatch(/put-bucket-policy|packaged/);
+  });
 
   it.each([false, true])(
     "pins the uploaded version and stages the template (build=%s)",

@@ -78,4 +78,18 @@ grep -q 'acme-banner' <<<"$logs" || fail "the loaded plugin is not acme-banner"
 grep -q '/consumer/flagstage.config.json' <<<"$logs" || fail "the overlay config was not the one read"
 if grep -q 'site plugins did not load' <<<"$logs"; then fail "a plugin failed to load"; fi
 
+# The same image must publish and reconcile schedules after the web process exits.
+docker stop "$network-web" >/dev/null
+docker run --rm --entrypoint sh "$consumer" -ec '
+  command -v opencode
+  test -s /app/skills/site-edit/SKILL.md
+  test -s /app/dist/publish.mjs
+'
+docker run --rm --network "$network" \
+  -e DATABASE_URL="postgres://flagstage:flagstage@$network-db:5432/flagstage" \
+  -e BETTER_AUTH_SECRET=overlay-check-secret-that-is-long-enough \
+  -e APP_URL="http://127.0.0.1:${port}" \
+  -e FS_STORAGE_DIR=/tmp/flagstage-data -e MAINTENANCE_TASK=1 \
+  "$consumer" publish
+
 echo "OK: the overlay serves its own config, brand logo, and plugin"

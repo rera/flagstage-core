@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
   Flagstage Core. One VPC, a Lambda Web Function, a chat Lambda, one-off
-  import tasks, RDS Postgres,
+  import and publish tasks, RDS Postgres,
   a private S3 bucket, and CloudFront in front of published sites. The stack
   creates the hosted zone, the certificate, the auth secret, and the SES
   identity. Deploy this stack in us-east-1 so CloudFront can use the certificate.
@@ -1620,7 +1620,7 @@ Resources:
               - Sid: StartWork
                 Effect: Allow
                 Action: ecs:RunTask
-                Resource: !Ref ImportTaskDefinition
+                Resource: [!Ref ImportTaskDefinition, !Ref PublishTaskDefinition]
                 Condition:
                   ArnEquals:
                     ecs:cluster: !GetAtt Cluster.Arn
@@ -1637,6 +1637,7 @@ Resources:
                 Resource:
                   - !GetAtt ParameterExecutionRole.Arn
                   - !GetAtt ImportTaskRole.Arn
+                  - !GetAtt PublishTaskRole.Arn
                 Condition:
                   StringEquals:
                     iam:PassedToService: ecs-tasks.amazonaws.com
@@ -1763,6 +1764,8 @@ Resources:
         EnvironmentVariables:
           PARAMETER_PREFIX: !Sub "/flagstage/${Name}"
           APP_URL: !Sub "https://${Domain}"
+          PUBLISH_TASK_DEFINITION: !Ref PublishTaskDefinition
+          FS_STORAGE_DIR: /tmp/flagstage
           STORAGE_DRIVER: s3
           S3_BUCKET: !Ref SitesBucket
           S3_REGION: !Ref AWS::Region
@@ -2130,6 +2133,8 @@ Resources:
       Environment:
         Variables:
           APP_URL: !Sub "https://${Domain}"
+          PUBLISH_TASK_DEFINITION: !Ref PublishTaskDefinition
+          FS_STORAGE_DIR: /tmp/flagstage
           STORAGE_DRIVER: s3
           S3_BUCKET: !Ref SitesBucket
           S3_REGION: !Ref AWS::Region
@@ -2246,6 +2251,167 @@ Resources:
               awslogs-group: !Ref LogGroup
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: import
+
+  PublishTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Name}-publish"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: publish
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Snapshots
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:AbortMultipartUpload
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt SitesBucket.Arn
+                  - !Sub "${SitesBucket.Arn}/*"
+              - Sid: HostMap
+                Effect: Allow
+                Action:
+                  - cloudfront-keyvaluestore:DescribeKeyValueStore
+                  - cloudfront-keyvaluestore:ListKeys
+                  - cloudfront-keyvaluestore:UpdateKeys
+                Resource: !GetAtt HostMap.Arn
+              - Sid: Invalidate
+                Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${SitesDistribution}"
+              - Sid: Bedrock
+                Effect: Allow
+                # InvokeModel authorizes the Converse API. The task role has no model API key.
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/*"
+                  - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+
+  PublishTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    DependsOn:
+      - WorkerSecrets
+      - ViewerResponseFunction
+    Properties:
+      Family: !Sub "${Name}-publish"
+      Cpu: "2048"
+      Memory: "4096"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !GetAtt ParameterExecutionRole.Arn
+      TaskRoleArn: !GetAtt PublishTaskRole.Arn
+      ContainerDefinitions:
+        - Name: publish
+          Image: !Ref ImageUri
+          Essential: true
+          Command:
+            - publish
+          Environment:
+            - Name: APP_URL
+              Value: !Sub "https://${Domain}"
+            - Name: STORAGE_DRIVER
+              Value: s3
+            - Name: S3_BUCKET
+              Value: !Ref SitesBucket
+            - Name: S3_REGION
+              Value: !Ref AWS::Region
+            - Name: NODE_ENV
+              Value: production
+            - Name: FS_STORAGE_DIR
+              Value: /tmp/flagstage
+            - Name: MAINTENANCE_TASK
+              Value: "1"
+            - Name: HOSTMAP_DRIVER
+              Value: cloudfront-kvs
+            - Name: CLOUDFRONT_KVS_ARN
+              Value: !GetAtt HostMap.Arn
+            - Name: CLOUDFRONT_DISTRIBUTION_ID
+              Value: !Ref SitesDistribution
+            - Name: DOMAINS_DRIVER
+              Value: none
+            - Name: AI_PROVIDER
+              Value: bedrock
+            - Name: AI_MODEL_SMALL
+              Value: !Ref BedrockModelId
+            - Name: AGENT_MODEL
+              Value: !Ref BedrockModelId
+          Secrets:
+            - Name: DATABASE_URL
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+            - Name: BETTER_AUTH_SECRET
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: publish
+
+  MaintenanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !GetAtt ScheduleGroup.Arn
+      Policies:
+        - PolicyName: maintenance
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Ref PublishTaskDefinition
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !GetAtt Cluster.Arn
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt ParameterExecutionRole.Arn
+                  - !GetAtt PublishTaskRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+
+  Maintenance:
+    Type: AWS::Scheduler::Schedule
+    DependsOn: WebReady
+    Properties:
+      GroupName: !Ref ScheduleGroup
+      FlexibleTimeWindow: { Mode: "OFF" }
+      ScheduleExpression: rate(10 minutes)
+      Target:
+        Arn: !GetAtt Cluster.Arn
+        RoleArn: !GetAtt MaintenanceRole.Arn
+        EcsParameters:
+          TaskDefinitionArn: !Ref PublishTaskDefinition
+          LaunchType: FARGATE
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              AssignPublicIp: ENABLED
+              Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+              SecurityGroups: [!Ref TaskSecurityGroup]
 
   AlarmTopic:
     Type: AWS::SNS::Topic

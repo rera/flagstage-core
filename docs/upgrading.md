@@ -10,7 +10,7 @@ For the first AWS update to SSM Parameter Store, follow [the credential migratio
 
 1. Pin an image tag or a git revision. Do not deploy `latest` and then expect to know what you are running.
 2. Set `CFN_TEMPLATE_BUCKET` to an existing private versioned S3 bucket in the stack region, [prepare the web build](self-hosting/aws.md#package-the-web-app) and run `./deploy.sh` again. There is no published image yet, so build and push your own with `./deploy.sh --build`, or pass `IMAGE_URI` and `LAMBDA_IMAGE_URI` for images you already pushed. See [Deploy on AWS](self-hosting/aws.md#container-images).
-3. The new web revision applies migrations at startup, behind one Postgres advisory lock, before it serves traffic. Chat and import tasks do not migrate.
+3. The new web revision applies migrations at startup, behind one Postgres advisory lock, before it serves traffic. Chat, import and publish workers do not migrate. Rebuild the Core image for the new publish command before switching web traffic.
 4. Wait until `GET /api/ready` returns 200. `/api/health` only means the process is up. `/api/ready` means it can reach the database.
 
 On the evaluation compose file:

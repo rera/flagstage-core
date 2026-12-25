@@ -293,6 +293,19 @@ describe("a go-live from a stale page", () => {
 });
 
 describe("a publish that stopped beating", () => {
+  it("allows image startup time but still expires a lost task", async () => {
+    vi.stubEnv("PUBLISH_TASK_DEFINITION", "task");
+    try {
+      const { db, siteId } = await database();
+      const now = Date.now();
+      await enqueuePublish({ db, siteId, kind: "go-live", now });
+      expect(await failStalePublishRuns(db, siteId, now + 3 * 60_000)).toBe(0);
+      expect(await failStalePublishRuns(db, siteId, now + 11 * 60_000)).toBe(1);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("is failed, and a first publish goes back to its draft", async () => {
     const { db, siteId } = await database("preview");
     const start = Date.now() - PUBLISH_STALE_MS - 1000;

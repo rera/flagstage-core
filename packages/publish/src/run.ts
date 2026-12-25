@@ -194,12 +194,17 @@ export async function failStalePublishRuns(
   siteId?: string,
   now = Date.now()
 ): Promise<number> {
+  // Pulling the worker image can take longer than a running job's heartbeat timeout.
+  const queueTimeout =
+    process.env.PUBLISH_TASK_DEFINITION || process.env.MAINTENANCE_TASK
+      ? 10 * 60_000
+      : PUBLISH_STALE_MS;
   const result = await db.execute<{ failed: number }>(sql`
     with failed as (
       update publish_run
       set status = 'failed', error = ${PUBLISH_INTERRUPTED}, finished_at = ${new Date(now).toISOString()}
-      where status in ('queued', 'running')
-        and updated_at < ${new Date(now - PUBLISH_STALE_MS).toISOString()}
+      where ((status = 'queued' and updated_at < ${new Date(now - queueTimeout).toISOString()})
+          or (status = 'running' and updated_at < ${new Date(now - PUBLISH_STALE_MS).toISOString()}))
         and (${siteId ?? null}::text is null or site_id = ${siteId ?? null})
       returning site_id
     ), settled as (

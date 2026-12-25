@@ -37,3 +37,9 @@ await build({
   entryPoints: ["apps/cli/src/main.ts"],
   outfile: "dist/cli.mjs"
 });
+
+await build({
+  ...shared,
+  entryPoints: ["apps/web/src/publish-worker.ts"],
+  outfile: "dist/publish.mjs"
+});

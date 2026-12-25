@@ -317,10 +317,10 @@ describe("CloudFormation template certificate validation", () => {
 
 describe("Web Function delivery", () => {
   const r = template.Resources;
-  it("keeps only import on ECS and uses a versioned private web origin", () => {
+  it("keeps only one-off workers on ECS and uses a versioned private web origin", () => {
     const types = Object.values(r).map((resource) => resource.Type);
     expect(types.join()).not.toMatch(/ElasticLoadBalancing|AWS::ECS::Service/);
-    expect(types.filter((type) => type === "AWS::ECS::TaskDefinition")).toHaveLength(1);
+    expect(types.filter((type) => type === "AWS::ECS::TaskDefinition")).toHaveLength(2);
     expect(r.WebFunction.Type).toBe("AWS::Lambda::WebFunction");
     expect(r.WebRevision).toMatchObject({
       Type: "AWS::Lambda::WebFunctionRevision",
@@ -380,6 +380,43 @@ describe("CloudFormation template task roles and import sizing", () => {
     statements(role).flatMap((statement) =>
       Array.isArray(statement.Action) ? statement.Action : [String(statement.Action)]
     );
+
+  it("runs publishing and maintenance independently of web traffic", () => {
+    const r = template.Resources;
+    expect(r.WebRevision.Properties).toMatchObject({
+      ServiceConfig: {
+        EnvironmentVariables: {
+          PUBLISH_TASK_DEFINITION: { Ref: "PublishTaskDefinition" },
+          FS_STORAGE_DIR: "/tmp/flagstage"
+        }
+      }
+    });
+    expect(r.ChatFunction.Properties).toMatchObject({
+      Environment: { Variables: { FS_STORAGE_DIR: "/tmp/flagstage" } }
+    });
+    expect(r.Maintenance.Properties).toMatchObject({
+      ScheduleExpression: "rate(10 minutes)",
+      Target: { EcsParameters: { TaskDefinitionArn: { Ref: "PublishTaskDefinition" } } }
+    });
+    expect(r.PublishTaskDefinition.Properties).toMatchObject({
+      ContainerDefinitions: [{ Command: ["publish"], Image: { Ref: "ImageUri" } }],
+      TaskRoleArn: { "Fn::GetAtt": ["PublishTaskRole", "Arn"] }
+    });
+    for (const role of ["WebRole", "MaintenanceRole"]) {
+      expect(actions(role)).toEqual(expect.arrayContaining(["ecs:RunTask", "iam:PassRole"]));
+      expect(JSON.stringify(r[role])).toContain("PublishTaskDefinition");
+      expect(JSON.stringify(r[role])).toContain("PublishTaskRole");
+    }
+    expect(actions("PublishTaskRole")).toEqual(
+      expect.arrayContaining([
+        "s3:GetObject",
+        "s3:PutObject",
+        "cloudfront-keyvaluestore:UpdateKeys",
+        "cloudfront:CreateInvalidation",
+        "bedrock:InvokeModel"
+      ])
+    );
+  });
 
   it("allows the web function to pass the import roles", () => {
     const resources = template.Resources;

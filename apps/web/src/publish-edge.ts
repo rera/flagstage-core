@@ -10,7 +10,7 @@ import {
 } from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
 
-import { database } from "./guard";
+import { database } from "./database";
 
 export async function publishHostMap(
   host: string | undefined,

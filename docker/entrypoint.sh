@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 
+if [ "${1:-}" = "publish" ]; then
+  shift
+  cd /app
+  exec node dist/publish.mjs "$@"
+fi
+
 if [ "${1:-web}" = "import" ]; then
   cd /app
   exec node dist/import.mjs

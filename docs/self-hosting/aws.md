@@ -6,7 +6,7 @@ Edit `flagstage.config.json` and deploy in us-east-1. The app and published site
 
 ## Prepare the deployment bucket
 
-Before creating the stack, choose a unique bucket name. Use an existing private deployment bucket in the same region or create one as follows. Keep this bucket separate from published sites.
+Before creating the stack, choose a unique bucket name. Use an existing private deployment bucket in the same account and region or create one as follows. Keep this bucket separate from published sites.
 
 ```bash
 export CFN_TEMPLATE_BUCKET=acme-deployment-templates
@@ -16,7 +16,9 @@ aws s3api put-public-access-block --bucket "$CFN_TEMPLATE_BUCKET" \
 aws s3api put-bucket-versioning --bucket "$CFN_TEMPLATE_BUCKET" --versioning-configuration Status=Enabled
 ```
 
-Allow up to 15 minutes for first-time versioning to propagate. The script checks versioning and all four public access blocks. The deployer needs `s3:GetBucketVersioning`, `s3:GetBucketPublicAccessBlock`, `s3:ListBucket` and object read/write including `s3:GetObjectVersion` under `flagstage-core/templates/` and `flagstage-core/web/`. Allow the CloudFormation deployment identity to read those objects and versions. Web, import and chat runtime roles need no deployment bucket permissions.
+Allow up to 15 minutes for first-time versioning to propagate. The script checks versioning and all four public access blocks. The deployer needs `s3:GetBucketVersioning`, `s3:GetBucketPublicAccessBlock`, `s3:ListBucket` and object read/write including `s3:GetObjectVersion` under `flagstage-core/templates/` and `flagstage-core/web/`. Allow the CloudFormation deployment identity to read those objects and versions. Runtime roles need no deployment bucket permissions.
+
+The deployer also needs `s3:GetBucketPolicy` and, for a bucket without a policy, `s3:PutBucketPolicy`. The script creates a read grant for `lambda.amazonaws.com` scoped to this account's `flagstage-web` revisions and the `flagstage-core/web/` prefix. With an existing policy it prints the missing statement for you to merge and stops before upload. Keep both the grant and object versions for as long as a revision references them. Removing either permanently fails that revision. New uploads use S3-managed encryption. For previously uploaded KMS-encrypted versions, also allow Lambda to decrypt with the key. See [Lambda deployment package access](https://docs.aws.amazon.com/lambda/latest/dg/web-functions-code-s3.html).
 
 Grant the stack execution identity permission to manage Lambda Web Functions, revisions, endpoints, resource policies and network connectors, including `lambda:PassNetworkConnector`, and to pass the execution and connector roles to Lambda. For connector setup, allow the stack identity to describe subnets and security groups and to create the Lambda service-linked role if absent. The connector role can create and tag interfaces and allocate and associate public IP addresses. The web role reads two encrypted parameters and retains the application permissions for publishing, signing in, schedules, chat and imports.
 
@@ -39,7 +41,7 @@ If creating a hosted zone, delegate it **while the stack is waiting for certific
 
 1. Save the successful outputs `WebPackageKey`, `WebPackageVersion`, `WebRevisionId` and both worker image references. Retain those S3 versions.
 2. Check `/api/ready` over HTTPS on the app domain and confirm both checks report `ok`. Confirm an unsigned request directly to `WebOrigin` is denied. Sign in, reload an admin page and verify the session persists. On a fresh stack use the one-time bootstrap link in the web logs.
-3. Open a site and watch `/api/sites/{siteId}/events` in browser developer tools. Start chat and confirm events arrive before the connection closes. Dispatch an import and confirm a single Fargate task starts and reports progress. Check a published hostname separately.
+3. Open a site and watch `/api/sites/{siteId}/events` in browser developer tools. Start chat and confirm events arrive before the connection closes. Dispatch an import and confirm a single Fargate task starts and reports progress. Approve a change, close the app and verify the publish task completes and the public hostname updates. Schedule a publish and revert, leave the app idle and verify the live files, redirects and edge rules after the next maintenance run.
 4. If a stack update fails, wait for rollback and check stack events and web logs. For a later application rollback set `WEB_KEY` and `WEB_VERSION` to the saved pair, set `IMAGE_URI` and `LAMBDA_IMAGE_URI` to compatible images and rerun `./deploy.sh` with the same stack options. This checks the object version and creates a fresh revision without rebuilding. Repeat the checks above and unset the two web overrides. Restoring code does not undo database migrations.
 
 ## Container images
@@ -60,7 +62,7 @@ LAMBDA_IMAGE_URI=123456789012.dkr.ecr.<region>.amazonaws.com/flagstage:abc1234-l
 ./deploy.sh
 ```
 
-The Lambda image is the `lambda` target of `docker/Dockerfile`, tagged beside the import image. To ship your own config, brand, and plugins without rebuilding Core, build both images as [consumer images](../consumer-images.md) on top of Core's.
+The Lambda image is the `lambda` target of `docker/Dockerfile`, tagged beside the shared import and publish image. Rebuild the latter for this upgrade. Older images lack the `publish` command. To ship your own config, brand, and plugins without rebuilding Core, build both images as [consumer images](../consumer-images.md) on top of Core's.
 
 Deploy the stack in us-east-1. CloudFront can only use a certificate from that region. The example config uses us-east-1.
 
@@ -69,7 +71,9 @@ The stack creates:
 - A Route 53 hosted zone for `domain`, and the NS records to delegate. Skipped when you pass `HostedZoneId`. See [Existing hosted zone and certificate](#existing-hosted-zone-and-certificate).
 - An ACM certificate for the domain and `*.domain`, validated in that zone. Skipped when you pass `CertificateArn`.
 - A VPC with two public and two private subnets, no NAT gateway.
-- A Node 24 Lambda Web Function behind CloudFront. It scales to zero and may have a cold start. The endpoint caps scaling at four environments with eight concurrent requests each to limit database pressure. Long-lived event streams occupy request slots. Scale-down can interrupt background publishes. Retry stalled publishes from the site overview. Background timers only run while an environment is active. Scheduled publish edge reconciliation can wait for a subsequent web request.
+- A Node 24 Lambda Web Function behind CloudFront. It scales to zero and may have a cold start. The endpoint caps scaling at four environments with eight concurrent requests each to limit database pressure. Long-lived event streams occupy request slots.
+- Each manual publish starts a one-off Fargate task using the Core image with OpenCode and its skills. The web function waits for task acceptance. The overview tracks progress and offers a retry after failures. Queued tasks have ten minutes to start.
+- EventBridge Scheduler starts the same task every ten minutes for analytics, domain checks, stalled jobs, missed schedules and edge updates. Scheduled publishes and reverts still run in the chat Lambda. CloudFront rule and host updates can lag by one maintenance interval plus task startup. Budget for these runs even with no web traffic. The publish role reads and writes the sites bucket, updates the host map, requests invalidations and calls Bedrock. Only the web role and the dedicated maintenance scheduler role need to start this task and pass its roles.
 - A versioned VPC connector in both public subnets. The web function reaches private Postgres and the Bedrock interface endpoint via the existing Lambda security group. Service-managed public IPv4 addresses provide outbound access to SSM, mail and other services without a NAT gateway.
 - Chat is one Lambda with 10 GB of ephemeral disk (the Lambda maximum; the default 512 MB is too small for the same download). Imports are one-off tasks in the ECS cluster, 2 vCPU and 4 GB unless an admin sets another size in the importer settings (see [Importing](../importing.md#sizing-the-import-task-on-aws)), on the public subnets. Each import task runs headless Chromium to render pages. The `ImportRender` parameter (`browser` by default, or `http`) sets `IMPORT_RENDER` on the task. The pause between two requests to the site being imported is an Admin importer setting (see [Importing](../importing.md)), not a stack parameter. Four pages render at a time, which fits in 4 GB; raise `IMPORT_RENDER_CONCURRENCY` only with a larger task.
 - RDS PostgreSQL 17 on `db.t4g.micro`, 20 GB, encrypted, private, with deletion protection on. RDS selects a supported minor release for new instances. See [Database and bucket deletion](#database-and-bucket-deletion).
@@ -87,14 +91,14 @@ The app is `https://{domain}`. A published site is `https://{slug}.{domain}`.
 
 Use a unique stack `Name` in each account and region. The default is `flagstage`. The stack uses `/flagstage/{Name}/database-password`, `/flagstage/{Name}/database-url` and `/flagstage/{Name}/auth-secret`. Standard parameter storage has no monthly fee.
 
-A deployment Lambda outside the VPC creates missing credentials on a new stack. It uses the AWS-managed SSM key, reads back the encrypted values with decryption enabled and never overwrites them. RDS resolves the password first. Once the database endpoint exists, the function builds the URL with certificate verification enabled. The web function loads the URL and auth secret at startup and sets the CA path for its ZIP. ECS injects both values into import tasks. The private chat worker receives the same values through a masked custom resource response and its existing encrypted Lambda environment. It needs no SSM endpoint. Treat access to Lambda configuration and permission to invoke the deployment function as access to secrets.
+A deployment Lambda outside the VPC creates missing credentials on a new stack. It uses the AWS-managed SSM key, reads back the encrypted values with decryption enabled and never overwrites them. RDS resolves the password first. Once the database endpoint exists, the function builds the URL with certificate verification enabled. The web function loads the URL and auth secret at startup and sets the CA path for its ZIP. ECS injects both values into import and publish tasks. The functions and publish task keep temporary host maps under `/tmp`. The private chat worker receives the same values through a masked custom resource response and its existing encrypted Lambda environment. It needs no SSM endpoint. Treat access to Lambda configuration and permission to invoke the deployment function as access to secrets.
 
 Allow the CloudFormation execution identity to read the password with `ssm:GetParameters` and decrypt it through SSM with `alias/aws/ssm`. The stack grants the deployment function permission to inspect this stack and its chat configuration and to read and create the three parameters. The ECS execution role reads only the URL and auth secret. Local environment settings are unchanged.
 
 ### Upgrading an existing stack
 
 1. Back up the database and keep the previous image tags. Confirm the existing chat worker can connect and uses the current credentials. Pause credential changes and imports and wait for running imports to finish. Keep the same stack and `Name`. If the worker configuration is stale, reconcile it before deploying.
-2. Deploy the new template with the current images first. Before RDS changes, the deployment function copies the worker's URL and auth secret, extracts the password from the URL and verifies all three copies. Missing worker values or conflicting parameters fail the update. The web function can pass the import task and execution roles to ECS. Keep the previous deployment available until the update succeeds.
+2. Keep the current chat image for credential migration and use a matching Core image with the publish worker. Before RDS changes, the deployment function copies the worker's URL and auth secret, extracts the password from the URL and verifies all three copies. Missing worker values or conflicting parameters fail the update. The web function can pass the publish, import and execution roles to ECS. Keep the previous deployment available until the update succeeds.
 3. Follow the traffic and recovery checks above. Avoid restoring a template from before the parameter migration, which could generate different credentials.
 
 Parameters survive rollback and stack deletion. Keep them for recovery. If the database endpoint changes, reconcile the saved URL with the restored database before deployment. Remove retained parameters only after confirming that no stack or recovery depends on them.
@@ -147,7 +151,7 @@ Stored redirects stay in Postgres. Publish copies them into the key value store.
 
 CloudFront limits one key value store to 5 MB (5,242,880 bytes). A key can be 512 bytes and a value 1 KB. One update accepts at most 50 keys. Those limits are not adjustable. Publish measures the site, including one copy of each redirect per hostname, and stops before going live if a key, a value, or that site's map would exceed the limit. The error names the limit. Nothing is written for that site when the check fails. When the web function can reach the store, it also stops before going live if the write would push the shared store over 5 MB.
 
-The web function role can describe the store, list its keys, and update them. The import task role has no key value store access. A scheduled publish that runs in the chat Lambda checks the per-site limits before it moves the live pointer. The Lambda has no route to the CloudFront API, so the web function writes the keys and applies the shared-store check.
+The web and publish roles can describe the store, list its keys, and update them. The import task role has no key value store access. A scheduled publish that runs in the chat Lambda checks the per-site limits before it moves the live pointer. The Lambda has no route to the CloudFront API, so the maintenance task writes the keys and applies the shared-store check.
 
 ## Plugin edge rules and origin routes
 
