@@ -77,8 +77,8 @@ describe("viewer-response on the live prefix", () => {
     expect(result.headers).toEqual({});
   });
 
-  it("is updated before the web service and the chat function start publishing to live/", () => {
-    for (const name of ["Service", "ChatFunction"]) {
+  it("is updated before the web revision and the chat function start publishing to live/", () => {
+    for (const name of ["WebRevision", "ChatFunction"]) {
       const from = template.indexOf(`\n  ${name}:\n`);
       expect(from).toBeGreaterThan(-1);
       const next = template.slice(from + 1).search(/\n {2}[A-Za-z]+:\n/);
