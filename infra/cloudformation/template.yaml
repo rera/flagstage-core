@@ -2359,7 +2359,7 @@ Resources:
         ImageUri: !Ref LambdaImageUri
       Role: !GetAtt PublishRole.Arn
       Timeout: 900
-      MemorySize: 4096
+      MemorySize: 3008
       EphemeralStorage: { Size: 10240 }
       VpcConfig:
         SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
