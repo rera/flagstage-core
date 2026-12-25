@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploy the CloudFormation stack.
+# Set CFN_TEMPLATE_BUCKET to a private S3 bucket in the stack region.
 # No public image is released yet, so the template has no default image.
 #   ./deploy.sh --build   builds both images and pushes them to your own ECR.
 #   IMAGE_URI=... LAMBDA_IMAGE_URI=... ./deploy.sh   deploys images you already pushed.
@@ -41,6 +41,12 @@ Or deploy images you already pushed to ECR in this account and region:
 MSG
     exit 1
   fi
+fi
+
+# The template exceeds the CloudFormation inline limit. Check before building.
+if [[ -z "${CFN_TEMPLATE_BUCKET:-}" ]]; then
+  echo "Set CFN_TEMPLATE_BUCKET to a private S3 bucket in the stack region for the template upload." >&2
+  exit 1
 fi
 
 eval "$(
@@ -111,6 +117,8 @@ fi
 aws cloudformation deploy \
   --region "$REGION" \
   --stack-name flagstage-core \
+  --s3-bucket "$CFN_TEMPLATE_BUCKET" \
+  --s3-prefix flagstage-core/templates \
   --template-file "$root/infra/cloudformation/template.yaml" \
   --capabilities CAPABILITY_NAMED_IAM \
   --parameter-overrides "${overrides[@]}"

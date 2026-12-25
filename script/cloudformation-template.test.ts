@@ -339,7 +339,7 @@ describe("CloudFormation template ECS services", () => {
   });
 });
 
-describe("CloudFormation template import task sizing", () => {
+describe("CloudFormation template task roles and import sizing", () => {
   type Statement = { Sid?: string; Action?: string | string[]; Effect?: string; Resource?: Node };
   const statements = (role: string): Statement[] =>
     (
@@ -351,6 +351,55 @@ describe("CloudFormation template import task sizing", () => {
     statements(role).flatMap((statement) =>
       Array.isArray(statement.Action) ? statement.Action : [String(statement.Action)]
     );
+
+  it("keeps the old roles intact while replacement tasks start and launch imports", () => {
+    const resources = template.Resources;
+    expect(resources).not.toHaveProperty("ExecutionRole");
+    expect(resources).not.toHaveProperty("TaskRole");
+    const execution = { "Fn::GetAtt": ["ParameterExecutionRole", "Arn"] };
+    expect(resources.ParameterExecutionRole.Properties).toMatchObject({
+      RoleName: { "Fn::Sub": "${Name}-ssm-execution" }
+    });
+    expect(resources.WebTaskRole.Properties).toMatchObject({
+      RoleName: { "Fn::Sub": "${Name}-web-task" }
+    });
+    const pass = statements("WebTaskRole").find((s) => s.Sid === "PassImportRoles");
+    expect(pass?.Action).toBe("iam:PassRole");
+    expect(pass?.Resource).toContainEqual(execution);
+    expect(resources.TaskDefinition.Properties).toMatchObject({
+      TaskRoleArn: { "Fn::GetAtt": ["WebTaskRole", "Arn"] },
+      ExecutionRoleArn: execution
+    });
+    expect(resources.ImportTaskDefinition.Properties).toMatchObject({
+      ExecutionRoleArn: execution
+    });
+  });
+
+  it("reserves parameter creation for the provider and limits web invocation to chat", () => {
+    const roles = Object.entries(template.Resources)
+      .filter(([, resource]) => resource.Type === "AWS::IAM::Role")
+      .map(([name]) => name);
+    expect(roles.filter((role) => actions(role).includes("ssm:PutParameter"))).toEqual([
+      "ParameterRole"
+    ]);
+    expect(actions("ParameterRole")).toEqual(
+      expect.arrayContaining([
+        "cloudformation:DescribeStacks",
+        "lambda:GetFunctionConfiguration",
+        "ssm:GetParameter",
+        "kms:Encrypt",
+        "kms:Decrypt"
+      ])
+    );
+    const invoke = statements("WebTaskRole").filter((s) =>
+      [s.Action].flat().includes("lambda:InvokeFunction")
+    );
+    expect(invoke).toHaveLength(1);
+    expect(invoke[0].Resource).toEqual({
+      "Fn::Sub":
+        "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
+    });
+  });
 
   it("lets RunTask override the task size, because no container reserves CPU or memory", () => {
     const properties = template.Resources.ImportTaskDefinition?.Properties as {
@@ -365,11 +414,11 @@ describe("CloudFormation template import task sizing", () => {
       expect(container, "container-level reservations").not.toHaveProperty("Memory");
       expect(container, "container-level reservations").not.toHaveProperty("MemoryReservation");
     }
-    expect(actions("TaskRole")).toContain("ecs:RunTask");
+    expect(actions("WebTaskRole")).toContain("ecs:RunTask");
   });
 
   it("lets the web task read the state of import tasks in its own cluster only", () => {
-    const lookup = statements("TaskRole").find(
+    const lookup = statements("WebTaskRole").find(
       (statement) => statement.Sid === "DescribeImportTasks"
     );
     expect(lookup?.Action).toBe("ecs:DescribeTasks");
@@ -635,6 +684,15 @@ describe("encrypted stack parameters", () => {
     expect((await run()).Status).toBe("FAILED");
     expect(writes).toHaveLength(3);
   });
+  it("resumes a partial migration without changing the copied password", async () => {
+    const { run, writes, variables, values, connection } = provider(true);
+    values.set(prefix + "database-password", "existing");
+    variables.DATABASE_URL = connection("existing", host);
+    variables.BETTER_AUTH_SECRET = "existingToken".repeat(3);
+    expect((await run()).Status).toBe("SUCCESS");
+    expect((await run(host)).Status).toBe("SUCCESS");
+    expect(writes).toEqual([prefix + "auth-secret", prefix + "database-url"]);
+  });
   it("rejects an incomplete upgrade before writing any values", async () => {
     const { run, variables, connection, writes } = provider(true);
     variables.DATABASE_URL = connection("existing", host);
@@ -678,7 +736,7 @@ describe("encrypted stack parameters", () => {
       for (const name of ["database-url", "auth-secret"])
         expect(properties).toContain("parameter/flagstage/${Name}/" + name);
     }
-    const role = JSON.stringify(template.Resources.ExecutionRole);
+    const role = JSON.stringify(template.Resources.ParameterExecutionRole);
     expect(role).toContain("ssm:GetParameters");
     expect(role).toContain("kms:Decrypt");
     expect(role).not.toMatch(/database-password|PutParameter/);

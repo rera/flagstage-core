@@ -1532,10 +1532,12 @@ Resources:
       LogGroupName: !Sub "/flagstage/${Name}"
       RetentionInDays: 14
 
-  TaskRole:
+  # Keep the old roles intact until the service stabilizes. Old web tasks
+  # can still launch imports, and both old revisions can load credentials.
+  WebTaskRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "${Name}-task"
+      RoleName: !Sub "${Name}-web-task"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -1622,13 +1624,13 @@ Resources:
                 Effect: Allow
                 Action: iam:PassRole
                 Resource:
-                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/${Name}-execution"
+                  - !GetAtt ParameterExecutionRole.Arn
                   - !Sub "arn:aws:iam::${AWS::AccountId}:role/${Name}-import"
 
-  ExecutionRole:
+  ParameterExecutionRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "${Name}-execution"
+      RoleName: !Sub "${Name}-ssm-execution"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -1679,8 +1681,8 @@ Resources:
       NetworkMode: awsvpc
       RequiresCompatibilities:
         - FARGATE
-      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
-      TaskRoleArn: !GetAtt TaskRole.Arn
+      ExecutionRoleArn: !GetAtt ParameterExecutionRole.Arn
+      TaskRoleArn: !GetAtt WebTaskRole.Arn
       ContainerDefinitions:
         - Name: web
           Image: !Ref ImageUri
@@ -2136,7 +2138,7 @@ Resources:
       NetworkMode: awsvpc
       RequiresCompatibilities:
         - FARGATE
-      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      ExecutionRoleArn: !GetAtt ParameterExecutionRole.Arn
       TaskRoleArn: !GetAtt ImportTaskRole.Arn
       ContainerDefinitions:
         - Name: import

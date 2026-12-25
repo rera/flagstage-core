@@ -2,7 +2,15 @@
 
 # Deploy on AWS
 
-Edit `flagstage.config.json`, then run `./deploy.sh`. The script deploys the CloudFormation template. Delegate the domain to the name servers the stack prints, unless you pass your own hosted zone. Nothing in this repository runs that script.
+Edit `flagstage.config.json` and set `CFN_TEMPLATE_BUCKET` before running `./deploy.sh` with either image option. The template exceeds the CloudFormation inline size limit. Use an existing private S3 bucket in the stack region (us-east-1), separate from the sites bucket created by the stack.
+
+```bash
+export CFN_TEMPLATE_BUCKET=acme-deployment-templates
+```
+
+The AWS CLI uploads the template under `flagstage-core/templates/`. Grant the deployer `s3:PutObject` and `s3:GetObject` on that prefix and allow CloudFormation to read the object. No application role needs access to this bucket. The template contains no credential values.
+
+Delegate the domain to the name servers the stack prints, unless you pass your own hosted zone. Nothing in this repository runs that script.
 
 ## Container images
 
@@ -54,8 +62,8 @@ Allow the CloudFormation execution identity to read the password with `ssm:GetPa
 
 ### Upgrading an existing stack
 
-1. Back up the database and keep the previous image tags. Confirm the existing chat worker can connect and uses the current credentials. Pause credential changes. Keep the same stack and `Name`. If the worker configuration is stale, reconcile it before deploying.
-2. Deploy the new template with the current images first. Before RDS changes, the deployment function copies the worker's URL and auth secret, extracts the password from the URL and verifies all three copies. Missing worker values or conflicting parameters fail the update. Leave automatic stack rollback enabled so the previous resources remain available until the update succeeds.
+1. Back up the database and keep the previous image tags. Confirm the existing chat worker can connect and uses the current credentials. Pause credential changes and imports and wait for running imports to finish. Keep the same stack and `Name`. If the worker configuration is stale, reconcile it before deploying.
+2. Deploy the new template with the current images first. Before RDS changes, the deployment function copies the worker's URL and auth secret, extracts the password from the URL and verifies all three copies. Missing worker values or conflicting parameters fail the update. New web and import tasks use a separate execution role. The new web role can pass it to imports. CloudFormation keeps the previous roles and credentials available until the service stabilizes and the update enters cleanup. Leave automatic rollback enabled. If you restrict which roles the deployer can pass, include `${Name}-web-task` and `${Name}-ssm-execution` alongside the existing roles.
 3. Check `/api/ready`, sign in and run a chat and import before changing images. Do not print decrypted values. On failure, let the stack roll back, resolve conflicts and retry. After a successful migration, roll back application changes by deploying the previous images with the new template. Redeploying the old template could generate different credentials.
 
 Parameters survive rollback and stack deletion. Keep them for recovery. If the database endpoint changes, reconcile the saved URL with the restored database before deployment. Remove retained parameters only after confirming that no stack or recovery depends on them.
