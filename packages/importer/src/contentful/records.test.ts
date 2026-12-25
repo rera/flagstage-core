@@ -59,11 +59,14 @@ it("reads updated records across batches without following a whole chain of link
     sys: { id: "picture", type: "Asset" },
     fields: { title: { en: "updated" } }
   });
-  await graph.prepare("0", true);
+  await graph.prepare("0", () => {
+    graph.entry("1");
+    graph.asset("picture");
+  });
   expect(graph.entry("1")).toBeDefined();
   expect(graph.entry("49")).toBeUndefined();
   expect(graph.asset("picture")?.title).toBe("updated");
-  await graph.prepare("49", true);
+  await graph.prepare("49");
   expect(graph.entry("0")).toBeUndefined();
   await records.dispose();
   expect(store.objects.size).toBe(0);

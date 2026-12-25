@@ -314,8 +314,19 @@ async function runContentful(
       files.push(file);
     }
   }
-  const linkCard = (type: string) =>
-    model.types.get(type)?.role === "page" && !templates.embeds.has(type);
+  // Discovery passes must not register downloads, forms, areas or warnings.
+  function preview(page: RenderEnv["page"]) {
+    return envFor(
+      {
+        ...parts,
+        assets: new AssetPlan(graph, config.assets),
+        areas: new AreaCollector(),
+        notes: [],
+        forms: parts.forms && { action: parts.forms.action, add: () => {} }
+      },
+      page
+    );
+  }
   const pagePaths: Record<string, string> = {};
   const unbound = new Map<string, { type: string; path: string; pages: number }>();
   let done = 0;
@@ -328,9 +339,12 @@ async function runContentful(
       for (const id of ids) {
         const path = pages.pathOf(id);
         if (!path) continue;
-        const entry = await graph.prepare(id, true, linkCard);
+        const page = { id, path, type: typeId };
+        const entry = await graph.prepare(id, (target) =>
+          renderTemplate(template.html, buildData(target, preview(page), fieldTypes), graph)
+        );
         if (!entry) continue;
-        const env = envFor(parts, { id, path, type: typeId });
+        const env = envFor(parts, page);
         const data = buildData(entry, env, fieldTypes);
         const html = renderTemplate(template.html, data);
         for (const missing of unboundPaths(template.html, data)) {
@@ -360,10 +374,13 @@ async function runContentful(
       }
     } else if (analysis.role === "element") {
       for (const id of ids) {
-        const entry = await graph.prepare(id, true, linkCard);
-        if (!entry) continue;
         const path = fragmentPath(typeId, id);
-        const env = envFor(parts, { id, path: `/${path}`, type: typeId });
+        const page = { id, path: "/" + path, type: typeId };
+        const entry = await graph.prepare(id, (target) =>
+          renderEmbeddedEntry(target, preview(page), "block")
+        );
+        if (!entry) continue;
+        const env = envFor(parts, page);
         await save({
           path,
           body: ENCODER.encode(`${renderEmbeddedEntry(entry, env, "block")}\n`),
@@ -713,13 +730,16 @@ async function resolveTemplates(input: {
         notes.push(`${path} is behind a login, so it was not sampled.`);
         continue;
       }
+      const env = envFor(sampling, { id, path, type: item.typeId });
       const entry = await input.graph.prepare(
         id,
-        true,
-        (type) => model.types.get(type)?.role === "page"
+        (target) => candidatesOf(buildData(target, env, fieldTypes)),
+        "sample"
       );
-      if (!entry) continue;
-      const env = envFor(sampling, { id, path, type: item.typeId });
+      if (!entry) {
+        notes.push(path + " could not be sampled within the linked content budget.");
+        continue;
+      }
       const data = buildData(entry, env, fieldTypes);
       samples.push({
         url: `${origin}${path}`,

@@ -65,12 +65,17 @@ export async function deriveEmbedTemplates(input: {
           (input.graph.records?.entries ?? input.graph.entries).has(item.sys.id)
       );
     for (const row of block.rows) {
+      const id = links[row.index]?.sys.id;
+      if (!id || seen.has(id)) continue;
       const target = await input.graph.prepare(
-        links[row.index]?.sys.id ?? "",
-        true,
-        (type) => input.model.types.get(type)?.role === "page"
+        id,
+        (entry) => {
+          if (!input.skip.has(entry.type))
+            candidatesOf(buildData(entry, input.envFor(entry), input.fieldTypes));
+        },
+        "sample"
       );
-      if (!target || input.skip.has(target.type) || seen.has(target.id)) continue;
+      if (!target || input.skip.has(target.type)) continue;
       seen.add(target.id);
       const data = buildData(target, input.envFor(target), input.fieldTypes);
       const list = byType.get(target.type) ?? [];
@@ -114,6 +119,6 @@ export function embedRenderer(
     const data = buildData(entry, env, fieldTypes);
     const form = html.includes("{{{cf.formHtml}}}") ? renderForm(entry, env) : null;
     if (form) data.formHtml = { html: form, text: "" };
-    return renderTemplate(html, data);
+    return renderTemplate(html, data, env.graph);
   };
 }

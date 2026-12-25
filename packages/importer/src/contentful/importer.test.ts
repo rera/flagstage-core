@@ -722,3 +722,43 @@ it("shares the page budget with rendered fragments and streams the sync store bo
   expect(mock.requests.some((r) => r.url.includes("sync_token="))).toBe(true);
   expect(next.pages.filter((file) => file.path.startsWith("_inc/"))).toHaveLength(fragments.length);
 }, 30000);
+
+it("renders a story when unused links exceed the page budget", async () => {
+  const { run, mock } = harness({ space: { stories: 1 } });
+  const promo = mock.entries.get("promoStory")!;
+  const links = Array.from({ length: 25 }, (_, index) => {
+    const id = "unused" + index;
+    mock.upsertEntry({
+      sys: { ...promo.sys, id },
+      fields: { title: { "en-US": id }, headline: { "en-US": "x".repeat(1024 ** 2) } }
+    });
+    return { sys: { type: "Link", linkType: "Entry", id } };
+  });
+  const story = mock.entries.get("story0001")!;
+  story.fields.internal = { "en-US": links };
+  const store = new MemoryBlobStore();
+  const config = {
+    templateSamples: 1,
+    mode: "query",
+    contentTypes: { story: { urlPattern: "/story/{slug}" } }
+  };
+  const result = await run(config, { store });
+  const html = textOf(result, storyPaths(result)[0]!);
+  expect(html).toContain("Get the Acme Magazine");
+  expect(html).toContain("/assets/contentful/asset002/");
+
+  const rerun = (template: string) =>
+    run(config, {
+      store,
+      previous: async (path) =>
+        path === "_templates/cf-story.html"
+          ? new TextEncoder().encode(template)
+          : previousFrom(result)(path)
+    });
+  const limited = await rerun(
+    "<!--cf:if image--><!--cf:each internal limit=1-->{{cf.item.title}}<!--cf:end--><!--cf:else-->{{{cf.internalHtml}}}<!--cf:end-->"
+  );
+  expect(textOf(limited, storyPaths(limited)[0]!)).toBe("unused0");
+  await expect(rerun("{{{cf.internalHtml}}}")).rejects.toThrow("linked content budget");
+  expect([...store.objects.keys()].some((key) => key.includes("/records/"))).toBe(false);
+}, 30000);

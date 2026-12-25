@@ -36,7 +36,7 @@ export function clearEmbedRenderers(): void {
   registry.clear();
 }
 
-export const MAX_NESTING = 4;
+const MAX_NESTING = 4;
 
 export function titleOf(entry: Resolved, env: RenderEnv): string {
   const field = env.model.types.get(entry.type)?.fields.title;

@@ -33,7 +33,7 @@ export type DataValue =
   string | number | boolean | DateValue | HtmlValue | AssetValue | DataObject | DataValue[];
 export type DataObject = { [key: string]: DataValue };
 
-export const MAX_DEPTH = 2;
+const MAX_DEPTH = 2;
 const SKIP = new Set(["contentType", "createdAt", "updatedAt"]);
 
 export function isDate(value: unknown): value is DateValue {
@@ -69,6 +69,28 @@ export function fieldTypesOf(
   return out;
 }
 
+// A template may use a link as data, as an HTML embed, or neither.
+function lazy(
+  data: DataObject | DataValue[],
+  key: string | number,
+  get: () => DataValue | undefined
+) {
+  Object.defineProperty(data, key, {
+    enumerable: true,
+    configurable: true,
+    get() {
+      const value = get();
+      Object.defineProperty(data, key, {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: true
+      });
+      return value;
+    }
+  });
+}
+
 /** Builds the data for one entry. Linked entries are included two levels deep. */
 export function buildData(
   entry: Resolved,
@@ -79,33 +101,36 @@ export function buildData(
   const data: DataObject = {};
   const defs = fieldTypes.get(entry.type);
   for (const [key, value] of Object.entries(entry.fields)) {
-    const converted = convert(value, defs?.get(key), env, fieldTypes, depth);
-    if (converted !== undefined) data[key] = converted;
+    lazy(data, key, () => convert(value, defs?.get(key), env, fieldTypes, depth));
   }
   for (const [key, value] of Object.entries(entry.fields)) {
-    if (!Array.isArray(value)) continue;
-    const links = value.filter(isLink).filter((item) => item.sys.linkType === "Entry");
-    if (links.length === 0) continue;
-    const html: string[] = [];
-    for (const item of links) {
-      const target = env.graph.entry(item.sys.id);
-      if (target) html.push(renderEmbeddedEntry(target, env, "block"));
+    if (Array.isArray(value)) {
+      const links = value.filter(isLink).filter((item) => item.sys.linkType === "Entry");
+      if (!links.length) continue;
+      lazy(data, key + "Html", () => {
+        const html: string[] = [];
+        for (const item of links) {
+          const target = env.graph.entry(item.sys.id);
+          if (target) html.push(renderEmbeddedEntry(target, env, "block"));
+        }
+        return { html: html.join("\n"), text: "" };
+      });
+    } else if (depth === 0 && isLink(value) && value.sys.linkType === "Entry") {
+      lazy(data, key + "Html", () => {
+        const target = env.graph.entry(value.sys.id);
+        return target ? { html: renderEmbeddedEntry(target, env, "block"), text: "" } : undefined;
+      });
     }
-    data[`${key}Html`] = { html: html.join("\n"), text: "" };
-  }
-  for (const [key, value] of Object.entries(entry.fields)) {
-    if (depth > 0 || !isLink(value) || value.sys.linkType !== "Entry") continue;
-    const target = env.graph.entry(value.sys.id);
-    if (target) data[`${key}Html`] = { html: renderEmbeddedEntry(target, env, "block"), text: "" };
   }
   const url = env.pages.href(entry.id);
-  if (url) data.url = url;
+  if (url) lazy(data, "url", () => url);
   const analysis = env.model.types.get(entry.type);
   if (analysis) {
     for (const [role, id] of Object.entries(analysis.fields)) {
-      if (id && data[id] !== undefined && data[role] === undefined) data[role] = data[id];
+      if (id && !(role in data) && id in data) lazy(data, role, () => data[id]);
     }
-    if (data.date === undefined && entry.createdAt) data.date = { iso: entry.createdAt };
+    const iso = entry.createdAt;
+    if (!("date" in data) && iso) data.date = { iso };
   }
   return data;
 }
@@ -130,6 +155,21 @@ function convert(
   }
   if (isLink(value)) return link(value, env, fieldTypes, depth);
   if (Array.isArray(value)) {
+    // A limited loop only reads its first rows. Use the staged index to
+    // omit unpublished links without decoding every list member.
+    const records = env.graph.records;
+    if (
+      records &&
+      depth < MAX_DEPTH &&
+      value.every((item) => isLink(item) && item.sys.linkType === "Entry")
+    ) {
+      const items: DataValue[] = [];
+      for (const item of value) {
+        if (!records.entries.has(item.sys.id)) continue;
+        lazy(items, items.length, () => link(item, env, fieldTypes, depth));
+      }
+      return items;
+    }
     const items = value
       .map((item) => convert(item, undefined, env, fieldTypes, depth))
       .filter((item): item is DataValue => item !== undefined);
@@ -184,8 +224,7 @@ function link(
   // Another page's own content (its tags, its source line) is not shown here. Only how to link to it.
   const out: DataObject = {};
   for (const key of ["title", "summary", "image", "date", "slug", "url"]) {
-    const item = built[key];
-    if (item !== undefined) out[key] = item;
+    if (key in built) lazy(out, key, () => built[key]);
   }
   return out;
 }
@@ -236,6 +275,7 @@ export type Candidate = {
 export function candidatesOf(data: DataObject): Candidate[] {
   const out: Candidate[] = [];
   const visit = (value: DataValue, path: string, item: Candidate["item"], inList: boolean) => {
+    if (value === undefined) return;
     const key = path.split(".").pop() ?? "";
     if (SKIP.has(key) && path.includes(".")) return;
     if (path === "url") return;
