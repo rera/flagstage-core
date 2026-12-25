@@ -1,4 +1,6 @@
-import type { BlobStore } from "@flagstage/storage";
+import { createHash } from "node:crypto";
+import { imageSize } from "./image-size";
+import { collect, openStream, writeStream, type BlobStore } from "@flagstage/storage";
 
 import { addRendering, emptyRenderTally, readRenderTally, type RenderTally } from "./render-report";
 import type { CapturedFile, ImportResult, PageRendering, SkippedPage } from "./types";
@@ -353,15 +355,64 @@ export class ProgressJournal {
   }
 }
 
-/** Read streamed page and asset bytes back onto the result for extraction and storage. */
+/** Hash a transfer in flight. Keep only a bounded image header for dimensions. */
+export async function describeTransfer(
+  key: string,
+  body: AsyncIterable<Uint8Array>,
+  destination?: { store: BlobStore; contentType: string }
+) {
+  const hash = createHash("sha256");
+  const head = Buffer.allocUnsafe(128 * 1024);
+  let size = 0;
+  async function* chunks() {
+    for await (const chunk of body) {
+      hash.update(chunk);
+      if (size < head.length) head.set(chunk.subarray(0, head.length - size), size);
+      size += chunk.length;
+      yield chunk;
+    }
+  }
+  if (destination) await writeStream(destination.store, key, chunks(), destination.contentType);
+  else
+    for await (const _chunk of chunks()) {
+      /* hash only */
+    }
+  return { key, hash: hash.digest("hex"), size, ...imageSize(head.subarray(0, size)) };
+}
+
+// Larger text assets are preserved byte-for-byte like binary downloads.
+export const REWRITE_LIMIT = 5 * 1024 * 1024;
+export function needsRewrite(path: string, size = 0) {
+  if (size >= REWRITE_LIMIT) return false;
+  return /\.(?:html?|css|xml|rss|atom|json|txt|webmanifest)$/i.test(path);
+}
+
+/** Only pages and editable text need their bytes for rewriting. */
 export async function hydrateCaptured(
   store: BlobStore,
   result: ImportResult
 ): Promise<ImportResult> {
   if (!result.capturePrefix) return result;
   const prefix = result.capturePrefix;
-  const load = async (file: CapturedFile): Promise<CapturedFile> => {
-    if (file.body.byteLength > 0) return file;
+  const load = async (file: CapturedFile, asset = false): Promise<CapturedFile> => {
+    if (file.stored || file.body.byteLength > 0) return file;
+    if (asset) {
+      const key = captureFileKey(prefix, file.path);
+      const object = await openStream(store, key);
+      if (!object) throw new Error("Missing capture " + file.path);
+      if (needsRewrite(file.path, object.size)) {
+        return {
+          ...file,
+          contentType: object.contentType || file.contentType,
+          body: await collect(object.body, REWRITE_LIMIT)
+        };
+      }
+      return {
+        ...file,
+        contentType: object.contentType || file.contentType,
+        stored: await describeTransfer(key, object.body)
+      };
+    }
     const stored = await store.get(captureFileKey(prefix, file.path));
     if (!stored) throw new Error(`Imported file is missing from storage (${file.path}).`);
     return {
@@ -374,7 +425,7 @@ export async function hydrateCaptured(
   return {
     ...result,
     pages: await mapLimited(result.pages, load),
-    assets: await mapLimited(result.assets, load)
+    assets: await mapLimited(result.assets, (file) => load(file, true))
   };
 }
 

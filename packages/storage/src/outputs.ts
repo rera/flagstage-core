@@ -1,7 +1,8 @@
+import { collect, openStream } from "./streams";
 import { contentTypeForKey } from "./content-type";
 import { blobKey, manifestKey, outputPrefix } from "./paths";
 import { resolveRequestPath } from "./resolve";
-import type { BlobStore, StoredObject } from "./types";
+import type { BlobStore, StoredObject, StoredStream } from "./types";
 
 /**
  * The public files of one snapshot: output key to sha256 of the built bytes.
@@ -78,13 +79,27 @@ export async function readPublicFile(
   requestPath: string,
   known?: OutputManifest | null
 ): Promise<StoredObject | null> {
+  const object = await openPublicFile(store, storagePrefix, requestPath, known);
+  return object && { body: await collect(object.body), contentType: object.contentType };
+}
+
+export async function openPublicFile(
+  store: BlobStore,
+  storagePrefix: string,
+  requestPath: string,
+  known?: OutputManifest | null
+): Promise<StoredStream | null> {
   const manifest = known === undefined ? await readOutputManifest(store, storagePrefix) : known;
   if (!manifest) {
     const root = storagePrefix.endsWith("/") ? storagePrefix : `${storagePrefix}/`;
     const resolved = resolveRequestPath(root, requestPath);
-    return resolved.ok ? store.get(resolved.key) : null;
+    return resolved.ok ? openStream(store, resolved.key) : null;
   }
   const resolved = resolveRequestPath("p/", requestPath);
   if (!resolved.ok) return null;
-  return readOutputFile(store, storagePrefix, manifest, resolved.key.slice("p/".length));
+
+  const key = resolved.key.slice(2);
+  if (!Object.hasOwn(manifest.files, key)) return null;
+  const object = await openStream(store, outputObjectKey(storagePrefix, manifest, key));
+  return object && { ...object, contentType: contentTypeForKey(key) };
 }

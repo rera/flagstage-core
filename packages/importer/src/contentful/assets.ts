@@ -156,6 +156,7 @@ export class AssetPlan {
     options: {
       maxAssets: number;
       concurrency?: number;
+      stream?: Parameters<typeof downloadAssets>[2]["stream"];
       save?: (file: CapturedFile) => Promise<CapturedFile>;
     }
   ): Promise<{ files: CapturedFile[]; missing: string[] }> {

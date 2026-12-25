@@ -174,6 +174,8 @@ export function imageSourceOf(open: OpenSource): ImageSource {
       return all;
     },
     async read(path) {
+      // The optional image codec requires a complete input. Leave large originals intact.
+      if ((open.refs.get(path)?.size ?? 0) > 5 * 1024 * 1024) return null;
       return (await open.get(path))?.body ?? null;
     }
   };

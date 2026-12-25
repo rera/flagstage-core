@@ -1,3 +1,5 @@
+import { Readable } from "node:stream";
+import { collect } from "@flagstage/storage";
 import {
   EDGE_FILE,
   edgeHeaders,
@@ -9,6 +11,11 @@ import type { BlobStore } from "@flagstage/storage";
 
 import { servePublicFile } from "./public-file";
 
+function webBody(body: AsyncIterable<Uint8Array>) {
+  return Readable.toWeb(Readable.from(body, { objectMode: false }), {
+    strategy: { highWaterMark: 1 }
+  }) as ReadableStream<Uint8Array>;
+}
 const decoder = new TextDecoder();
 const cache = new Map<string, { at: number; rules: ReturnType<typeof parseEdgeRules> }>();
 const TTL_MS = 5_000;
@@ -17,7 +24,12 @@ async function edgeRulesFor(store: BlobStore, storagePrefix: string) {
   let hit = cache.get(storagePrefix);
   if (!hit || Date.now() - hit.at > TTL_MS) {
     const object = await servePublicFile(store, storagePrefix, `/${EDGE_FILE}`);
-    hit = { at: Date.now(), rules: object ? parseEdgeRules(decoder.decode(object.body)) : [] };
+    hit = {
+      at: Date.now(),
+      rules: object
+        ? parseEdgeRules(decoder.decode(await collect(object.body, 32 * 1024 * 1024)))
+        : []
+    };
     if (cache.size > 200) cache.clear();
     cache.set(storagePrefix, hit);
   }
@@ -79,7 +91,7 @@ export async function servePreview(input: {
   const failed = async (status: 404 | 410, fallback: string) => {
     const page = await servePublicFile(input.store, input.storagePrefix, `/${status}.html`);
     return page
-      ? respond(Buffer.from(page.body), status, page.contentType)
+      ? respond(webBody(page.body), status, page.contentType)
       : respond(fallback, status, "text/plain; charset=utf-8");
   };
   let requestPath = input.requestPath;
@@ -96,5 +108,5 @@ export async function servePreview(input: {
   if (action?.type === "rewrite") requestPath = action.path;
   const object = await servePublicFile(input.store, input.storagePrefix, requestPath);
   if (!object) return failed(404, "Not found");
-  return respond(Buffer.from(object.body), 200, object.contentType);
+  return respond(webBody(object.body), 200, object.contentType);
 }

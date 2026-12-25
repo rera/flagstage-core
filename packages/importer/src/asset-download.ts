@@ -39,6 +39,7 @@ export async function downloadAssets(
   options: {
     maxAssets: number;
     concurrency?: number;
+    stream?: (path: string, type: string, body: AsyncIterable<Uint8Array>) => Promise<void>;
     save?: (file: CapturedFile) => Promise<CapturedFile>;
   }
 ): Promise<{ files: CapturedFile[]; missing: string[]; notes: AssetNote[] }> {
@@ -60,7 +61,19 @@ export async function downloadAssets(
           continue;
         }
         try {
-          const response = await fetchPage(request.url);
+          let streamed = false;
+          const response = await fetchPage(request.url, {
+            stream: (type, status) => {
+              const save = options.stream;
+              if (!save) return;
+              if (status < 200 || status >= 300 || isActiveContent(request.contentType || type))
+                return false;
+              return async (body) => {
+                await save(request.path, request.contentType || type, body);
+                streamed = true;
+              };
+            }
+          });
           if (!response || response.status < 200 || response.status >= 300) {
             notes.push({ id: request.id, reason: "The file did not download." });
             missing.push(`/${request.path}`);
@@ -88,7 +101,7 @@ export async function downloadAssets(
             body: response.body,
             contentType
           };
-          files.push(options.save ? await options.save(file) : file);
+          files.push(!streamed && options.save ? await options.save(file) : file);
         } catch {
           notes.push({ id: request.id, reason: "The file did not download." });
           missing.push(`/${request.path}`);

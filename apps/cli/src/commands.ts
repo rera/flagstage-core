@@ -20,7 +20,9 @@ import {
 import { MAX_IMPORT_MAX_ASSETS, MAX_IMPORT_MAX_PAGES, type createLogger } from "@flagstage/config";
 import {
   publicPrefixFor,
-  readOutputFile,
+  outputObjectKey,
+  openStream,
+  streamOf,
   readOutputManifest,
   type BlobStore
 } from "@flagstage/storage";
@@ -405,7 +407,7 @@ export async function exportSiteArchive(input: {
   db: Database;
   store: BlobStore;
   siteRef: string;
-}): Promise<{ filename: string; body: Buffer }> {
+}): Promise<{ filename: string; body: ReturnType<typeof packTarGz> }> {
   const bySlug = await input.db.select().from(site).where(eq(site.slug, input.siteRef)).limit(1);
   const byId = bySlug[0]
     ? bySlug
@@ -420,25 +422,22 @@ export async function exportSiteArchive(input: {
     .limit(1);
   const current = snaps[0];
   if (!current) throw new Error("The published snapshot is missing.");
-  const files: Array<{ name: string; body: Uint8Array }> = [];
+
+  const files: Parameters<typeof packTarGz>[0] = [];
   const paths: string[] = [];
+  const add = (name: string, key: string) => {
+    paths.push(name);
+    files.push({ name: "files/" + name, open: () => openStream(input.store, key) });
+  };
   const manifest = await readOutputManifest(input.store, current.storagePrefix);
   if (manifest) {
-    for (const key of Object.keys(manifest.files).sort()) {
-      const object = await readOutputFile(input.store, current.storagePrefix, manifest, key);
-      if (!object) continue;
-      paths.push(key);
-      files.push({ name: `files/${key}`, body: object.body });
-    }
+    for (const key of Object.keys(manifest.files).sort())
+      add(key, outputObjectKey(current.storagePrefix, manifest, key));
   } else {
     const prefix = await publicPrefixFor(input.store, current.storagePrefix);
     for (const item of await input.store.list(prefix)) {
       const relative = item.key.slice(prefix.length).replace(/^\/+/, "");
-      if (!relative || relative.endsWith("/")) continue;
-      const object = await input.store.get(item.key);
-      if (!object) continue;
-      paths.push(relative);
-      files.push({ name: `files/${relative}`, body: object.body });
+      if (relative && !relative.endsWith("/")) add(relative, item.key);
     }
   }
   const content = {
@@ -454,7 +453,8 @@ export async function exportSiteArchive(input: {
   };
   files.unshift({
     name: "content.json",
-    body: new TextEncoder().encode(`${JSON.stringify(content, null, 2)}\n`)
+    open: async () =>
+      streamOf(Buffer.from(`${JSON.stringify(content, null, 2)}\n`), "application/json")
   });
   return { filename: `${found.slug}.tgz`, body: packTarGz(files) };
 }

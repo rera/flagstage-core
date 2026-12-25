@@ -1,6 +1,14 @@
-import type { BlobStore, StoredObject } from "@flagstage/storage";
+import { collect, openStream, type BlobStore, type StoredObject } from "@flagstage/storage";
 
-import { captureFileKey, normalizeCapturePrefix, ProgressJournal, rawPageKey } from "./capture";
+import {
+  describeTransfer,
+  needsRewrite,
+  REWRITE_LIMIT,
+  captureFileKey,
+  normalizeCapturePrefix,
+  ProgressJournal,
+  rawPageKey
+} from "./capture";
 import { renderReport } from "./render-report";
 import {
   allowAll,
@@ -227,9 +235,36 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     }
   }
 
+  const transfers = new Map<string, CapturedFile>();
+  const acquire = async (path: string, fetch: PageFetch, page = false) => {
+    let streamed = false;
+    const response = await fetch(path === "/" ? origin.origin : new URL(path, origin).toString(), {
+      stream: (type, status) => {
+        if (!external) return;
+        if (status >= 400) return false;
+        if (
+          page &&
+          !/^(image|video|audio|font)\/|^application\/(octet-stream|pdf)|^text\/css/i.test(type)
+        )
+          return;
+        return async (body) => {
+          const rel = storagePath(path);
+          const contentType = type || "application/octet-stream";
+          const stored = await describeTransfer(captureFileKey(prefix, rel), body, {
+            store,
+            contentType
+          });
+          if (!needsRewrite(rel, stored.size))
+            transfers.set(rel, { path: rel, body: new Uint8Array(), contentType, stored });
+          streamed = true;
+        };
+      }
+    });
+    return streamed && response ? { ...response, streamed } : response;
+  };
   if (robots.allowed("/") && !donePages.has("/")) {
     await pace();
-    const home = await renderPage(origin.origin);
+    const home = await acquire("/", renderPage, true);
     if (!home || home.status >= 400) throw new Error("The site did not answer.");
     prefetched.set("/", home);
   }
@@ -319,7 +354,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       response = cached;
     } else {
       await pace();
-      response = await renderPage(new URL(path, origin).toString());
+      response = await acquire(path, renderPage, true);
     }
     if (!response || response.status >= 400) {
       await journal.skip({
@@ -349,9 +384,19 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     await report("crawling", pagesFound());
   };
 
-  const scanStylesheet = (path: string, response: Fetched) => {
+  const scanStoredCss = async (path: string) => {
+    const object = await openStream(store, captureFileKey(prefix, storagePath(path)));
+    if (!object) return;
+    if (object.size >= REWRITE_LIMIT) {
+      await object.body[Symbol.asyncIterator]().return?.();
+      return;
+    }
+    input.media?.scan(TEXT.decode(await collect(object.body, REWRITE_LIMIT)), "css");
+  };
+  const scanStylesheet = async (path: string, response: Fetched) => {
     if (!input.media) return;
     if (/\.css$/i.test(path) || response.contentType.toLowerCase().includes("css")) {
+      if ("streamed" in response) return scanStoredCss(path);
       input.media.scan(TEXT.decode(response.body), "css");
     }
   };
@@ -363,26 +408,26 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       assetCss.set(path, fromCss);
       assetSlots += 1;
     }
-    await store.put(
-      captureFileKey(prefix, storagePath(path)),
-      response.body,
-      response.contentType || "application/octet-stream"
-    );
+    if (!("streamed" in response))
+      await store.put(
+        captureFileKey(prefix, storagePath(path)),
+        response.body,
+        response.contentType || "application/octet-stream"
+      );
     doneAssets.add(path);
-    scanStylesheet(path, response);
+    await scanStylesheet(path, response);
     await journal.asset(path);
   };
 
   const processAsset = async (path: string) => {
     if (doneAssets.has(path)) {
       if (input.media && /\.css$/i.test(path)) {
-        const stored = await store.get(captureFileKey(prefix, storagePath(path)));
-        if (stored) input.media.scan(TEXT.decode(stored.body), "css");
+        await scanStoredCss(path);
       }
       return;
     }
     await pace();
-    const response = await fetchPage(new URL(path, origin).toString());
+    const response = await acquire(path, fetchPage);
     if (!response || response.status >= 400) {
       if (assetCss.get(path)) await journal.cssBackground(path);
       await journal.missing(path);
@@ -393,13 +438,14 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
       assetCss.set(path, false);
       assetSlots += 1;
     }
-    await store.put(
-      captureFileKey(prefix, storagePath(path)),
-      response.body,
-      response.contentType || "application/octet-stream"
-    );
+    if (!("streamed" in response))
+      await store.put(
+        captureFileKey(prefix, storagePath(path)),
+        response.body,
+        response.contentType || "application/octet-stream"
+      );
     doneAssets.add(path);
-    scanStylesheet(path, response);
+    await scanStylesheet(path, response);
     await journal.asset(path);
   };
 
@@ -453,7 +499,9 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   await journal.flush();
 
   const pages = await filesFor(store, prefix, progress.pages, external, "text/html; charset=utf-8");
-  const assets = await assetFiles(store, prefix, progress.assets, external);
+  const assets = (await assetFiles(store, prefix, progress.assets, external)).map(
+    (file) => transfers.get(file.path) ?? file
+  );
   const pagesProcessed = progress.pages.length + progress.skipped.length;
   const render = progress.render ? renderReport(progress.render) : undefined;
   return {

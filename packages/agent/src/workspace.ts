@@ -98,7 +98,15 @@ export function selectStaged(
 ): string[] {
   const paths = [...entries.keys()];
   const pages = paths.filter(isToolPage);
-  if (pages.length <= (options.fullBelowPages ?? FULL_WORKSPACE_PAGES)) return paths;
+
+  // A one-page site can still have gigabytes of media.
+  const sizes = [...entries.values()].map((entry) => entry.size);
+  if (
+    pages.length <= (options.fullBelowPages ?? FULL_WORKSPACE_PAGES) &&
+    sizes.every((size) => size < 5 * 1024 * 1024) &&
+    sizes.reduce((sum, size) => sum + size, 0) <= 32 * 1024 * 1024
+  )
+    return paths;
   const staged = new Set<string>();
   let styles = 0;
   for (const path of paths) {

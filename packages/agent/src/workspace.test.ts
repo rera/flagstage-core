@@ -33,6 +33,11 @@ function bigSite(pages = 300): string[] {
 }
 
 describe("starting files for the editor", () => {
+  it("keeps large media out of the editor even on a one-page site", () => {
+    expect(
+      selectStaged(entries(["index.html", "film.mp4"], { "film.mp4": 3 * 1024 ** 3 }), "edit")
+    ).toEqual(["index.html"]);
+  });
   it("hands a small site over whole", () => {
     const all = bigSite(20);
     expect(selectStaged(entries(all), "Change the headline")).toEqual(all);

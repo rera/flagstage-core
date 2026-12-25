@@ -84,10 +84,12 @@ async function mapLimited<T, U>(items: readonly T[], fn: (item: T) => Promise<U>
 }
 
 function describe(file: CapturedFile): AssetFile {
-  const size = imageSize(file.body);
+  const size = file.stored
+    ? { width: file.stored.width, height: file.stored.height }
+    : imageSize(file.body);
   return {
-    sha256: sha256(file.body),
-    bytes: file.body.byteLength,
+    sha256: file.stored?.hash ?? sha256(file.body),
+    bytes: file.stored?.size ?? file.body.byteLength,
     contentType: file.contentType,
     ...(size ? size : {})
   };
@@ -167,7 +169,7 @@ export async function rehostAssets(
   await mapLimited(keys, async (key) => {
     outcomes.set(key, await media.request(key));
   });
-  if (!options.media) media.close();
+  if (!options.media) await media.close();
 
   let room = Math.max(0, options.maxAssets - result.assets.length);
   let downloaded = 0;
@@ -185,7 +187,7 @@ export async function rehostAssets(
     if (outcome.reused) reused += 1;
     else downloaded += 1;
     const file = outcome.file;
-    const digest = sha256(file.body);
+    const digest = file.stored?.hash ?? sha256(file.body);
     const same = bytesAt.get(digest);
     if (same) {
       target.set(key, same);

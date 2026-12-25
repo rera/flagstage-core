@@ -1,4 +1,7 @@
-import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createReadStream, createWriteStream } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { randomUUID } from "node:crypto";
+import { rename, copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { contentTypeForKey } from "./content-type";
@@ -34,13 +37,55 @@ export class FsBlobStore implements BlobStore {
     await writeFile(join(this.root, "_meta.json"), JSON.stringify(meta));
   }
 
+  private updating = Promise.resolve();
+
+  // Concurrent uploads must not overwrite one another's content types.
+  private updateMeta(change: (meta: Meta) => void) {
+    const next = this.updating.then(async () => {
+      const meta = await this.readMeta();
+      change(meta);
+      await this.writeMeta(meta);
+    });
+    this.updating = next.catch(() => undefined);
+    return next;
+  }
+
   async put(key: string, body: Uint8Array, contentType?: string): Promise<void> {
     const path = this.pathFor(key);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, body);
-    const meta = await this.readMeta();
-    meta[key] = contentType ?? contentTypeForKey(key);
-    await this.writeMeta(meta);
+    await this.updateMeta((meta) => {
+      meta[key] = contentType ?? contentTypeForKey(key);
+    });
+  }
+
+  async getStream(key: string) {
+    const path = this.pathFor(key);
+    try {
+      const { size } = await stat(path);
+      return {
+        size,
+        body: createReadStream(path),
+        contentType: (await this.readMeta())[key] ?? contentTypeForKey(key)
+      };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+  }
+  async putStream(key: string, body: AsyncIterable<Uint8Array>, contentType?: string) {
+    const path = this.pathFor(key);
+    const partial = path + "." + randomUUID();
+    await mkdir(dirname(path), { recursive: true });
+    try {
+      await pipeline(body, createWriteStream(partial));
+      await rename(partial, path);
+      await this.updateMeta((meta) => {
+        meta[key] = contentType ?? contentTypeForKey(key);
+      });
+    } finally {
+      await rm(partial, { force: true });
+    }
   }
 
   async get(key: string): Promise<StoredObject | null> {
@@ -83,9 +128,9 @@ export class FsBlobStore implements BlobStore {
 
   async delete(key: string): Promise<void> {
     await rm(this.pathFor(key), { force: true });
-    const meta = await this.readMeta();
-    delete meta[key];
-    await this.writeMeta(meta);
+    await this.updateMeta((meta) => {
+      delete meta[key];
+    });
   }
 
   async copy(fromKey: string, toKey: string, options?: { contentType?: string }): Promise<void> {
@@ -93,8 +138,8 @@ export class FsBlobStore implements BlobStore {
     const to = this.pathFor(toKey);
     await mkdir(dirname(to), { recursive: true });
     await copyFile(from, to);
-    const meta = await this.readMeta();
-    meta[toKey] = options?.contentType ?? meta[fromKey] ?? contentTypeForKey(toKey);
-    await this.writeMeta(meta);
+    await this.updateMeta((meta) => {
+      meta[toKey] = options?.contentType ?? meta[fromKey] ?? contentTypeForKey(toKey);
+    });
   }
 }

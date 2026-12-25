@@ -1,4 +1,5 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { pipeline } from "node:stream/promises";
+import { readFileSync, createWriteStream } from "node:fs";
 
 import pg from "pg";
 
@@ -187,7 +188,7 @@ try {
       store: createBlobStore(config),
       siteRef: parsed.site
     });
-    writeFileSync(parsed.out, exported.body);
+    await pipeline(exported.body, createWriteStream(parsed.out));
     console.log(parsed.out);
   }
 } finally {

@@ -48,9 +48,11 @@ export async function storeImport(input: {
   const snapshotId = randomUUID();
   const prefix = snapshotPrefix(input.siteId, snapshotId);
   const sites = await input.db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
+  const references = new Map<string, import("@flagstage/storage").SourceEntry & { key: string }>();
   let files = new Map<string, Uint8Array>();
   for (const file of [...input.result.pages, ...input.result.assets]) {
-    files.set(file.path, file.body);
+    if (file.stored) references.set(file.path, file.stored);
+    else files.set(file.path, file.body);
   }
   let meta: Record<string, string> | undefined;
   if (input.appOrigin) {
@@ -62,6 +64,7 @@ export async function storeImport(input: {
     siteId: input.siteId,
     storagePrefix: prefix,
     parent: null,
+    references,
     files,
     meta
   });

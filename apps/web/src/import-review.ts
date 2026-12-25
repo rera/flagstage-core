@@ -162,11 +162,12 @@ export function readImportSummary(input: {
   skill: string | null;
   baseline: string | null;
   siteId: string;
+  labels?: ReadonlyMap<string, string>;
   pagesHtml?: ReadonlyMap<string, string | null>;
 }): ImportSummary {
   const sections = readSections(input.drift);
   const pageTypes = readPageTypes(input.skill);
-  const flags = readFlags(input.report, input.siteId, input.pagesHtml ?? new Map());
+  const flags = readFlags(input.report, input.siteId, input.pagesHtml ?? new Map(), input.labels);
   return {
     pages: readPageCount(input.baseline, input.stats),
     sections,
@@ -271,12 +272,14 @@ function readPageTypes(skill: string | null): ImportPageType[] {
 function readFlags(
   report: unknown,
   siteId: string,
-  pagesHtml: ReadonlyMap<string, string | null>
+  pagesHtml: ReadonlyMap<string, string | null>,
+  labels?: ReadonlyMap<string, string>
 ): ImportFlag[] {
   return readFlagGroups(report).map((flag) => ({
     detail: flag.detail,
     pagePath: flag.pagePath,
-    label: pageLabel(flag.pagePath, pagesHtml.get(flag.pagePath) ?? null),
+    label:
+      labels?.get(flag.pagePath) ?? pageLabel(flag.pagePath, pagesHtml.get(flag.pagePath) ?? null),
     href: pageHref(siteId, flag.pagePath)
   }));
 }
@@ -409,7 +412,7 @@ function publicPath(storagePath: string): string {
   return `/${storagePath.replace(/^\/+/, "")}`;
 }
 
-function pageLabel(storagePath: string, html: string | null): string {
+export function pageLabel(storagePath: string, html: string | null): string {
   const titled = html ? readTitle(html) : "";
   if (titled) return titled;
   const path = publicPath(storagePath);

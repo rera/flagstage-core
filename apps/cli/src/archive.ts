@@ -1,4 +1,5 @@
-import { gzipSync } from "node:zlib";
+import { Readable, pipeline } from "node:stream";
+import { createGzip } from "node:zlib";
 
 function splitName(name: string): { name: string; prefix: string } {
   if (name.length <= 100) return { name, prefix: "" };
@@ -36,14 +37,34 @@ function header(path: string, size: number): Buffer {
 }
 
 /** ustar archive, gzip-compressed. Paths may use a directory prefix. */
-export function packTarGz(files: Array<{ name: string; body: Uint8Array }>): Buffer {
-  const chunks: Buffer[] = [];
-  for (const file of files) {
-    chunks.push(header(file.name, file.body.byteLength));
-    chunks.push(Buffer.from(file.body));
-    const extra = (512 - (file.body.byteLength % 512)) % 512;
-    if (extra) chunks.push(Buffer.alloc(extra));
+
+export function packTarGz(
+  files: Array<{
+    name: string;
+    open: () => Promise<{ size: number; body: AsyncIterable<Uint8Array> } | null>;
+  }>
+) {
+  async function* tar() {
+    for (const file of files) {
+      const object = await file.open();
+      if (!object) throw new Error("Missing archive file " + file.name);
+      let size = 0;
+      try {
+        if (object.size < 0 || object.size > 0o77777777777)
+          throw new Error("Invalid tar entry size");
+        yield header(file.name, object.size);
+        for await (const chunk of object.body) {
+          size += chunk.length;
+          yield chunk;
+        }
+        if (size !== object.size) throw new Error("Incomplete archive file " + file.name);
+      } finally {
+        if (!size) await object.body[Symbol.asyncIterator]().return?.();
+      }
+      const extra = (512 - (size % 512)) % 512;
+      if (extra) yield Buffer.alloc(extra);
+    }
+    yield Buffer.alloc(1024);
   }
-  chunks.push(Buffer.alloc(1024));
-  return gzipSync(Buffer.concat(chunks));
+  return pipeline(Readable.from(tar(), { objectMode: false }), createGzip(), () => {});
 }

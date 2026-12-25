@@ -17,7 +17,9 @@ export type ImportProgress = {
 };
 
 /** Reads one file from the previous import's source tree, by its snapshot path. Null when there is none. */
-export type PreviousSource = (path: string) => Promise<Uint8Array | null>;
+export type PreviousSource = ((path: string) => Promise<Uint8Array | null>) & {
+  ref?: (path: string) => Promise<import("@flagstage/storage").SourceFileRef | undefined>;
+};
 
 export type ImportOptions = {
   sourceUrl: string;

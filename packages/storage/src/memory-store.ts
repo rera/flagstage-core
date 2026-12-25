@@ -1,3 +1,4 @@
+import { streamOf, collect, openStream, writeStream } from "./streams";
 import { contentTypeForKey } from "./content-type";
 import type { BlobStore, StoredObject } from "./types";
 
@@ -15,6 +16,13 @@ export class MemoryBlobStore implements BlobStore {
     this.objects.set(key, { body, contentType: contentType ?? contentTypeForKey(key) });
   }
 
+  async getStream(key: string) {
+    const object = await this.get(key);
+    return object && streamOf(object.body, object.contentType);
+  }
+  async putStream(key: string, body: AsyncIterable<Uint8Array>, contentType?: string) {
+    await this.put(key, await collect(body), contentType);
+  }
   async get(key: string): Promise<StoredObject | null> {
     const object = this.objects.get(key) ?? null;
     if (!object || !this.copyOnRead) return object;
@@ -72,6 +80,26 @@ export class CountingBlobStore implements BlobStore {
     private readonly sampleHeap = false
   ) {}
 
+  async getStream(key: string) {
+    this.counts.get++;
+    const object = await this.track(() => openStream(this.inner, key));
+    if (object) this.counts.bytesRead += object.size;
+    return object;
+  }
+  async putStream(key: string, body: AsyncIterable<Uint8Array>, contentType?: string) {
+    this.counts.put++;
+    this.puts.push(key);
+    const counts = this.counts;
+    async function* measured() {
+      for await (const chunk of body) {
+        counts.bytesWritten += chunk.length;
+        yield chunk;
+      }
+    }
+    await this.track(() =>
+      writeStream(this.inner, key, measured(), contentType ?? contentTypeForKey(key))
+    );
+  }
   reset(): void {
     this.peakHeapBytes = 0;
     this.counts = emptyCounts();

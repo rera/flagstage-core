@@ -391,8 +391,8 @@ describe("content-addressed source", () => {
     await inner.put(`${sourcePrefix(legacy)}b.html`, encoder.encode("b"));
     const first = await loadSourceManifest(store, { siteId: SITE, storagePrefix: legacy });
     expect(Object.keys(first.files)).toEqual(["a.html", "b.html", "index.html"]);
-    expect(store.counts.put).toBe(3);
-    expect(store.puts.filter((key) => key.startsWith(blobPrefix(SITE)))).toHaveLength(2);
+    expect(store.counts.put).toBe(1);
+    expect(store.copies.filter((key) => key.startsWith(blobPrefix(SITE)))).toHaveLength(2);
     store.reset();
     const again = await loadSourceManifest(store, { siteId: SITE, storagePrefix: legacy });
     expect(again).toEqual(first);

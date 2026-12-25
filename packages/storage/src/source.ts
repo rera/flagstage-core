@@ -1,3 +1,4 @@
+import { openStream } from "./streams";
 import { createHash } from "node:crypto";
 
 import { contentTypeForKey } from "./content-type";
@@ -123,6 +124,7 @@ export async function commitSourceTree(
     siteId: string;
     storagePrefix: string;
     parent: SourceManifest | null;
+    references?: ReadonlyMap<string, SourceEntry & { key: string }>;
     files: ReadonlyMap<string, Uint8Array>;
     meta?: Record<string, string>;
   }
@@ -158,6 +160,7 @@ async function commit(
     siteId: string;
     storagePrefix: string;
     parent: SourceManifest | null;
+    references?: ReadonlyMap<string, SourceEntry & { key: string }>;
     meta?: Record<string, string>;
   },
   upserts: ReadonlyMap<string, Uint8Array>,
@@ -181,7 +184,31 @@ async function commit(
     files[path] = { hash, size: body.byteLength };
     if (!stored.has(hash) && !pending.has(hash)) pending.set(hash, body);
   }
+
   let uploadedBytes = 0;
+  let copied = 0;
+  await mapLimit(
+    [...(input.references ?? [])],
+    SOURCE_CONCURRENCY,
+    async ([path, { key, hash, size }]) => {
+      if (
+        !isSafeSourcePath(path) ||
+        !/^[0-9a-f]{64}$/.test(hash) ||
+        !Number.isSafeInteger(size) ||
+        size < 0
+      )
+        throw new Error("Invalid source reference");
+      if (upserts.has(path)) return;
+      files[path] = { hash, size };
+      if (stored.has(hash) || pending.has(hash)) return;
+      stored.add(hash);
+      const target = blobKey(blobs, hash);
+      if (key === target) return;
+      await store.copy(key, target, { contentType: "application/octet-stream" });
+      uploadedBytes += size;
+      copied++;
+    }
+  );
   await mapLimit([...pending], SOURCE_CONCURRENCY, async ([hash, body]) => {
     await store.put(blobKey(blobs, hash), body, "application/octet-stream");
     uploadedBytes += body.byteLength;
@@ -208,7 +235,7 @@ async function commit(
     manifest,
     fileCount: Object.keys(sorted).length,
     bytes,
-    uploaded: pending.size,
+    uploaded: pending.size + copied,
     uploadedBytes
   };
 }
@@ -221,7 +248,7 @@ async function commit(
  */
 export async function loadSourceManifest(
   store: BlobStore,
-  input: { siteId: string; storagePrefix: string }
+  input: { siteId: string; storagePrefix: string; persistLegacy?: boolean }
 ): Promise<SourceManifest> {
   const existing = await readSourceManifest(store, input.storagePrefix);
   if (existing) return existing;
@@ -229,14 +256,22 @@ export async function loadSourceManifest(
   const blobs = blobPrefix(input.siteId);
   const entries: Record<string, SourceEntry> = {};
   const seen = new Set<string>();
-  await mapLimit([...source.refs.keys()], SOURCE_CONCURRENCY, async (path) => {
-    const object = await source.get(path);
-    if (!object) return;
-    const hash = hashBytes(object.body);
-    entries[path] = { hash, size: object.body.byteLength };
+  await mapLimit([...source.refs.values()], SOURCE_CONCURRENCY, async (ref) => {
+    const { path } = ref;
+    const object = await openStream(store, ref.key);
+    if (!object) throw new Error("Snapshot object is missing: " + ref.key);
+    const digest = createHash("sha256");
+    let size = 0;
+    for await (const chunk of object.body) {
+      digest.update(chunk);
+      size += chunk.length;
+    }
+    if (size !== ref.size) throw new Error("Incomplete snapshot object: " + ref.key);
+    const hash = digest.digest("hex");
+    entries[path] = { hash, size };
     if (seen.has(hash)) return;
     seen.add(hash);
-    await store.put(blobKey(blobs, hash), object.body, "application/octet-stream");
+    await store.copy(ref.key, blobKey(blobs, hash), { contentType: "application/octet-stream" });
   });
   const files: Record<string, SourceEntry> = {};
   for (const path of Object.keys(entries).sort()) {
@@ -244,6 +279,7 @@ export async function loadSourceManifest(
     if (entry) files[path] = entry;
   }
   const manifest: SourceManifest = { version: 1, blobs, files };
+  if (input.persistLegacy === false) return manifest;
   await store.put(
     sourceManifestKey(input.storagePrefix),
     encoder.encode(JSON.stringify(manifest)),

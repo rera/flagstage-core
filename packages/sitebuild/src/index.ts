@@ -1,5 +1,5 @@
 export { PRIVATE_DIRECTORIES, buildSite } from "./build";
-export { checkDrift, reviewPublish } from "./check";
+export { checkDrift, reviewPublish, reviewSnapshot } from "./check";
 export type { DriftFinding, MissingFinding, PublishChecks, ReviewOptions } from "./check";
 export {
   BASELINE_PATH,

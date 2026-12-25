@@ -1,4 +1,5 @@
-import { captureFileKey, normalizeCapturePrefix } from "../capture";
+import { writeStream } from "@flagstage/storage";
+import { hydrateCaptured, needsRewrite, captureFileKey, normalizeCapturePrefix } from "../capture";
 import { crawlSite, storagePath } from "../crawl";
 import type { Importer, ImportOptions } from "../interface";
 import { originOf } from "../site-url";
@@ -367,6 +368,12 @@ async function runContentful(
     : undefined;
   const rehosted = await assets.download(fetchPage, {
     maxAssets: assetBudget,
+    stream: options.store
+      ? async (path, type, body) => {
+          if (options.store)
+            await writeStream(options.store, captureFileKey(capturePrefix ?? "", path), body, type);
+        }
+      : undefined,
     save: options.store
       ? async (file) => {
           const prefix = capturePrefix ?? "";
@@ -594,12 +601,16 @@ async function resolveTemplates(input: {
         urls,
         seeds: [],
         hostIntervalMs: input.deps.hostIntervalMs ?? options.hostIntervalMs,
-        store: undefined,
-        capturePrefix: undefined,
+        capturePrefix: options.store
+          ? normalizeCapturePrefix(
+              options.capturePrefix ?? `imports/${options.siteId}/contentful/`
+            ) + "templates/"
+          : undefined,
         onProgress: undefined,
         media: undefined,
         caps: { ...options.caps, maxPages: urls.length }
       });
+      if (options.store) crawl = await hydrateCaptured(options.store, crawl);
     } catch (error) {
       crawlNotes.push(
         error instanceof Error ? error.message : "The public site could not be read."
@@ -610,6 +621,16 @@ async function resolveTemplates(input: {
     const carried: CapturedFile[] = [];
     for (const item of input.previousState.siteFiles) {
       if (crawl.assets.some((asset) => asset.path === item.path)) continue;
+
+      const ref = await options.previous?.ref?.(item.path);
+      if (ref?.hash && !needsRewrite(item.path, ref.size)) {
+        carried.push({
+          ...item,
+          body: new Uint8Array(),
+          stored: { key: ref.key, size: ref.size, hash: ref.hash }
+        });
+        continue;
+      }
       const body = await options.previous?.(item.path);
       if (body) carried.push({ path: item.path, body, contentType: item.contentType });
     }

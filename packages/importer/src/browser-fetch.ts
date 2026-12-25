@@ -6,7 +6,7 @@ import { MAX_PUBLIC_FETCH_BYTES, publicAddresses } from "@flagstage/core";
 import { CRAWLER_USER_AGENT } from "./discover";
 import { startGuardProxy, type GuardProxy, type GuardProxyOptions } from "./guard-proxy";
 import { publicFetch } from "./public-fetch";
-import type { Fetched, PageFetch, RuntimeRequest } from "./types";
+import type { Fetched, PageFetch, FetchRequest, RuntimeRequest } from "./types";
 
 export const DEFAULT_RENDER_CONCURRENCY = 4;
 export const MAX_RENDER_CONCURRENCY = 16;
@@ -280,7 +280,11 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
   // the main thread busy stalls them for good. Closing the page ends them.
   const renderDeadlineMs = navigationTimeoutMs + 2 * idleTimeoutMs + 5_000;
 
-  const renderIn = async (context: BrowserContext, url: string): Promise<Fetched | null> => {
+  const renderIn = async (
+    context: BrowserContext,
+    url: string,
+    request?: FetchRequest
+  ): Promise<Fetched | null> => {
     const page = await context.newPage();
     const runtime = recordRuntimeRequests(page, new URL(url).origin);
     let timedOut = false;
@@ -297,6 +301,11 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
       const status = response.status();
       const type = response.headers()["content-type"] ?? "";
       if (!HTML_TYPE.test(type)) {
+        if (request?.stream)
+          return fallback(url, {
+            ...request,
+            maxBytes: (type) => Math.min(maxBytes, request.maxBytes?.(type) ?? maxBytes)
+          });
         const body = new Uint8Array(await response.body());
         return body.byteLength > maxBytes ? null : { status, body, contentType: type };
       }
@@ -332,11 +341,11 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
     }
   };
 
-  const render = async (url: string): Promise<Fetched | null> => {
+  const render = async (url: string, request?: FetchRequest): Promise<Fetched | null> => {
     const lease = await acquireLease();
     let failed = false;
     try {
-      return await renderIn(lease.context, url);
+      return await renderIn(lease.context, url, request);
     } catch (error) {
       failed = true;
       throw error;
@@ -345,7 +354,7 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
     }
   };
 
-  const fetch: PageFetch = async (url) => {
+  const fetch: PageFetch = async (url, request) => {
     const target = new URL(url);
     if (target.protocol !== "http:" && target.protocol !== "https:") {
       throw new Error(`${target.origin} is not a public address, so it was not requested.`);
@@ -360,7 +369,7 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
       let reason = `Chromium failed to start ${launchFailures} times.`;
       if (launchFailures < MAX_LAUNCH_FAILURES) {
         try {
-          return await render(url);
+          return await render(url, request);
         } catch (error) {
           reason =
             error instanceof Error
@@ -373,7 +382,7 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
         }
       }
       stats.fellBack += 1;
-      const fetched = await fallback(url);
+      const fetched = await fallback(url, request);
       return fetched ? { ...fetched, rendering: { rendered: false, reason } } : null;
     } finally {
       turns.release();

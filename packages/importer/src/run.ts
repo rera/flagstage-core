@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { and, eq, inArray, ne, sql } from "drizzle-orm";
 
 import { bedrockListingDecide } from "@flagstage/ai";
@@ -15,12 +16,12 @@ import {
   type DiscoverySampling,
   type PluginsFile
 } from "@flagstage/plugins";
-import { importPrefix, openSource, type BlobStore } from "@flagstage/storage";
+import { importPrefix, openStream, openSource, type BlobStore } from "@flagstage/storage";
 
 import { addInventoryBaseline, inventoryOriginals, type OriginalInventory } from "./baseline";
 import { rehostAssets, type RehostOutcome } from "./assets";
 import { readImportCaps, type CapOverrides } from "./caps";
-import { deleteCapture, hydrateCaptured } from "./capture";
+import { describeTransfer, deleteCapture, hydrateCaptured } from "./capture";
 import { discoverForImport } from "./discovery";
 import { explainUncertainBlocks } from "./explain";
 import { extractSharedBlocks } from "./extract";
@@ -136,11 +137,18 @@ async function previousSourceFor(
   const prefix = found[0]?.storagePrefix;
   if (!prefix) return undefined;
   let source: ReturnType<typeof openSource> | undefined;
-  return async (path) => {
+  const previous: PreviousSource = async (path) => {
     source ??= openSource(store, prefix);
     const object = await (await source).get(path);
     return object ? object.body : null;
   };
+  previous.ref = async (path) => {
+    const ref = (await (source ??= openSource(store, prefix))).refs.get(path);
+    if (!ref || ref.hash) return ref;
+    const object = await openStream(store, ref.key);
+    return object ? { ...ref, ...(await describeTransfer(ref.key, object.body)) } : undefined;
+  };
+  return previous;
 }
 
 /**
@@ -340,6 +348,7 @@ export async function runImport(input: {
 }): Promise<{ snapshotId?: string }> {
   const log = input.log ?? failureLogger("import");
   let renderer: Renderer | undefined;
+  const staging = importPrefix(input.importRunId) + "media/" + randomUUID() + "/";
   let media: MediaDownloads | undefined;
   const started = await input.db
     .update(importRun)
@@ -421,6 +430,7 @@ export async function runImport(input: {
     const previous = await previousSourceFor(input.db, input.store, input.siteId);
     const configured = configuredAssetHosts(existing);
     const mediaOptions = {
+      destination: { store: input.store, prefix: staging },
       sourceUrl: input.sourceUrl,
       hosts: [...row.assetHosts, ...configured.hosts],
       skipHosts: [...row.assetSkipHosts, ...configured.skipHosts],
@@ -454,7 +464,7 @@ export async function runImport(input: {
       ),
       { ...mediaOptions, media: downloads }
     );
-    downloads.close();
+    await downloads.close();
     const assetMap = rehosted.map;
     const stages = new Stages(rehosted.result);
     rehosted = undefined;
@@ -549,9 +559,13 @@ export async function runImport(input: {
     );
     return {};
   } finally {
-    await progress.stop();
-    await clearing;
-    media?.close();
-    await renderer?.close().catch(() => undefined);
+    try {
+      await progress.stop();
+      await clearing;
+    } finally {
+      await media?.close();
+      await deleteCapture(input.store, staging);
+      await renderer?.close().catch(() => undefined);
+    }
   }
 }
