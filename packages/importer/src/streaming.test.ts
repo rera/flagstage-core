@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { MemoryBlobStore, commitSourceTree, openSource } from "@flagstage/storage";
-import { deleteCapture } from "./capture";
+import { captureFileKey, hydrateCaptured, deleteCapture } from "./capture";
 import { MediaDownloads } from "./media";
 import { publicFetch } from "./public-fetch";
 
@@ -82,4 +82,26 @@ it("cancels chunked responses at the media limit without leaving a staged object
   expect(cancel).toHaveBeenCalledOnce();
   expect(pulls()).toBeLessThan(8);
   expect(await store.list(prefix)).toEqual([]);
+});
+
+it("resumes with editable stylesheets and references to stored media", async () => {
+  const store = new MemoryBlobStore();
+  await store.put(captureFileKey(prefix, "site.css"), Buffer.from("body{}"), "text/css");
+  await store.put(captureFileKey(prefix, "movie.mp4"), Buffer.alloc(6 * MiB), "video/mp4");
+  const result = await hydrateCaptured(store, {
+    pages: [],
+    assets: ["site.css", "movie.mp4"].map((path) => ({
+      path,
+      body: new Uint8Array(),
+      contentType: ""
+    })),
+    capturePrefix: prefix,
+    forms: [],
+    redirects: [],
+    stats: { pages: 0, assets: 2 },
+    report: { forms: [], plugins: [], cssBackgrounds: [], missingAssets: [], uncertain: [] }
+  });
+  expect(result.assets[0]?.body).toEqual(Buffer.from("body{}"));
+  expect(result.assets[1]?.body.length).toBe(0);
+  expect(result.assets[1]?.stored?.size).toBe(6 * MiB);
 });

@@ -1,6 +1,11 @@
 import { createHash } from "node:crypto";
 import { imageSize } from "./image-size";
-import { collect, openStream, writeStream, type BlobStore } from "@flagstage/storage";
+import {
+  collect as collectBytes,
+  openStream,
+  writeStream,
+  type BlobStore
+} from "@flagstage/storage";
 
 import { addRendering, emptyRenderTally, readRenderTally, type RenderTally } from "./render-report";
 import type { CapturedFile, ImportResult, PageRendering, SkippedPage } from "./types";
@@ -404,7 +409,7 @@ export async function hydrateCaptured(
         return {
           ...file,
           contentType: object.contentType || file.contentType,
-          body: await collect(object.body, REWRITE_LIMIT)
+          body: await collectBytes(object.body, REWRITE_LIMIT)
         };
       }
       return {
