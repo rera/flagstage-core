@@ -140,8 +140,10 @@ export async function materializeOutput(input: {
       },
       streamAsset: async (path, expand) => {
         const ref = source.refs.get(path);
-        if (isHtmlKey(path) || !ref?.hash) return;
-        return streamAsset(input.store, pool, { ...ref, hash: ref.hash }, expand);
+        if (!ref?.hash) return;
+        const downloadType = sourceManifest.files[path]?.downloadType;
+        if (isHtmlKey(path) && !downloadType) return;
+        return streamAsset(input.store, pool, { ...ref, hash: ref.hash, downloadType }, expand);
       },
       emit: async (key, body) => {
         processed.add(key);
@@ -269,7 +271,14 @@ function fingerprint(files: Record<string, string>): string {
 
 function sourceFingerprint(source: SourceManifest | null): string | null {
   if (!source) return null;
-  return fingerprint(Object.fromEntries(Object.entries(source.files).map(([k, v]) => [k, v.hash])));
+  return fingerprint(
+    Object.fromEntries(
+      Object.entries(source.files).map(([k, v]) => [
+        k,
+        v.downloadType ? v.hash + ":" + v.downloadType : v.hash
+      ])
+    )
+  );
 }
 
 async function storeBuild(
@@ -293,6 +302,10 @@ async function storeBuild(
     "application/json"
   );
   const output: OutputManifest = { files: manifest.files, blobs: pool };
+  for (const [path, entry] of Object.entries(source?.files ?? {})) {
+    if (entry.downloadType && manifest.files[path] === entry.hash)
+      (output.downloads ??= {})[path] = entry.downloadType;
+  }
   await store.put(
     manifestKey(storagePrefix),
     encoder.encode(JSON.stringify(output)),
@@ -336,7 +349,11 @@ async function previousBuild(input: {
   const changed: string[] = [];
   const removed: string[] = [];
   for (const [path, entry] of Object.entries(source.files)) {
-    if (previousSource.files[path]?.hash !== entry.hash) changed.push(path);
+    if (
+      previousSource.files[path]?.hash !== entry.hash ||
+      previousSource.files[path]?.downloadType !== entry.downloadType
+    )
+      changed.push(path);
   }
   for (const path of Object.keys(previousSource.files)) {
     if (!source.files[path]) removed.push(path);
@@ -439,11 +456,12 @@ export async function reviewStoredPublish(input: {
     driftPages: pages,
     baselineParts: [...source.refs.keys()].filter((path) => path.startsWith(BASELINE_PARTS_PREFIX)),
     source: async (path) => {
+      if (source.manifest?.files[path]?.downloadType) return null;
       const object = await source.get(path);
       return object ? decoder.decode(object.body) : null;
     },
     output: async (path, before) => {
-      if (!isHtmlKey(path)) return null;
+      if (!isHtmlKey(path) || (before ? previous : current)?.downloads?.[path]) return null;
       const object =
         before && previousPrefix && previous
           ? await readOutputFile(input.store, previousPrefix, previous, path)

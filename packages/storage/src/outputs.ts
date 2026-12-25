@@ -12,6 +12,7 @@ import type { BlobStore, StoredObject, StoredStream } from "./types";
 export type OutputManifest = {
   files: Record<string, string>;
   blobs?: string;
+  downloads?: Record<string, string>;
 };
 
 const decoder = new TextDecoder();
@@ -26,9 +27,13 @@ export async function readOutputManifest(
 }
 
 export function parseOutputManifest(body: Uint8Array): OutputManifest | null {
-  let parsed: { files?: unknown; blobs?: unknown };
+  let parsed: { files?: unknown; blobs?: unknown; downloads?: unknown };
   try {
-    parsed = JSON.parse(decoder.decode(body)) as { files?: unknown; blobs?: unknown };
+    parsed = JSON.parse(decoder.decode(body)) as {
+      files?: unknown;
+      blobs?: unknown;
+      downloads?: unknown;
+    };
   } catch {
     return null;
   }
@@ -41,7 +46,13 @@ export function parseOutputManifest(body: Uint8Array): OutputManifest | null {
   }
   if (parsed.blobs === undefined) return { files };
   if (typeof parsed.blobs !== "string" || !parsed.blobs.endsWith("/")) return null;
-  return { files, blobs: parsed.blobs };
+  const downloads = Object.fromEntries(
+    Object.entries(parsed.downloads ?? {}).filter(
+      ([key, type]) =>
+        Object.hasOwn(files, key) && typeof type === "string" && /^[\w.+-]+\/[\w.+-]+$/.test(type)
+    )
+  ) as Record<string, string>;
+  return { files, blobs: parsed.blobs, ...(Object.keys(downloads).length ? { downloads } : {}) };
 }
 
 /** Where the built bytes of `key` are stored. */
@@ -64,7 +75,7 @@ export async function readOutputFile(
   if (!Object.hasOwn(manifest.files, key)) return null;
   const object = await store.get(outputObjectKey(storagePrefix, manifest, key));
   if (!object) return null;
-  return { body: object.body, contentType: contentTypeForKey(key) };
+  return { body: object.body, contentType: manifest.downloads?.[key] ?? contentTypeForKey(key) };
 }
 
 /**
@@ -101,5 +112,5 @@ export async function openPublicFile(
   const key = resolved.key.slice(2);
   if (!Object.hasOwn(manifest.files, key)) return null;
   const object = await openStream(store, outputObjectKey(storagePrefix, manifest, key));
-  return object && { ...object, contentType: contentTypeForKey(key) };
+  return object && { ...object, contentType: manifest.downloads?.[key] ?? contentTypeForKey(key) };
 }

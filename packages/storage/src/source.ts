@@ -10,6 +10,8 @@ import type { BlobStore, StoredObject } from "./types";
 export const SOURCE_CONCURRENCY = 8;
 
 export type SourceEntry = {
+  /** A non-page download at a route that resolves to index.html. */
+  downloadType?: string;
   /** sha256 of the file bytes, lowercase hex. The blob lives at `blobKey(manifest.blobs, hash)`. */
   hash: string;
   size: number;
@@ -90,6 +92,7 @@ export function parseSourceManifest(body: Uint8Array): SourceManifest | null {
       return null;
     }
     files[path] = { hash: entry.hash, size: entry.size };
+    if (typeof value.downloadType === "string") files[path].downloadType = value.downloadType;
   }
   const meta = parseMeta(record.meta);
   if (meta === null) return null;
@@ -207,7 +210,7 @@ async function commit(
   await mapLimit(
     [...(input.references ?? [])],
     SOURCE_CONCURRENCY,
-    async ([path, { key, hash, size }]) => {
+    async ([path, { key, hash, size, downloadType }]) => {
       if (
         !isSafeSourcePath(path) ||
         !/^[0-9a-f]{64}$/.test(hash) ||
@@ -216,7 +219,7 @@ async function commit(
       )
         throw new Error("Invalid source reference");
       if (upserts.has(path)) return;
-      files[path] = { hash, size };
+      files[path] = { hash, size, ...(downloadType ? { downloadType } : {}) };
       if (stored.has(hash) || pending.has(hash)) return;
       stored.add(hash);
       const target = blobKey(blobs, hash);
@@ -356,7 +359,7 @@ export function sourceFromManifest(store: BlobStore, manifest: SourceManifest): 
       size: entry.size,
       key: blobKey(manifest.blobs, entry.hash),
       hash: entry.hash,
-      contentType: contentTypeForKey(path)
+      contentType: entry.downloadType ?? contentTypeForKey(path)
     });
   }
   return openRefs(store, manifest, refs);

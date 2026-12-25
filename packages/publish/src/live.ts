@@ -30,6 +30,7 @@ export type LiveState = {
   version: 1;
   snapshotPrefix: string;
   files: Record<string, string>;
+  downloads?: Record<string, string>;
 };
 
 export type LiveSync = {
@@ -59,7 +60,12 @@ export async function readLiveState(store: BlobStore, siteId: string): Promise<L
     ) {
       return null;
     }
-    return { version: 1, snapshotPrefix: parsed.snapshotPrefix, files: parsed.files };
+    return {
+      version: 1,
+      snapshotPrefix: parsed.snapshotPrefix,
+      files: parsed.files,
+      downloads: parsed.downloads
+    };
   } catch {
     return null;
   }
@@ -108,6 +114,11 @@ export async function syncLive(
   const interrupted = await readPending(store, input.siteId);
   const diff = diffManifests({ files: state?.files ?? {} }, { files: target.files });
   const touched = new Set<string>([...diff.changed, ...diff.removed, ...interrupted]);
+  for (const key of [
+    ...Object.keys(state?.downloads ?? {}),
+    ...Object.keys(target.downloads ?? {})
+  ])
+    if (state?.downloads?.[key] !== target.downloads?.[key]) touched.add(key);
   let populated = state !== null;
   if (!state) {
     const existing = await store.list(prefix);
@@ -134,7 +145,7 @@ export async function syncLive(
   }
   const copy = (key: string) =>
     store.copy(outputObjectKey(input.storagePrefix, target, key), `${prefix}${key}`, {
-      contentType: contentTypeForKey(key)
+      contentType: target.downloads?.[key] ?? contentTypeForKey(key)
     });
   await mapLimit(
     writes.filter((key) => !isPage(key)),
@@ -146,7 +157,8 @@ export async function syncLive(
   const next: LiveState = {
     version: 1,
     snapshotPrefix: input.storagePrefix,
-    files: target.files
+    files: target.files,
+    downloads: target.downloads
   };
   await store.put(
     liveStateKey(input.siteId),

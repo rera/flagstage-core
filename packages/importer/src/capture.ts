@@ -387,7 +387,12 @@ export async function describeTransfer(
   return { key, hash: hash.digest("hex"), size, ...imageSize(head.subarray(0, size)) };
 }
 
-// Larger text assets are preserved byte-for-byte like binary downloads.
+// The request resolver maps extensionless routes to index.html, including downloads.
+export function isDownload(file: CapturedFile) {
+  return /\.html?$/i.test(file.path) && !file.contentType.toLowerCase().includes("html");
+}
+
+// Large stylesheets use cssParts instead of the in-memory text editor.
 export const REWRITE_LIMIT = 5 * 1024 * 1024;
 export function needsRewrite(path: string, size = 0) {
   if (size >= REWRITE_LIMIT) return false;
@@ -411,7 +416,8 @@ export async function hydrateCaptured(
     const object = inline ? streamOf(file.body, file.contentType) : await openStream(store, key);
     if (!object) throw new Error(`Imported file is missing from storage (${file.path}).`);
     const contentType = object.contentType || file.contentType;
-    const editable = asset ? needsRewrite(file.path, object.size) : true;
+    const editable =
+      !asset || (!isDownload({ ...file, contentType }) && needsRewrite(file.path, object.size));
     if (editable && object.size >= 0 && object.size <= remaining) {
       const body = inline ? file.body : await collectBytes(object.body, remaining);
       remaining -= body.byteLength;

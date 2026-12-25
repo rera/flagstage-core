@@ -8,7 +8,16 @@ import {
   type AssetMap
 } from "@flagstage/plugins";
 
-import { readCapturedText, stageText, needsRewrite } from "./capture";
+import { verifiedChunks } from "@flagstage/storage";
+import { cssParts, scanCss } from "./css-stream";
+import {
+  captureFileKey,
+  describeTransfer,
+  isDownload,
+  readCapturedText,
+  stageText,
+  needsRewrite
+} from "./capture";
 import { imageSize } from "./image-size";
 import type { PreviousSource } from "./interface";
 import {
@@ -154,6 +163,8 @@ export async function rehostAssets(
   const editable = async (file: CapturedFile) =>
     file.stored &&
     destination &&
+    !/\.css$/i.test(file.path) &&
+    (pageSet.has(file) || !isDownload(file)) &&
     !file.path.startsWith(".flagstage/") &&
     (needsRewrite(file.path, file.stored.size) ||
       (/\.html?$/i.test(file.path) && pageSet.has(file)))
@@ -161,21 +172,38 @@ export async function rehostAssets(
       : file;
   const wanted = new Set<string>();
   const pattern = media.hosts.size > 0 ? urlPattern([...media.hosts]) : null;
-  for (const file of [...result.pages, ...result.assets]) {
-    const text = textOf(await editable(file));
-    if (text === null) continue;
+  const binary = new Set<CapturedFile>();
+  function stylesheet(file: CapturedFile) {
+    if (
+      !destination ||
+      !file.stored ||
+      !/\.css$/i.test(file.path) ||
+      file.path.startsWith(".flagstage/")
+    )
+      return null;
+    return cssParts(verifiedChunks(destination.store, file.stored));
+  }
+  function scan(text: string, kind: MediaKind | null) {
     for (const match of pattern ? text.matchAll(pattern) : []) {
       const found = addressOf(trimMatch(match[0]).replaceAll("&amp;", "&"));
       if (found) wanted.add(found.key);
     }
-    const kind = mediaKindOf(file.path);
-    if (!kind) continue;
+    if (!kind) return;
     for (const raw of mediaRefsIn(text, kind)) {
       const found = addressOf(raw);
       if (found) wanted.add(found.key);
     }
   }
 
+  for (const file of [...result.pages, ...result.assets]) {
+    const parts = stylesheet(file);
+    if (parts) {
+      if (!(await scanCss(parts, (part) => scan(part, "css")))) binary.add(file);
+    } else {
+      const text = textOf(await editable(file));
+      if (text !== null) scan(text, mediaKindOf(file.path));
+    }
+  }
   const keys = [...wanted].sort();
   const outcomes = new Map<string, MediaResult>();
   await mapLimited(keys, async (key) => {
@@ -242,6 +270,20 @@ export async function rehostAssets(
   async function rewriteFiles(files: CapturedFile[]) {
     const out: CapturedFile[] = [];
     for (const file of files) {
+      const parts = target.size && !binary.has(file) ? stylesheet(file) : null;
+      if (parts && destination) {
+        async function* rewritten(input: AsyncIterable<string>) {
+          for await (const part of input)
+            yield encoder.encode(rewriteNamed(mapMediaRefs(part, "css", rewriteRef)));
+        }
+        const key = captureFileKey(destination.prefix, file.path);
+        const stored = await describeTransfer(key, rewritten(parts), {
+          store: destination.store,
+          contentType: file.contentType
+        });
+        out.push({ ...file, stored });
+        continue;
+      }
       const loaded = await editable(file);
       const next = rewriteFile(loaded);
       out.push(

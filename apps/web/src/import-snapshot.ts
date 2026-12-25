@@ -31,6 +31,7 @@ export async function readSnapshotImport(
 }
 
 async function readText(source: OpenSource, path: string): Promise<string | null> {
+  if (source.manifest?.files[path]?.downloadType) return null;
   const object = await source.get(path);
   if (!object) return null;
   return new TextDecoder().decode(object.body);

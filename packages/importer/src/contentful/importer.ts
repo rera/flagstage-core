@@ -1,6 +1,8 @@
-import { writeStream } from "@flagstage/storage";
+import { verifiedChunks, collect, streamOf, writeStream } from "@flagstage/storage";
 import {
   hydrateCaptured,
+  stageText,
+  describeTransfer,
   ANALYSIS_BYTES,
   captureFileKey,
   normalizeCapturePrefix
@@ -47,7 +49,6 @@ import { PageIndex } from "./pages";
 import { loadContent, canSync, type LoadResult } from "./source";
 import {
   decodeState,
-  decodeStore,
   encodeState,
   encodeStore,
   STATE_PATH,
@@ -210,10 +211,16 @@ async function runContentful(
     config.spaceId,
     config.environment
   );
-  const previousStore =
-    previousState && canSync(config)
-      ? decodeStore((await options.previous?.(STORE_PATH)) ?? null)
-      : null;
+  let previousStore: AsyncIterable<Uint8Array> | null = null;
+  if (previousState && canSync(config) && options.previous) {
+    const ref = await options.previous.ref?.(STORE_PATH);
+    if (ref?.hash && options.store)
+      previousStore = verifiedChunks(options.store, { ...ref, hash: ref.hash });
+    else {
+      const bytes = await options.previous(STORE_PATH);
+      if (bytes) previousStore = streamOf(bytes, "application/gzip").body;
+    }
+  }
 
   const load = await loadContent({
     client,
@@ -287,6 +294,15 @@ async function runContentful(
     : undefined;
   let remaining = ANALYSIS_BYTES;
   const files: CapturedFile[] = [];
+  async function save(file: CapturedFile) {
+    if (options.store && capturePrefix && file.body.length > remaining) {
+      const { source: _source, ...deferred } = file;
+      files.push(await stageText({ store: options.store, prefix: capturePrefix }, deferred));
+    } else {
+      remaining -= file.body.length;
+      files.push(file);
+    }
+  }
   const pagePaths: Record<string, string> = {};
   const unbound = new Map<string, { type: string; path: string; pages: number }>();
   let done = 0;
@@ -310,18 +326,9 @@ async function runContentful(
           unbound.set(key, seen);
         }
         const output = storagePath(path);
-        let body = ENCODER.encode(html);
-        if (options.store && capturePrefix && body.length > remaining) {
-          await options.store.put(
-            captureFileKey(capturePrefix, output),
-            body,
-            "text/html; charset=utf-8"
-          );
-          body = new Uint8Array();
-        } else remaining -= body.length;
-        files.push({
+        await save({
           path: output,
-          body,
+          body: ENCODER.encode(html),
           contentType: "text/html; charset=utf-8",
           source: entrySource(entry)
         });
@@ -343,7 +350,7 @@ async function runContentful(
         if (!entry) continue;
         const path = fragmentPath(typeId, id);
         const env = envFor(parts, { id, path: `/${path}`, type: typeId });
-        files.push({
+        await save({
           path,
           body: ENCODER.encode(`${renderEmbeddedEntry(entry, env, "block")}\n`),
           contentType: "text/html; charset=utf-8"
@@ -359,14 +366,14 @@ async function runContentful(
     });
   }
   for (const [typeId, template] of templates.sources) {
-    files.push({
+    await save({
       path: templatePath(typeId),
       body: ENCODER.encode(template.html),
       contentType: "text/html; charset=utf-8"
     });
   }
   for (const [typeId, template] of templates.embeds) {
-    files.push({
+    await save({
       path: embedTemplatePath(typeId),
       body: ENCODER.encode(template.html),
       contentType: "text/html; charset=utf-8"
@@ -454,11 +461,15 @@ async function runContentful(
     }
   ];
   if (load.synced.entries.size > 0 || load.synced.assets.size > 0) {
-    metaFiles.push({
-      path: STORE_PATH,
-      body: encodeStore(syncStore(graph, load)),
-      contentType: "application/gzip"
-    });
+    const body = syncStore(graph, load);
+    const contentType = "application/gzip";
+    if (options.store && capturePrefix) {
+      const stored = await describeTransfer(captureFileKey(capturePrefix, STORE_PATH), body, {
+        store: options.store,
+        contentType
+      });
+      metaFiles.push({ path: STORE_PATH, body: new Uint8Array(), stored, contentType });
+    } else metaFiles.push({ path: STORE_PATH, body: await collect(body), contentType });
   }
 
   const livePaths = new Set(Object.values(pagePaths));
@@ -843,10 +854,12 @@ function nextState(input: {
 }
 
 function syncStore(graph: ContentGraph, load: LoadResult) {
-  const entries = [...load.synced.entries].flatMap((id) => {
-    const entry = graph.entries.get(id);
-    return entry ? [entry] : [];
-  });
+  function* entries() {
+    for (const id of load.synced.entries) {
+      const entry = graph.entries.get(id);
+      if (entry) yield entry;
+    }
+  }
   const referenced = new Set<string>();
   for (const entry of graph.entries.values()) {
     const resolved = graph.entry(entry.sys.id);
@@ -855,11 +868,13 @@ function syncStore(graph: ContentGraph, load: LoadResult) {
       if (link.sys.linkType === "Asset") referenced.add(link.sys.id);
     }
   }
-  const assets = [...load.synced.assets].flatMap((id) => {
-    const asset = graph.assets.get(id);
-    return asset && referenced.has(id) ? [asset] : [];
-  });
-  return { entries, assets };
+  function* assets() {
+    for (const id of load.synced.assets) {
+      const asset = graph.assets.get(id);
+      if (asset && referenced.has(id)) yield asset;
+    }
+  }
+  return encodeStore(entries(), assets());
 }
 
 function reportJson(input: {

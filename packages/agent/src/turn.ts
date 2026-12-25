@@ -256,7 +256,11 @@ async function withBeacon(input: {
   if (input.parent.meta?.analytics !== stamp) {
     const removed = new Set(input.changes.removals);
     const others = [...input.source.entries.keys()].filter(
-      (path) => isBeaconPage(path) && !upserts.has(path) && !removed.has(path)
+      (path) =>
+        isBeaconPage(path) &&
+        !input.parent.files[path]?.downloadType &&
+        !upserts.has(path) &&
+        !removed.has(path)
     );
     await mapLimit(others, SOURCE_CONCURRENCY, async (path) => {
       const body = await input.source.read(path);

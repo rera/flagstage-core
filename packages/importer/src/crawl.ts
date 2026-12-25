@@ -1,20 +1,14 @@
-import {
-  closeStream,
-  collect,
-  openStream,
-  type BlobStore,
-  type StoredObject
-} from "@flagstage/storage";
+import { collect, openStream, type BlobStore, type StoredObject } from "@flagstage/storage";
 
 import {
   describeTransfer,
   needsRewrite,
-  REWRITE_LIMIT,
   captureFileKey,
   normalizeCapturePrefix,
   ProgressJournal,
   rawPageKey
 } from "./capture";
+import { cssParts, scanCss } from "./css-stream";
 import { renderReport } from "./render-report";
 import {
   allowAll,
@@ -415,11 +409,7 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   const scanStoredCss = async (path: string) => {
     const object = await openStream(store, captureFileKey(prefix, storagePath(path)));
     if (!object) return;
-    if (object.size >= REWRITE_LIMIT) {
-      await closeStream(object.body);
-      return;
-    }
-    input.media?.scan(TEXT.decode(await collect(object.body, REWRITE_LIMIT)), "css");
+    await scanCss(cssParts(object.body), (part) => input.media?.scan(part, "css"));
   };
   const scanStylesheet = async (path: string, response: Fetched) => {
     if (!input.media) return;

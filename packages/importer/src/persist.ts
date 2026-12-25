@@ -29,7 +29,7 @@ import {
   type BlobStore
 } from "@flagstage/storage";
 
-import { readCapturedText } from "./capture";
+import { isDownload, readCapturedText } from "./capture";
 import { legacyFormPosts, type LegacyFormPost } from "./forms";
 import { RunSupersededError } from "./run-progress";
 import type { ImportResult } from "./types";
@@ -52,11 +52,19 @@ export async function storeImport(input: {
   const snapshotId = randomUUID();
   const prefix = snapshotPrefix(input.siteId, snapshotId);
   const sites = await input.db.select().from(site).where(eq(site.id, input.siteId)).limit(1);
+  const assets = new Set(input.result.assets);
   const references = new Map<string, import("@flagstage/storage").SourceEntry & { key: string }>();
   let files = new Map<string, Uint8Array>();
   for (const file of [...input.result.pages, ...input.result.assets]) {
-    if (file.stored) references.set(file.path, file.stored);
-    else files.set(file.path, file.body);
+    if (file.stored) {
+      const type = file.contentType.split(";")[0]?.trim().toLowerCase();
+      const downloadType =
+        type && /^[\w.+-]+\/[\w.+-]+$/.test(type) ? type : "application/octet-stream";
+      references.set(
+        file.path,
+        assets.has(file) && isDownload(file) ? { ...file.stored, downloadType } : file.stored
+      );
+    } else files.set(file.path, file.body);
   }
   let meta: Record<string, string> | undefined;
   if (input.appOrigin) {
@@ -246,7 +254,7 @@ async function legacyPostsInOutput(
   if (!manifest) return [];
   const hits: LegacyFormPost[] = [];
   for (const rel of Object.keys(manifest.files).sort()) {
-    if (!isPublicHtml(rel)) continue;
+    if (manifest.downloads?.[rel] || !isPublicHtml(rel)) continue;
     const object = await readOutputFile(store, storagePrefix, manifest, rel);
     if (!object) continue;
     hits.push(...legacyFormPosts(TEXT.decode(object.body), rel, origin));

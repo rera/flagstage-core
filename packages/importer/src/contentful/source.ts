@@ -3,7 +3,7 @@ import { limitFor, type ContentfulConfig } from "./config";
 import type { FieldTypes } from "./data";
 import { ContentGraph } from "./graph";
 import type { ModelAnalysis } from "./model";
-import type { SavedState, SavedStore } from "./state";
+import { decodeStore, type SavedState } from "./state";
 import type { Asset, Entry, Link, Locale } from "./types";
 
 /**
@@ -46,7 +46,7 @@ export type LoadInput = {
   locales: Locale[];
   fieldTypes?: FieldTypes;
   previous: SavedState | null;
-  previousStore: SavedStore | null;
+  previousStore: AsyncIterable<Uint8Array> | null;
   onStep?: (found: number, done: number) => Promise<void> | void;
 };
 
@@ -74,12 +74,8 @@ export async function loadContent(input: LoadInput): Promise<LoadResult> {
   const syncTokens: Record<string, string> = {};
   const synced = { entries: new Set<string>(), assets: new Set<string>() };
   const previousTokens = input.previous?.syncTokens ?? {};
-  const resume = input.previousStore !== null && input.previous !== null;
-
-  if (resume) {
-    for (const entry of input.previousStore?.entries ?? []) graph.addEntry(entry);
-    for (const asset of input.previousStore?.assets ?? []) graph.addAsset(asset);
-  }
+  const resume =
+    input.previousStore && input.previous && (await decodeStore(input.previousStore, graph));
 
   const syncTypes = model.included.filter((id) => canSync(config) && limitFor(config, id) === null);
   const queryTypes = model.included.filter((id) => !syncTypes.includes(id));

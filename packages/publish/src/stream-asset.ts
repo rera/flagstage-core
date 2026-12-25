@@ -21,7 +21,7 @@ export async function streamAsset(
   let tail = Buffer.alloc(0);
   let found = false;
   for await (const chunk of verifiedChunks(store, ref)) {
-    if (found) continue;
+    if (ref.downloadType || found) continue;
     const edge = Buffer.concat([tail, chunk.subarray(0, marker.length)]);
     found =
       edge.includes(marker) ||

@@ -1,3 +1,5 @@
+import { cssParts, scanCss } from "./css-stream";
+import { mediaRefsIn } from "./media-refs";
 import { createHash } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { MemoryBlobStore, commitSourceTree, openSource } from "@flagstage/storage";
@@ -129,4 +131,37 @@ it("bounds the combined retained page and stylesheet bytes during resume", async
   expect(all.reduce((sum, file) => sum + (file.stored?.size ?? file.body.length), 0)).toBe(
     64 * MiB
   );
+});
+
+it("keeps split CSS media expressions intact with bounded reads", async () => {
+  const address = "https://media.example.org/a.png";
+  const css =
+    " ".repeat(65534) +
+    'image-set("' +
+    address +
+    '" 1x, url(' +
+    address +
+    ") 2x)" +
+    " ".repeat(2 * MiB) +
+    "@import url(https://media.example.org/style.css);";
+  const bytes = Buffer.from(css);
+  async function* chunks() {
+    for (let i = 0; i < bytes.length; i += 4093) yield bytes.subarray(i, i + 4093);
+  }
+  const found: string[] = [];
+  for await (const part of cssParts(chunks())) {
+    expect(part.length).toBeLessThanOrEqual(132 * 1024);
+    found.push(...mediaRefsIn(part, "css"));
+  }
+  expect(found).toEqual(mediaRefsIn(css, "css"));
+});
+
+it("leaves non-UTF-8 stylesheets alone and propagates storage failures", async () => {
+  async function* bytes(broken: boolean) {
+    yield Buffer.from("body{}");
+    if (broken) throw new Error("Read interrupted");
+    yield Buffer.from([255]);
+  }
+  expect(await scanCss(cssParts(bytes(false)), vi.fn())).toBe(false);
+  await expect(scanCss(cssParts(bytes(true)), vi.fn())).rejects.toThrow("Read interrupted");
 });

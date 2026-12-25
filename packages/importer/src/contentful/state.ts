@@ -1,4 +1,7 @@
-import { gunzipSync, gzipSync } from "node:zlib";
+import { createGzip, createGunzip } from "node:zlib";
+import { Readable } from "node:stream";
+import { JSONParser } from "@streamparser/json";
+import type { ContentGraph } from "./graph";
 
 import type { Asset, Entry } from "./types";
 
@@ -41,8 +44,6 @@ export type SavedState = {
    */
   siteFiles: Array<{ path: string; contentType: string }>;
 };
-
-export type SavedStore = { entries: Entry[]; assets: Asset[] };
 
 const TEXT = new TextDecoder();
 
@@ -89,19 +90,47 @@ function stringMap(value: unknown): Record<string, string> {
   return out;
 }
 
-export function encodeStore(store: SavedStore): Uint8Array {
-  return new Uint8Array(gzipSync(Buffer.from(JSON.stringify(store))));
+// Preserve the original gzip JSON format while encoding only one record at a time.
+export function encodeStore(
+  entries: Iterable<Entry>,
+  assets: Iterable<Asset>
+): AsyncIterable<Uint8Array> {
+  function* records(items: Iterable<Entry | Asset>) {
+    let comma = "";
+    for (const item of items) {
+      yield Buffer.from(comma + JSON.stringify(item));
+      comma = ",";
+    }
+  }
+  function* json() {
+    yield Buffer.from('{"entries":[');
+    yield* records(entries);
+    yield Buffer.from('],"assets":[');
+    yield* records(assets);
+    yield Buffer.from("]}");
+  }
+  return Readable.from(json(), { objectMode: false }).compose(createGzip());
 }
 
-export function decodeStore(bytes: Uint8Array | null): SavedStore | null {
-  if (!bytes) return null;
+export async function decodeStore(body: AsyncIterable<Uint8Array>, graph: ContentGraph) {
+  const parser = new JSONParser({
+    paths: ["$.entries.*", "$.assets.*"],
+    keepStack: false,
+    stringBufferSize: 65536
+  });
+  parser.onValue = ({ value, stack }) => {
+    if (stack[1]?.key === "entries") graph.addEntry(value as Entry);
+    else graph.addAsset(value as Asset);
+  };
   try {
-    const parsed = JSON.parse(gunzipSync(bytes).toString("utf8")) as Partial<SavedStore>;
-    return {
-      entries: Array.isArray(parsed.entries) ? parsed.entries : [],
-      assets: Array.isArray(parsed.assets) ? parsed.assets : []
-    };
+    for await (const chunk of Readable.from(body, { objectMode: false }).compose(createGunzip()))
+      parser.write(chunk);
+    if (!parser.isEnded) parser.end();
+    return true;
   } catch {
-    return null;
+    // Never apply delta tokens to a partially decoded graph.
+    graph.entries.clear();
+    graph.assets.clear();
+    return false;
   }
 }
