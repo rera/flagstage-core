@@ -39,10 +39,26 @@ The stack creates:
 - Bedrock invoke permission on the web task role and the chat Lambda role, and a Bedrock interface endpoint on the private subnets. The import task role can call `bedrock:InvokeModel` only for the importer decision model (default Claude Haiku 4.5, `global.anthropic.claude-haiku-4-5-20251001-v1:0`) and the foundation model behind it. The running import reads that model id from the database. The stack parameters `ImporterDecisionModelId` and `ImporterFoundationModelId` only scope the role. There is no model API key. The import task uses its public IP to reach Bedrock. The interface endpoint is for the chat Lambda.
 - An optional budget topic. The admin usage log publishes one alert a month when an account crosses its budget.
 - An alarm topic and five CloudWatch alarms. See [Alarms](#alarms).
-- Secrets Manager entries for the database URL and the auth secret. The auth secret is generated.
+- Three standard SSM Parameter Store `SecureString` parameters for the database password, database URL and auth secret.
 - A log group.
 
 The app is `https://{domain}`. A published site is `https://{slug}.{domain}`.
+
+## Encrypted parameters
+
+Use a unique stack `Name` in each account and region. The default is `flagstage`. The stack uses `/flagstage/{Name}/database-password`, `/flagstage/{Name}/database-url` and `/flagstage/{Name}/auth-secret`. Standard parameter storage has no monthly fee.
+
+A deployment Lambda outside the VPC creates missing credentials on a new stack. It uses the AWS-managed SSM key, reads back the encrypted values with decryption enabled and never overwrites them. RDS resolves the password first. Once the database endpoint exists, the function builds the URL with certificate verification enabled. ECS injects the URL and auth secret into web and import tasks. The private chat worker receives the same values through a masked custom resource response and its existing encrypted Lambda environment. It needs no SSM endpoint. Treat access to Lambda configuration and permission to invoke the deployment function as access to secrets.
+
+Allow the CloudFormation execution identity to read the password with `ssm:GetParameters` and decrypt it through SSM with `alias/aws/ssm`. The stack grants the deployment function permission to inspect this stack and its chat configuration and to read and create the three parameters. The ECS execution role reads only the URL and auth secret. Local environment settings are unchanged.
+
+### Upgrading an existing stack
+
+1. Back up the database and keep the previous image tags. Confirm the existing chat worker can connect and uses the current credentials. Pause credential changes. Keep the same stack and `Name`. If the worker configuration is stale, reconcile it before deploying.
+2. Deploy the new template with the current images first. Before RDS changes, the deployment function copies the worker's URL and auth secret, extracts the password from the URL and verifies all three copies. Missing worker values or conflicting parameters fail the update. Leave automatic stack rollback enabled so the previous resources remain available until the update succeeds.
+3. Check `/api/ready`, sign in and run a chat and import before changing images. Do not print decrypted values. On failure, let the stack roll back, resolve conflicts and retry. After a successful migration, roll back application changes by deploying the previous images with the new template. Redeploying the old template could generate different credentials.
+
+Parameters survive rollback and stack deletion. Keep them for recovery. If the database endpoint changes, reconcile the saved URL with the restored database before deployment. Remove retained parameters only after confirming that no stack or recovery depends on them.
 
 ## Database and bucket deletion
 
@@ -58,7 +74,7 @@ Deleting the stack, or replacing the instance, takes a final snapshot of Postgre
 
 The sites bucket is retained. CloudFormation has no snapshot policy for S3. A stack delete leaves the bucket and its files, and a new stack creates a different bucket. The retained bucket is billed until you empty it and delete it.
 
-The database password, database URL, and auth secret are deleted with the stack. Restore the snapshot with a master password you choose at restore time.
+When restoring a snapshot, use the retained database password and keep the auth secret so encrypted plugin settings remain readable.
 
 ## Existing hosted zone and certificate
 

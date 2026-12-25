@@ -13,7 +13,7 @@ rejected when `NODE_ENV=production`.
 Organization name, domain, the first admin, the Bedrock model, the region,
 the SES from-address, and the brand live in `flagstage.config.json` at the
 repository root. `flagstage.config.schema.json` is the schema. The auth
-secret is not in that file. The stack creates it in Secrets Manager.
+secret is not in that file. The stack creates it as a SecureString in SSM Parameter Store.
 
 The importer decision model is a platform setting in the database, not an
 environment variable. The default is Claude Haiku 4.5 on Bedrock.

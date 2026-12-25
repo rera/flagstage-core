@@ -1,4 +1,4 @@
-import { X509Certificate } from "node:crypto";
+import { randomInt, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -397,23 +397,8 @@ describe("CloudFormation template database TLS", () => {
   const dockerfile = readFileSync(join(root, "docker/Dockerfile"), "utf8");
   const bundlePath = "docker/certs/rds-global-bundle.pem";
 
-  function databaseUrlText(): string {
-    const secret = template.Resources.DatabaseUrl.Properties as {
-      SecretString: { "Fn::Sub": [string, Record<string, Node>] };
-    };
-    return secret.SecretString["Fn::Sub"][0];
-  }
-
-  function databaseUrl(): URL {
-    return new URL(
-      databaseUrlText()
-        .replace(/\{\{resolve:[^}]*\}\}/, "pw")
-        .replace("${Host}", "db.example.com")
-    );
-  }
-
   it("verifies the server certificate against the CA bundle the image carries", () => {
-    const url = databaseUrl();
+    const url = new URL(provider().connection("pw", "db.example.com"));
     expect(url.searchParams.get("sslmode")).toBe("verify-full");
     const rootCert = url.searchParams.get("sslrootcert");
     expect(rootCert).toBe("/app/certs/rds-global-bundle.pem");
@@ -509,21 +494,21 @@ describe("CloudFormation template Fn::Sub", () => {
       "Fn::Sub": [
         "postgres://app:${Password}@${Host}/app",
         {
-          Password: "{{resolve:secretsmanager:${DatabasePassword}:SecretString}}",
+          Password: "{{resolve:ssm-secure:/flagstage/${Name}/database-password}}",
           Host: { "Fn::GetAtt": ["Database", "Endpoint.Address"] }
         }
       ]
     };
-    expect(unsubstitutedPlaceholders(broken, "SecretString")).toEqual([
-      "SecretString.Fn::Sub[1].Password: {{resolve:secretsmanager:${DatabasePassword}:SecretString}}"
+    expect(unsubstitutedPlaceholders(broken, "Connection")).toEqual([
+      "Connection.Fn::Sub[1].Password: {{resolve:ssm-secure:/flagstage/${Name}/database-password}}"
     ]);
     const fixed = {
       "Fn::Sub": [
-        "postgres://app:{{resolve:secretsmanager:${DatabasePassword}:SecretString}}@${Host}/app",
+        "postgres://app:{{resolve:ssm-secure:/flagstage/${Name}/database-password}}@${Host}/app",
         { Host: { "Fn::GetAtt": ["Database", "Endpoint.Address"] } }
       ]
     };
-    expect(unsubstitutedPlaceholders(fixed, "SecretString")).toEqual([]);
+    expect(unsubstitutedPlaceholders(fixed, "Connection")).toEqual([]);
   });
 
   it("has no unsubstituted ${...} in the variable values of a list-form Fn::Sub", () => {
@@ -537,12 +522,167 @@ describe("CloudFormation template Fn::Sub", () => {
     expect(problems).toEqual([]);
   });
 
-  it("resolves the database password through a dynamic reference to the secret", () => {
-    const secret = template.Resources.DatabaseUrl.Properties as {
-      SecretString: { "Fn::Sub": [string, Record<string, Node>] };
-    };
-    const [text, variables] = secret.SecretString["Fn::Sub"];
-    expect(text).toContain("{{resolve:secretsmanager:${DatabasePassword}:SecretString}}");
-    expect(Object.keys(variables)).toEqual(["Host"]);
+  it("creates credentials before resolving the encrypted RDS password", () => {
+    expect(template.Resources.Database.DependsOn).toBe("Credentials");
+    expect(template.Resources.Database.Properties).toMatchObject({
+      MasterUserPassword: {
+        "Fn::Sub": "{{resolve:ssm-secure:/flagstage/${Name}/database-password}}"
+      }
+    });
+  });
+});
+
+const prefix = "/flagstage/acme/";
+const host = "db.example.com";
+function provider(upgrade = false) {
+  const values = new Map<string, string>();
+  const writes: string[] = [];
+  const variables: Record<string, string> = {};
+  const reads: boolean[] = [];
+  class SSM {
+    getParameter({ Name, WithDecryption }: { Name: string; WithDecryption: boolean }) {
+      reads.push(WithDecryption);
+      if (!values.has(Name)) throw Object.assign(Error("private"), { name: "ParameterNotFound" });
+      return { Parameter: { Type: "SecureString", Value: values.get(Name) } };
+    }
+    putParameter(input: { Name: string; Value: string }) {
+      const { Name, Value, ...options } = input;
+      expect(options).toEqual({
+        Type: "SecureString",
+        Tier: "Standard",
+        Overwrite: false,
+        KeyId: "alias/aws/ssm"
+      });
+      expect(values.has(Name)).toBe(false);
+      writes.push(Name);
+      values.set(Name, Value);
+    }
+  }
+  class CloudFormation {
+    describeStacks() {
+      return { Stacks: [{ StackStatus: upgrade ? "UPDATE_IN_PROGRESS" : "CREATE_IN_PROGRESS" }] };
+    }
+  }
+  class Lambda {
+    getFunctionConfiguration() {
+      return { Environment: { Variables: variables } };
+    }
+  }
+  const { Code } = template.Resources.ParameterProvider.Properties as { Code: { ZipFile: string } };
+  let response: { Status: string; NoEcho: boolean; Data?: Record<string, string> };
+  function fetch(_url: string, { body }: { body: string }) {
+    response = JSON.parse(body);
+    return { ok: true };
+  }
+  // Exercise the actual inline Lambda with in-memory AWS clients.
+  const { handler, connection } = new Function(
+    "require",
+    "exports",
+    "process",
+    "fetch",
+    Code.ZipFile + "\nreturn {handler:exports.handler, connection};"
+  )(
+    () => ({ SSM, Lambda, CloudFormation, randomInt }),
+    {},
+    { env: { STACK_NAME: "acme", STACK_ID: "test-stack" } },
+    fetch
+  );
+  async function run(Host?: string, RequestType = "Create") {
+    await handler({
+      StackId: "test-stack",
+      LogicalResourceId: Host === undefined ? "Credentials" : "WorkerSecrets",
+      RequestType,
+      ResourceProperties: { Host }
+    });
+    return response;
+  }
+  return { values, writes, reads, variables, run, connection };
+}
+
+describe("encrypted stack parameters", () => {
+  it("generates once, verifies decrypted reads and retains on rollback", async () => {
+    const { run, writes, reads, values } = provider();
+    expect((await run()).Status).toBe("SUCCESS");
+    expect(values.get(prefix + "database-password")).toMatch(/^[a-zA-Z0-9]{32}$/);
+    expect(values.get(prefix + "auth-secret")).toHaveLength(48);
+    expect(writes).toHaveLength(2);
+    const result = await run(host);
+    expect(result).toMatchObject({
+      Status: "SUCCESS",
+      NoEcho: true,
+      Data: {
+        DatabaseUrl: values.get(prefix + "database-url"),
+        AuthSecret: values.get(prefix + "auth-secret")
+      }
+    });
+    await run();
+    expect(await run(host)).toEqual(result);
+    await run(host, "Delete");
+    expect(writes).toHaveLength(3);
+    expect(values.size).toBe(3);
+    expect(reads.every(Boolean)).toBe(true);
+  });
+  it("copies existing credentials before RDS changes and rejects conflicting values", async () => {
+    const { run, writes, values, variables, connection } = provider(true);
+    variables.DATABASE_URL = connection("existing", host);
+    variables.BETTER_AUTH_SECRET = "existingToken".repeat(3);
+    expect((await run()).Status).toBe("SUCCESS");
+    expect(values.get(prefix + "database-password")).toBe("existing");
+    expect(values.get(prefix + "auth-secret")).toBe("existingToken".repeat(3));
+    expect(values.get(prefix + "database-url")).toBe(variables.DATABASE_URL);
+    expect((await run(host)).Status).toBe("SUCCESS");
+    values.set(prefix + "auth-secret", "conflict".repeat(5));
+    expect((await run()).Status).toBe("FAILED");
+    expect(writes).toHaveLength(3);
+  });
+  it("rejects an incomplete upgrade before writing any values", async () => {
+    const { run, variables, connection, writes } = provider(true);
+    variables.DATABASE_URL = connection("existing", host);
+    variables.BETTER_AUTH_SECRET = "short";
+    expect((await run()).Status).toBe("FAILED");
+    expect(writes).toHaveLength(0);
+  });
+  it("rejects a changed endpoint without overwriting the saved URL", async () => {
+    const { run, writes } = provider();
+    await run();
+    await run(host);
+    expect((await run("other.example.com", "Update")).Status).toBe("FAILED");
+    expect(writes).toHaveLength(3);
+  });
+  it("fails closed without leaking malformed worker configuration", async () => {
+    const { run, writes, variables } = provider(true);
+    variables.DATABASE_URL = "private";
+    variables.BETTER_AUTH_SECRET = "private";
+    const result = await run();
+    expect(result.Status).toBe("FAILED");
+    expect(JSON.stringify(result)).not.toContain("private");
+    expect(writes).toHaveLength(0);
+  });
+  it.each(["database-password", "auth-secret", "database-url"])(
+    "rejects absent or empty %s without regeneration",
+    async (name) => {
+      const { run, values, writes } = provider();
+      await run();
+      await run(host);
+      values.delete(prefix + name);
+      expect((await run(host, "Update")).Status).toBe("FAILED");
+      values.set(prefix + name, "");
+      expect((await run(host, "Update")).Status).toBe("FAILED");
+      expect(writes).toHaveLength(3);
+    }
+  );
+  it("gives ECS only the two application parameters and keeps chat off SSM", () => {
+    for (const task of ["TaskDefinition", "ImportTaskDefinition"]) {
+      expect(template.Resources[task].DependsOn).toBe("WorkerSecrets");
+      const properties = JSON.stringify(template.Resources[task].Properties);
+      for (const name of ["database-url", "auth-secret"])
+        expect(properties).toContain("parameter/flagstage/${Name}/" + name);
+    }
+    const role = JSON.stringify(template.Resources.ExecutionRole);
+    expect(role).toContain("ssm:GetParameters");
+    expect(role).toContain("kms:Decrypt");
+    expect(role).not.toMatch(/database-password|PutParameter/);
+    expect(JSON.stringify(template.Resources.ChatRole)).not.toContain("ssm:");
+    expect(JSON.stringify(template.Resources.ChatFunction)).toContain("WorkerSecrets");
   });
 });

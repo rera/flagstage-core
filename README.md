@@ -59,7 +59,7 @@ The web process is one always-on Next.js container: the UI, auth, previews, form
 
 OpenCode calls Amazon Bedrock with the task role. The subprocess does not receive the database URL or static access keys.
 
-Product settings are `flagstage.config.json`. Secrets stay in the environment locally and in Secrets Manager on AWS.
+Product settings are `flagstage.config.json`. Secrets stay in the environment locally and in encrypted SSM Parameter Store parameters on AWS.
 
 ## Plugins
 
