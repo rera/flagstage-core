@@ -234,7 +234,7 @@ export const ENV_FIELDS = [
   {
     name: "IMPORT_RENDER_NO_SANDBOX",
     description:
-      "Set to 1 to start Chromium without its own sandbox. Needed where the container cannot create user namespaces, such as AWS Fargate. The container is then the only isolation around the browser.",
+      "Set to 1 to start Chromium without its own sandbox. Needed where the container cannot create user namespaces. The container is then the only isolation around the browser.",
     requirement: "optional",
     secret: false,
     example: "0",

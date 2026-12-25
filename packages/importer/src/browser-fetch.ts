@@ -46,7 +46,7 @@ export type BrowserFetchOptions = {
   /** How long to wait for the page to start loading. Default 30 seconds. */
   navigationTimeoutMs?: number;
   /**
-   * Start Chromium without its sandbox. Some containers, such as AWS Fargate,
+   * Start Chromium without its sandbox. Some containers
    * cannot create the user namespaces the sandbox needs. Off by default.
    */
   noSandbox?: boolean;
@@ -276,8 +276,8 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
     throw error;
   }
 
-  // page.content() and response.body() take no timeout, and a script that keeps
-  // the main thread busy stalls them for good. Closing the page ends them.
+  // page.content() has no timeout. A script that keeps
+  // the main thread busy can stall it until the page closes.
   const renderDeadlineMs = navigationTimeoutMs + 2 * idleTimeoutMs + 5_000;
 
   const renderIn = async (
@@ -305,13 +305,11 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
         // it would repeat a failed request and could change its status.
         if (status >= 400 && request?.stream?.(type, status) === false)
           return { status, contentType: type, body: new Uint8Array() };
-        if (request?.stream)
-          return fallback(url, {
-            ...request,
-            maxBytes: (type) => Math.min(maxBytes, request.maxBytes?.(type) ?? maxBytes)
-          });
-        const body = new Uint8Array(await response.body());
-        return body.byteLength > maxBytes ? null : { status, body, contentType: type };
+        // Playwright buffers response.body() before a size check can run.
+        return fallback(url, {
+          ...request,
+          maxBytes: (type) => Math.min(maxBytes, request?.maxBytes?.(type) ?? maxBytes)
+        });
       }
       await page.waitForLoadState("networkidle", { timeout: idleTimeoutMs }).catch(() => undefined);
       let html: string;

@@ -1,26 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const ecs = vi.hoisted(() => ({ reply: {} as unknown, sent: [] as unknown[] }));
-
-vi.mock("@aws-sdk/client-ecs", () => ({
-  ECSClient: class {
-    async send(command: unknown) {
-      ecs.sent.push(command);
-      return ecs.reply;
-    }
-  },
-  RunTaskCommand: class {
-    constructor(readonly input: unknown) {}
+const send = vi.hoisted(() => vi.fn());
+vi.mock("@aws-sdk/client-lambda-microvms", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@aws-sdk/client-lambda-microvms")>()),
+  LambdaMicrovmsClient: class {
+    send = send;
   }
 }));
 
 const settings = vi.hoisted(() => ({
   value: {
-    importTaskCpu: null,
-    importTaskMemory: null,
     importRenderConcurrency: null,
     importRenderIdleMs: null
   } as Record<string, number | null>,
+  status: "queued",
   updates: [] as unknown[]
 }));
 
@@ -35,96 +28,103 @@ vi.mock("@flagstage/config", async (importOriginal) => ({
 vi.mock("@flagstage/db", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@flagstage/db")>()),
   getDb: () => ({
+    select: () => ({
+      from: () => ({ where: async () => [{ worker: "vm", status: settings.status }] })
+    }),
     update: () => ({
       set: (values: unknown) => ({
-        where: async () => {
-          settings.updates.push(values);
-        }
+        where: () => ({
+          returning: async () => {
+            settings.updates.push(values);
+            return [{ id: "run" }];
+          }
+        })
       })
     })
   })
 }));
 
-const { importTaskEnvironment, importTaskOverrides, startImport } = await import("./dispatch");
+const { importTaskEnvironment, startImport } = await import("./dispatch");
 
 const job = { siteId: "site", runId: "run", sourceUrl: "https://www.example.com/" };
 
-describe("startImport on ECS", () => {
+describe("MicroVM dispatch", () => {
+  const post = vi.fn();
   beforeEach(() => {
-    vi.stubEnv("ECS_CLUSTER", "cluster");
-    vi.stubEnv("IMPORT_TASK_DEFINITION", "import:1");
-    ecs.sent = [];
-    settings.updates = [];
-    settings.value = {
-      importTaskCpu: null,
-      importTaskMemory: null,
-      importRenderConcurrency: null,
-      importRenderIdleMs: null
-    };
+    for (const key of ["IMAGE", "VERSION", "CONNECTOR", "ROLE", "INGRESS", "LOG_GROUP"])
+      vi.stubEnv("IMPORT_" + key, key);
+    send
+      .mockReset()
+      .mockResolvedValueOnce({ microvmId: "vm", state: "RUNNING", endpoint: "worker.example.com" });
+    settings.status = "queued";
+    post.mockReset();
+    vi.stubGlobal("fetch", post);
   });
-
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
-
-  it("starts the import task", async () => {
-    ecs.reply = { tasks: [{ taskArn: "arn:task" }], failures: [] };
-    await expect(startImport(job)).resolves.toBeUndefined();
-    expect(ecs.sent).toHaveLength(1);
-    expect(settings.updates).toEqual([{ taskArn: "arn:task" }]);
-  });
-
-  it("runs at the task definition's size when no settings are stored", async () => {
-    ecs.reply = { tasks: [{ taskArn: "arn:task" }], failures: [] };
+  it("records a worker and authenticates only the dispatch port", async () => {
+    send.mockResolvedValueOnce({ authToken: { "X-aws-proxy-auth": "jwe" } });
+    post.mockResolvedValue({ status: 202 });
     await startImport(job);
-    const input = (ecs.sent[0] as { input: { overrides: Record<string, unknown> } }).input;
-    expect(input.overrides).not.toHaveProperty("cpu");
-    expect(input.overrides).not.toHaveProperty("memory");
-    expect(JSON.stringify(input.overrides)).not.toContain("IMPORT_RENDER");
-  });
-
-  it("passes the stored size and render settings as RunTask overrides", async () => {
-    ecs.reply = { tasks: [{ taskArn: "arn:task" }], failures: [] };
-    settings.value = {
-      importTaskCpu: 8192,
-      importTaskMemory: 16384,
-      importRenderConcurrency: 12,
-      importRenderIdleMs: 30_000
-    };
-    await startImport(job);
-    const input = (ecs.sent[0] as { input: { overrides: unknown } }).input;
-    expect(input.overrides).toEqual({
-      cpu: "8192",
-      memory: "16384",
-      containerOverrides: [
-        {
-          name: "import",
-          environment: [
-            { name: "IMPORT_SITE_ID", value: "site" },
-            { name: "IMPORT_RUN_ID", value: "run" },
-            { name: "SOURCE_URL", value: "https://www.example.com/" },
-            { name: "IMPORT_RENDER_CONCURRENCY", value: "12" },
-            { name: "IMPORT_RENDER_TIMEOUT_MS", value: "30000" }
-          ]
-        }
-      ]
+    expect(send.mock.calls[0]?.[0].input).toMatchObject({
+      imageIdentifier: "IMAGE",
+      imageVersion: "VERSION",
+      executionRoleArn: "ROLE",
+      clientToken: "run",
+      egressNetworkConnectors: ["CONNECTOR"],
+      maximumDurationInSeconds: 28800,
+      idlePolicy: { maxIdleDurationSeconds: 28800, autoResumeEnabled: false }
     });
+    expect(settings.updates).toContainEqual({ taskArn: "vm" });
+    expect(send.mock.calls[1]?.[0].input).toMatchObject({
+      microvmIdentifier: "vm",
+      allowedPorts: [{ port: 8080 }]
+    });
+    expect(post.mock.calls[0]?.[0].href).toBe("https://worker.example.com/import");
+    expect(post.mock.calls[0]?.[1]).toMatchObject({
+      method: "POST",
+      headers: { "X-aws-proxy-auth": "jwe" },
+      redirect: "error"
+    });
+    expect(JSON.parse(post.mock.calls[0]?.[1].body).environment.IMPORT_RUN_ID).toBe("run");
+    expect(send).toHaveBeenCalledTimes(2);
   });
-
-  it("leaves the pause between requests to the task, which reads it from the settings row", async () => {
-    ecs.reply = { tasks: [{ taskArn: "arn:task" }], failures: [] };
-    settings.value = { ...settings.value, hostIntervalMs: 1500 };
+  it("retries a lost response with the same job and token", async () => {
+    send.mockResolvedValueOnce({ authToken: { "X-aws-proxy-auth": "jwe" } });
+    post.mockRejectedValueOnce(Error("lost")).mockResolvedValueOnce({ status: 202 });
     await startImport(job);
-    const input = (ecs.sent[0] as { input: { overrides: unknown } }).input;
-    expect(JSON.stringify(input.overrides)).not.toMatch(/HOST_INTERVAL|1500/);
+    expect(post).toHaveBeenCalledTimes(2);
+    expect(post.mock.calls[0]?.[1].body).toEqual(post.mock.calls[1]?.[1].body);
+    expect(send).toHaveBeenCalledTimes(2);
   });
-
-  it("fails when ECS answers without starting a task", async () => {
-    ecs.reply = { tasks: [], failures: [{ reason: "RESOURCE:MEMORY" }] };
-    await expect(startImport(job)).rejects.toThrow(/RESOURCE:MEMORY/);
-    ecs.reply = { tasks: [], failures: [] };
-    await expect(startImport(job)).rejects.toThrow(/did not start/);
+  it("does not kill a worker that claimed the run before an unsuccessful retry", async () => {
+    send.mockResolvedValueOnce({ authToken: { "X-aws-proxy-auth": "jwe" } });
+    settings.status = "running";
+    post.mockRejectedValueOnce(Error("lost")).mockResolvedValueOnce({ status: 410 });
+    await startImport(job);
+    expect(send).toHaveBeenCalledTimes(2);
   });
+  it("waits for provisioning and refuses a failed launch", async () => {
+    send
+      .mockReset()
+      .mockResolvedValueOnce({ state: "PENDING", microvmId: "vm" })
+      .mockResolvedValueOnce({ state: "TERMINATED" });
+    await expect(startImport(job)).rejects.toThrow("did not start");
+    expect(send.mock.calls[1]?.[0].constructor.name).toBe("GetMicrovmCommand");
+    expect(post).not.toHaveBeenCalled();
+  });
+  it.each([false, true])(
+    "terminates after missing authorization or refused POST (%s)",
+    async (auth) => {
+      send.mockResolvedValueOnce(auth ? { authToken: { "X-aws-proxy-auth": "jwe" } } : {});
+      post.mockResolvedValue({ status: 403 });
+      await expect(startImport(job)).rejects.toThrow(/MicroVM/);
+      expect(send.mock.calls[2]?.[0].constructor.name).toBe("TerminateMicrovmCommand");
+      expect(post).toHaveBeenCalledTimes(auth ? 1 : 0);
+    }
+  );
 });
 
 describe("importTaskEnvironment", () => {
@@ -145,22 +145,12 @@ describe("importTaskEnvironment", () => {
   });
 });
 
-describe("importTaskOverrides", () => {
-  type TaskSettings = NonNullable<Parameters<typeof importTaskOverrides>[1]>;
+describe("render overrides", () => {
+  type TaskSettings = NonNullable<Parameters<typeof importTaskEnvironment>[1]>;
   const none: TaskSettings = {
-    importTaskCpu: null,
-    importTaskMemory: null,
     importRenderConcurrency: null,
     importRenderIdleMs: null
   };
-
-  it("sets the task size only when both halves are stored", () => {
-    expect(importTaskOverrides(job, none)).not.toHaveProperty("cpu");
-    expect(importTaskOverrides(job, { ...none, importTaskCpu: 4096 })).not.toHaveProperty("cpu");
-    expect(
-      importTaskOverrides(job, { ...none, importTaskCpu: 4096, importTaskMemory: 8192 })
-    ).toMatchObject({ cpu: "4096", memory: "8192" });
-  });
 
   it("overrides each render setting on its own", () => {
     const only = (patch: Partial<TaskSettings>) =>

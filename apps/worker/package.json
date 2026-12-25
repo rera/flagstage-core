@@ -19,6 +19,8 @@
     "@flagstage/publish": "workspace:*",
     "@flagstage/storage": "workspace:*",
     "@aws-sdk/client-lambda": "3.940.0",
+    "@aws-sdk/client-lambda-microvms": "3.1197.0",
+    "@aws-sdk/client-ssm": "3.940.0",
     "drizzle-orm": "^0.45.1"
   },
   "devDependencies": {

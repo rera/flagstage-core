@@ -294,7 +294,7 @@ describe("a go-live from a stale page", () => {
 
 describe("a publish that stopped beating", () => {
   it("allows image startup time but still expires a lost task", async () => {
-    vi.stubEnv("PUBLISH_TASK_DEFINITION", "task");
+    vi.stubEnv("PUBLISH_FUNCTION_NAME", "task");
     try {
       const { db, siteId } = await database();
       const now = Date.now();

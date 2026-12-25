@@ -273,12 +273,12 @@ describe("importer settings", () => {
     }
   });
 
-  it("refuses a task size Fargate does not offer and values out of range", async () => {
+  it("refuses a task size legacy workers did not offer and values out of range", async () => {
     const { db, client } = await database();
     try {
       await expect(
         updateImporterSettings(db, admin, { importTaskCpu: 1024, importTaskMemory: 16384 })
-      ).rejects.toThrow(/not a Fargate size/);
+      ).rejects.toThrow(/not a legacy task size/);
       await expect(updateImporterSettings(db, admin, { importTaskCpu: 4096 })).rejects.toThrow(
         /together/
       );

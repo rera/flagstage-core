@@ -144,10 +144,50 @@ if [[ "$build" == "1" ]]; then
   docker push "$image"
   docker build --platform linux/amd64 -f "$root/docker/Dockerfile" --target lambda -t "${image}-lambda" "$root"
   docker push "${image}-lambda"
-  overrides+=("ImageUri=${image}" "LambdaImageUri=${image}-lambda")
-else
-  overrides+=("ImageUri=${IMAGE_URI}" "LambdaImageUri=${LAMBDA_IMAGE_URI}")
+  IMAGE_URI=$image
+  LAMBDA_IMAGE_URI=$image-lambda
 fi
+
+# Pin the Chromium container by digest. The snapshot builder reads a Dockerfile
+# from S3 and pulls the private image using its own build role.
+registry="${account}.dkr.ecr.${REGION}.amazonaws.com"
+if [[ "$IMAGE_URI" != "$registry/"* ]]; then
+  echo "Use a Chromium image in this account and region." >&2
+  exit 1
+fi
+ref=${IMAGE_URI#*/}
+if [[ "$ref" == *@* ]]; then
+  repo=${ref%@*}
+  digest=${ref##*@}
+else
+  repo=${ref%:*}
+  digest=$(aws ecr describe-images --region "$REGION" --repository-name "$repo" --image-ids "imageTag=${ref##*:}" --query 'imageDetails[0].imageDigest' --output text)
+fi
+[[ "$repo" =~ ^[a-z0-9][a-z0-9._/-]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "Invalid Chromium image" >&2; exit 1; }
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cat > "$work/Dockerfile" <<EOF
+FROM $registry/$repo@$digest
+HEALTHCHECK NONE
+ENTRYPOINT ["/usr/bin/tini","--","node","/app/dist/microvm.mjs"]
+CMD []
+EOF
+(cd "$work" && touch -t 200001010000 Dockerfile && zip -qX import.zip Dockerfile)
+hash=$(sha256sum "$work/import.zip")
+key="flagstage-core/import/${hash%% *}.zip"
+aws s3api put-object "${bucket_args[@]}" --key "$key" --body "$work/import.zip" --server-side-encryption AES256 --checksum-algorithm SHA256 >/dev/null
+base=$(aws lambda-microvms list-managed-microvm-image-versions --region "$REGION" \
+  --image-identifier "arn:aws:lambda:$REGION:aws:microvm-image:al2023-1" \
+  --output json | python3 -c '
+import json, sys
+versions = [item for item in json.load(sys.stdin)["items"]
+            if item.get("status") == "AVAILABLE" and
+            any(cpu["architecture"] == "X86_64" for cpu in item.get("supportedCpuConfigurations", []))]
+if versions:
+    print(max(versions, key=lambda item: item["createdAt"])["imageVersion"])
+')
+[[ -n "$base" ]] || { echo "No available x86 MicroVM base" >&2; exit 1; }
+overrides+=("ImportRepository=$repo" "ImportKey=$key" "ImportBaseVersion=$base" "LambdaImageUri=$LAMBDA_IMAGE_URI")
 
 aws cloudformation deploy \
   --region "$REGION" \

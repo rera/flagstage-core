@@ -1,56 +1,66 @@
-import { describe, expect, it } from "vitest";
-
-import { importTaskState } from "./import-task";
-
-describe("importTaskState", () => {
-  it("reports a task that is still going as running", () => {
-    expect(importTaskState({ tasks: [{ lastStatus: "RUNNING" }], $metadata: {} })).toEqual({
-      state: "running"
-    });
-    expect(importTaskState({ tasks: [{ lastStatus: "PROVISIONING" }], $metadata: {} })).toEqual({
-      state: "running"
-    });
-  });
-
-  it("reports a stopped task with its stop reason and the container's exit", () => {
-    expect(
-      importTaskState({
-        tasks: [
-          {
-            lastStatus: "STOPPED",
-            stoppedReason: "Essential container in task exited",
-            containers: [
-              { name: "other", reason: "ignored" },
-              { name: "import", reason: "OutOfMemoryError: Container killed", exitCode: 137 }
-            ]
-          }
+import { it, expect, vi } from "vitest";
+import { importRun } from "@flagstage/db";
+import { testDatabase } from "./test-database";
+import { describeImportTask, reconcileImports } from "./import-task";
+const send = vi.hoisted(() => vi.fn());
+vi.mock("@aws-sdk/client-lambda-microvms", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@aws-sdk/client-lambda-microvms")>()),
+  LambdaMicrovmsClient: class {
+    send = send;
+  }
+}));
+it("distinguishes missing, stopped and transient lookup failures", async () => {
+  send
+    .mockResolvedValueOnce({ state: "TERMINATED", stateReason: "expired" })
+    .mockRejectedValueOnce(Object.assign(Error(), { name: "ResourceNotFoundException" }))
+    .mockRejectedValueOnce(Error("throttled"));
+  expect(await describeImportTask("vm")).toEqual({ state: "stopped", reason: "expired" });
+  expect(await describeImportTask("vm")).toEqual({ state: "missing" });
+  await expect(describeImportTask("vm")).rejects.toThrow("throttled");
+});
+it("keeps a multi-hour crawl running and recovers unfinished dispatch and cleanup", async () => {
+  const { db, siteId } = await testDatabase();
+  const row = {
+    siteId,
+    sourceUrl: "https://example.org",
+    createdAt: new Date(Date.now() - 7200000)
+  };
+  await db.insert(importRun).values([
+    { ...row, id: "a", taskArn: "active", status: "running" },
+    { ...row, id: "b", taskArn: "done", status: "preview" },
+    { ...row, id: "c", status: "queued" }
+  ]);
+  send.mockReset().mockResolvedValue({ state: "RUNNING" });
+  await reconcileImports(db);
+  const rows = await db.select().from(importRun);
+  expect(rows.find((r) => r.id === "a")?.status).toBe("running");
+  expect(rows.find((r) => r.id === "b")?.taskArn).toBeNull();
+  expect(rows.find((r) => r.id === "c")?.status).toBe("failed");
+  expect(
+    send.mock.calls
+      .filter(([c]) => c.constructor.name === "TerminateMicrovmCommand")
+      .map(([c]) => c.input)
+  ).toEqual([{ microvmIdentifier: "done" }]);
+});
+it("only terminates old, unrecorded workers of this image", async () => {
+  const { db } = await testDatabase();
+  vi.stubEnv("IMPORT_IMAGE", "image");
+  try {
+    const vm = { imageArn: "image", startedAt: new Date(0), state: "RUNNING", microvmId: "lost" };
+    send
+      .mockReset()
+      .mockResolvedValueOnce({
+        items: [
+          { ...vm, microvmId: "new", startedAt: new Date() },
+          { ...vm, imageArn: "other" }
         ],
-        $metadata: {}
+        nextToken: "more"
       })
-    ).toEqual({
-      state: "stopped",
-      reason:
-        "Essential container in task exited; OutOfMemoryError: Container killed; exit code 137"
-    });
-  });
-
-  it("falls back to the stop code, and reports a task ECS no longer knows as missing", () => {
-    expect(
-      importTaskState({
-        tasks: [{ lastStatus: "STOPPED", stopCode: "TaskFailedToStart" }],
-        $metadata: {}
-      })
-    ).toEqual({ state: "stopped", reason: "TaskFailedToStart" });
-    expect(
-      importTaskState({ tasks: [], failures: [{ reason: "MISSING" }], $metadata: {} })
-    ).toEqual({
-      state: "missing"
-    });
-  });
-
-  it("throws on any other failure, so the run is left for the next check", () => {
-    expect(() =>
-      importTaskState({ tasks: [], failures: [{ reason: "ACCESS_DENIED" }], $metadata: {} })
-    ).toThrow(/ACCESS_DENIED/);
-  });
+      .mockResolvedValueOnce({ items: [vm] });
+    await reconcileImports(db);
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(send.mock.calls[2]?.[0].input).toEqual({ microvmIdentifier: "lost" });
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });

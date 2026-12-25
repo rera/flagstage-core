@@ -6,7 +6,7 @@ export {
   DEFAULT_IMPORT_HOST_INTERVAL_MS,
   DEFAULT_IMPORT_MAX_ASSETS,
   DEFAULT_IMPORT_MAX_PAGES,
-  FARGATE_TASK_SIZES,
+  LEGACY_TASK_SIZES,
   effectiveHostIntervalMs,
   MAX_IMPORT_HOST_INTERVAL_MS,
   MAX_IMPORT_MAX_ASSETS,
@@ -17,7 +17,7 @@ export {
   decisionModelSchema,
   defaultImporterSettings,
   formatImporterSettingsIssues,
-  isFargateTaskSize,
+  isLegacyTaskSize,
   importerSettingsPatchSchema,
   importerSettingsSchema
 } from "./importer-settings";

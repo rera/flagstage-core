@@ -62,7 +62,7 @@ async function outcome(data: FormData) {
   return "returned";
 }
 
-describe("saving importer settings, including the import task size", () => {
+describe("saving importer settings", () => {
   beforeEach(() => mocks.update.mockReset());
 
   it.each([
@@ -93,7 +93,7 @@ describe("saving importer settings, including the import task size", () => {
     }
   );
 
-  it("passes the task size and render settings through for a platform admin", async () => {
+  it("passes the render settings through for a platform admin", async () => {
     mocks.principal = { id: "admin", orgRole: "admin", memberships: [] };
     mocks.update.mockResolvedValue({});
     expect(await outcome(submitted())).toBe("/admin/settings/importer");
@@ -102,8 +102,6 @@ describe("saving importer settings, including the import task size", () => {
       mocks.principal,
       expect.objectContaining({
         hostIntervalMs: 200,
-        importTaskCpu: 8192,
-        importTaskMemory: 16384,
         importRenderConcurrency: 12,
         importRenderIdleMs: 30_000
       })
@@ -142,7 +140,7 @@ describe("saving importer settings, including the import task size", () => {
     }
   });
 
-  it("clears the settings when the fields are blank, and refuses an unsupported pair", async () => {
+  it("clears blank render overrides and ignores obsolete size fields", async () => {
     mocks.principal = { id: "admin", orgRole: "admin", memberships: [] };
     mocks.update.mockResolvedValue({});
     await outcome(
@@ -157,16 +155,11 @@ describe("saving importer settings, including the import task size", () => {
       expect.anything(),
       mocks.principal,
       expect.objectContaining({
-        importTaskCpu: null,
-        importTaskMemory: null,
         importRenderConcurrency: null,
         importRenderIdleMs: null
       })
     );
-    mocks.update.mockClear();
-    expect(await outcome(submitted({ importTaskCpu: "1024", importTaskMemory: "16384" }))).toBe(
-      "/admin/settings/importer?error=size"
-    );
-    expect(mocks.update).not.toHaveBeenCalled();
+    expect(mocks.update.mock.calls[0]?.[2]).not.toHaveProperty("importTaskCpu");
+    expect(mocks.update.mock.calls[0]?.[2]).not.toHaveProperty("importTaskMemory");
   });
 });

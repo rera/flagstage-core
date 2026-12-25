@@ -7,7 +7,7 @@ import { importRun, site } from "@flagstage/db";
 export type ImportTaskState =
   { state: "running" } | { state: "stopped"; reason: string } | { state: "missing" };
 
-/** Looks up the import task behind a run. The web process backs it with ECS `DescribeTasks`. */
+/** Looks up the import task behind a run. */
 export type ImportTaskLookup = (taskArn: string) => Promise<ImportTaskState>;
 
 /**
@@ -38,11 +38,13 @@ export async function failDeadImportRuns(input: {
   siteId: string;
   lookup: ImportTaskLookup;
   now?: number;
+  abandonQueuedAfterMs?: number;
 }): Promise<number> {
   const now = input.now ?? Date.now();
   const runs = await input.db
     .select({
       id: importRun.id,
+      status: importRun.status,
       taskArn: importRun.taskArn,
       createdAt: importRun.createdAt
     })
@@ -51,19 +53,26 @@ export async function failDeadImportRuns(input: {
       and(
         eq(importRun.siteId, input.siteId),
         inArray(importRun.status, ["queued", "running"]),
-        isNotNull(importRun.taskArn)
+        input.abandonQueuedAfterMs ? undefined : isNotNull(importRun.taskArn)
       )
     );
   let failed = 0;
   for (const run of runs) {
-    if (!run.taskArn || now - run.createdAt.getTime() < DEAD_RUN_GRACE_MS) continue;
-    const message = await input.lookup(run.taskArn).then(deadRunMessage, () => undefined);
+    const age = now - run.createdAt.getTime();
+    if (age < DEAD_RUN_GRACE_MS) continue;
+    const abandoned =
+      run.status === "queued" && input.abandonQueuedAfterMs && age >= input.abandonQueuedAfterMs;
+    const message = abandoned
+      ? "Import worker did not start."
+      : run.taskArn
+        ? await input.lookup(run.taskArn).then(deadRunMessage, () => undefined)
+        : undefined;
     if (!message) continue;
     // The status check keeps a run that finished since the read from being overwritten.
     const updated = await input.db
       .update(importRun)
       .set({ status: "failed", error: message, updatedAt: new Date(now) })
-      .where(and(eq(importRun.id, run.id), inArray(importRun.status, ["queued", "running"])))
+      .where(and(eq(importRun.id, run.id), eq(importRun.status, run.status)))
       .returning({ id: importRun.id });
     if (updated.length === 0) continue;
     failed += 1;

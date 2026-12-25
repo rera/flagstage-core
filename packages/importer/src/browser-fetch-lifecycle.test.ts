@@ -36,6 +36,7 @@ const PLAIN_HTML = "<html><body>plain</body></html>";
 
 /** What the fake pages do, set by each test. */
 const script = {
+  binaryBody: vi.fn(),
   fail: new Set<string>(),
   requests: [] as FakeRequest[],
   gate: undefined as undefined | Promise<void>,
@@ -64,6 +65,12 @@ function fakeContext() {
             await script.failGate;
             throw new Error("net::ERR_FAILED\nlog");
           }
+          if (new URL(url).pathname === "/binary")
+            return {
+              status: () => 200,
+              headers: () => ({ "content-type": "application/octet-stream" }),
+              body: script.binaryBody
+            };
           const own = new URL(url).origin;
           const navigation = {
             url: () => url,
@@ -147,6 +154,22 @@ beforeEach(() => {
 });
 
 describe("browser context lifetime", () => {
+  it("bounds extensionless downloads without reading the browser response body", async () => {
+    world.launch = async () => fakeBrowser();
+    const fetcher = await open({
+      maxBytes: 1024,
+      fallback: async (_, request) => {
+        expect(request?.maxBytes?.("application/octet-stream")).toBe(1024);
+        return plain;
+      }
+    });
+    try {
+      expect(await fetcher.fetch(page("binary"))).toBe(plain);
+      expect(script.binaryBody).not.toHaveBeenCalled();
+    } finally {
+      await fetcher.close();
+    }
+  });
   it("replaces the context after its page limit, and closes the old one", async () => {
     const browser = fakeBrowser();
     world.launch = async () => browser;

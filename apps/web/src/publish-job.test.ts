@@ -19,11 +19,11 @@ const state = vi.hoisted(() => ({
   edgeRedirects: vi.fn()
 }));
 
-vi.mock("@aws-sdk/client-ecs", () => ({
-  ECSClient: class {
+vi.mock("@aws-sdk/client-lambda", () => ({
+  LambdaClient: class {
     send = state.send;
   },
-  RunTaskCommand: class {
+  InvokeCommand: class {
     constructor(public input: unknown) {}
   }
 }));
@@ -469,7 +469,7 @@ describe("a run that is not queued", () => {
 
 describe("publishing from the Web Function", () => {
   beforeEach(() => {
-    vi.stubEnv("PUBLISH_TASK_DEFINITION", "task");
+    vi.stubEnv("PUBLISH_FUNCTION_NAME", "task");
     state.send.mockReset();
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -477,7 +477,7 @@ describe("publishing from the Web Function", () => {
   it("hands off once and leaves execution to the task", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
-    state.send.mockResolvedValue({ tasks: [{}] });
+    state.send.mockResolvedValue({ StatusCode: 202 });
     const input = {
       siteId,
       kind: "go-live" as const,
@@ -491,11 +491,9 @@ describe("publishing from the Web Function", () => {
     expect(state.send).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({
-          taskDefinition: "task",
-          clientToken: queued.runId,
-          overrides: {
-            containerOverrides: [{ name: "publish", command: ["publish", queued.runId] }]
-          }
+          FunctionName: "task",
+          InvocationType: "Event",
+          Payload: Buffer.from(JSON.stringify({ publishRunId: queued.runId }))
         })
       })
     );
@@ -504,10 +502,10 @@ describe("publishing from the Web Function", () => {
     expect((await settled(siteId))[0]?.status).toBe("succeeded");
   });
 
-  it("restores the preview when ECS refuses the task", async () => {
+  it("restores the preview when Lambda refuses the invocation", async () => {
     const { db, siteId } = await testDatabase({ status: "preview" });
     state.db = db;
-    state.send.mockResolvedValue({ failures: [{ reason: "capacity" }] });
+    state.send.mockResolvedValue({ StatusCode: 429 });
     await requestPublish({
       siteId,
       kind: "go-live",

@@ -51,7 +51,7 @@ async function checkServer() {
     stdio: ["ignore", "pipe", "inherit"],
     env: {
       AWS_LAMBDA_HTTP_ENDPOINT: endpoint,
-      PUBLISH_TASK_DEFINITION: "smoke-test",
+      PUBLISH_FUNCTION_NAME: "smoke-test",
       FS_STORAGE_DIR: join(cwd, "..", "storage"),
       DATABASE_URL: database.href,
       APP_URL: origin,

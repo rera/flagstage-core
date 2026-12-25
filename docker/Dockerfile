@@ -12,6 +12,7 @@ COPY apps ./apps
 COPY packages ./packages
 COPY docs ./docs
 COPY docker/bundle.mjs ./docker/bundle.mjs
+COPY docker/lambda.mjs ./docker/lambda.mjs
 RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @flagstage/web build
 RUN node docker/bundle.mjs
@@ -32,7 +33,7 @@ RUN apt-get update \
   && rm /tmp/opencode.tar.gz
 # The worker and CLI are bundled JavaScript. Next standalone keeps its own
 # traced dependencies under /srv. Migrations and agent skills stay as files.
-COPY --from=build --chown=flagstage:flagstage /app/dist/import.mjs /app/dist/publish.mjs /app/dist/
+COPY --from=build --chown=flagstage:flagstage /app/dist/import.mjs /app/dist/microvm.mjs /app/dist/publish.mjs /app/dist/
 COPY --from=build --chown=flagstage:flagstage /app/dist/lambda.js /app/dist/lambda.js
 COPY --from=build --chown=flagstage:flagstage /app/dist/cli.mjs /app/dist/cli.mjs
 COPY --from=build --chown=flagstage:flagstage /app/packages/db/drizzle /app/drizzle
@@ -131,7 +132,7 @@ RUN apt-get update \
   && find "${PLAYWRIGHT_BROWSERS_PATH}" -path '*/locales/*' -type f ! -name 'en-US.pak' -delete \
   && chmod -R a+rX "${PLAYWRIGHT_BROWSERS_PATH}" \
   && rm -rf /var/lib/apt/lists/* /root/.npm /tmp/*
-# Fargate cannot create the user namespaces Chromium's own sandbox needs, so the
+# Some containers cannot create the user namespaces Chromium's own sandbox needs, so the
 # task container is the isolation around the browser.
 ENV IMPORT_RENDER_NO_SANDBOX=1
 USER flagstage

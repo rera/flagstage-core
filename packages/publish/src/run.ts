@@ -196,7 +196,7 @@ export async function failStalePublishRuns(
 ): Promise<number> {
   // Pulling the worker image can take longer than a running job's heartbeat timeout.
   const queueTimeout =
-    process.env.PUBLISH_TASK_DEFINITION || process.env.MAINTENANCE_TASK
+    process.env.PUBLISH_FUNCTION_NAME || process.env.MAINTENANCE_TASK
       ? 10 * 60_000
       : PUBLISH_STALE_MS;
   const result = await db.execute<{ failed: number }>(sql`
