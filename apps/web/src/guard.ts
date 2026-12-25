@@ -3,11 +3,12 @@ import { notFound, redirect } from "next/navigation";
 
 import { loadConfig } from "@flagstage/config";
 import { can, loadGrants, hasAnyAccess, type Principal } from "@flagstage/core";
-import { account, getDb, site } from "@flagstage/db";
+import { account, site } from "@flagstage/db";
 import { eq, inArray } from "drizzle-orm";
 
 import { ACCOUNT_COOKIE, parseSiteMemory, SITE_COOKIE } from "./account-cookie";
 import { accountHomePath } from "./account-home";
+import { database } from "./database";
 import { currentSession } from "./auth";
 
 export function requireSkills() {
@@ -22,7 +23,7 @@ export async function requireSession() {
 
 export async function requirePrincipal(): Promise<Principal & { email: string; name: string }> {
   const session = await requireSession();
-  const grants = await loadGrants(getDb(loadConfig().DATABASE_URL), session.user.id);
+  const grants = await loadGrants(database(), session.user.id);
   const principal = {
     id: session.user.id,
     email: session.user.email,
@@ -36,9 +37,7 @@ export async function requirePrincipal(): Promise<Principal & { email: string; n
   return principal;
 }
 
-export function database() {
-  return getDb(loadConfig().DATABASE_URL);
-}
+export { database };
 
 export async function visibleAccounts(principal: Principal) {
   const db = database();

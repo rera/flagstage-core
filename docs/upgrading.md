@@ -9,8 +9,8 @@ Read `CHANGELOG.md` before you roll forward. [0.1.0](../CHANGELOG.md) is unrelea
 For the first AWS update to SSM Parameter Store, follow [the credential migration steps](self-hosting/aws.md#upgrading-an-existing-stack) before changing images.
 
 1. Pin an image tag or a git revision. Do not deploy `latest` and then expect to know what you are running.
-2. Set `CFN_TEMPLATE_BUCKET` to an existing private S3 bucket in the stack region and run `./deploy.sh` again. There is no published image yet, so build and push your own with `./deploy.sh --build`, or pass `IMAGE_URI` and `LAMBDA_IMAGE_URI` for images you already pushed. See [Deploy on AWS](self-hosting/aws.md#container-images).
-3. The new web container applies migrations at startup, behind one Postgres advisory lock, before it serves traffic. Chat and import tasks do not migrate.
+2. Set `CFN_TEMPLATE_BUCKET` to an existing private versioned S3 bucket in the stack region, [prepare the web build](self-hosting/aws.md#package-the-web-app) and run `./deploy.sh` again. There is no published image yet, so build and push your own with `./deploy.sh --build`, or pass `IMAGE_URI` and `LAMBDA_IMAGE_URI` for images you already pushed. See [Deploy on AWS](self-hosting/aws.md#container-images).
+3. The new web revision applies migrations at startup, behind one Postgres advisory lock, before it serves traffic. Chat, import and publish workers do not migrate. Rebuild the Core image for the new publish command before switching web traffic.
 4. Wait until `GET /api/ready` returns 200. `/api/health` only means the process is up. `/api/ready` means it can reach the database.
 
 On the evaluation compose file:
@@ -33,7 +33,7 @@ From the version that stores a snapshot's source as a manifest, an edit, a skill
 
 A published site is served from `live/<site id>/` in the bucket instead of a new `snapshots/.../out/` prefix for each publish. What to know when you upgrade to the version that adds it:
 
-1. The viewer-response function in the template learns the `/live/` prefix. Without it, files under `live/` are served without the cache headers that function sets. The template makes the web service and the chat function wait for that function, so one `./deploy.sh` run publishes it before any new code can publish. If you roll out the image some other way, update the stack first.
+1. The viewer-response function in the template learns the `/live/` prefix. Without it, files under `live/` are served without the cache headers that function sets. The template makes the web revision and the chat function wait for that function, so one `./deploy.sh` run publishes it before any new code can publish. If you roll out the image some other way, update the stack first.
 2. Nothing else is needed. The first publish after the upgrade writes the whole site into the live prefix, points the hostname at it, and does not invalidate the CDN, because nothing was cached under the new prefix. That one publish is the only one whose cost follows the size of the site. Until a site is published again, its hostname keeps serving the prefix it already had.
 
 Publishing to the same prefix is not atomic: while a large publish runs, a visitor can get a mix of old and new files. Files that pages depend on are written before the pages, and removals come last.

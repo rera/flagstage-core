@@ -5,7 +5,7 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["packages/**/*.test.ts", "apps/**/*.test.ts", "script/**/*.test.ts"],
-    exclude: ["**/node_modules/**", "**/dist/**", "**/*.node-test.ts"],
+    exclude: ["**/.next/**", "**/node_modules/**", "**/dist/**", "**/*.node-test.ts"],
     // Publishing a site that embeds a video asks the video service about it. Pointing
     // that at a loopback address the public-address guard refuses keeps every unit
     // test offline. A test of the lookups themselves supplies its own service.

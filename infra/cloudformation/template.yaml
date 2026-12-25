@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Flagstage Core. One VPC, one always-on web container, a chat Lambda, one-off
-  import tasks, RDS Postgres,
+  Flagstage Core. One VPC, a Lambda Web Function, a chat Lambda, one-off
+  import and publish tasks, RDS Postgres,
   a private S3 bucket, and CloudFront in front of published sites. The stack
   creates the hosted zone, the certificate, the auth secret, and the SES
   identity. Deploy this stack in us-east-1 so CloudFront can use the certificate.
@@ -72,15 +72,23 @@ Parameters:
       and *.Domain. It must be in the region this stack deploys to, which is
       the only one CloudFront reads certificates from. The stack creates no
       certificate. Leave empty to create one.
+  WebBucket:
+    Type: String
+  WebKey:
+    Type: String
+    AllowedPattern: "flagstage-core/web/[a-f0-9]{64}[.]zip"
+  WebVersion:
+    Type: String
+    MinLength: 1
   ImageUri:
     Type: String
     AllowedPattern: "^\\S+$"
     ConstraintDescription: >
-      ImageUri is required. Pass the web container image URI, such as
+      ImageUri is required. Pass the import container image URI, such as
       123456789012.dkr.ecr.<region>.amazonaws.com/flagstage:abc1234. There is
       no published image yet. ./deploy.sh --build pushes one to your ECR.
     Description: >
-      Web container image. Required. No public image is released yet, so build
+      Import task image. Required. No public image is released yet, so build
       and push your own. See docs/self-hosting/aws.md.
   LambdaImageUri:
     Type: String
@@ -91,7 +99,7 @@ Parameters:
       123456789012.dkr.ecr.<region>.amazonaws.com/flagstage:abc1234-lambda.
     Description: >
       Chat Lambda image. Required. It must be in an ECR repository in this
-      account and region. Build it beside the web image.
+      account and region. Build it beside the import image.
   ProvisionedConcurrency:
     Type: Number
     Default: 0
@@ -303,31 +311,11 @@ Resources:
         - !Ref PublicRouteTable
         - !Ref PrivateRouteTable
 
-  AlbSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
-    Properties:
-      GroupDescription: Public web load balancer
-      VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 80
-          ToPort: 80
-          CidrIp: 0.0.0.0/0
-        - IpProtocol: tcp
-          FromPort: 443
-          ToPort: 443
-          CidrIp: 0.0.0.0/0
-
   TaskSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
       GroupDescription: Fargate tasks
       VpcId: !Ref Vpc
-      SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 3000
-          ToPort: 3000
-          SourceSecurityGroupId: !Ref AlbSecurityGroup
 
   DatabaseSecurityGroup:
     Type: AWS::EC2::SecurityGroup
@@ -523,9 +511,10 @@ Resources:
       ServiceToken: !GetAtt ParameterProvider.Arn
       ServiceTimeout: 120
       Host: !GetAtt Database.Endpoint.Address
-      # Recheck the parameters when either image is deployed.
+      # Recheck parameters for every worker image or web package change.
       WorkerImage: !Ref LambdaImageUri
-      WebImage: !Ref ImageUri
+      ImportImage: !Ref ImageUri
+      WebVersion: !Ref WebVersion
 
   SitesBucket:
     Type: AWS::S3::Bucket
@@ -1532,24 +1521,41 @@ Resources:
       LogGroupName: !Sub "/flagstage/${Name}"
       RetentionInDays: 14
 
-  # Keep the old roles intact until the service stabilizes. Old web tasks
-  # can still launch imports, and both old revisions can load credentials.
-  WebTaskRole:
+  WebRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "${Name}-web-task"
+      RoleName: !Sub "${Name}-web"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
           - Effect: Allow
             Principal:
-              Service: ecs-tasks.amazonaws.com
+              Service: lambda.amazonaws.com
             Action: sts:AssumeRole
       Policies:
         - PolicyName: task
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  ForAnyValue:StringEquals:
+                    kms:ResourceAliases: alias/aws/ssm
+                  StringEquals:
+                    kms:ViaService: !Sub "ssm.${AWS::Region}.${AWS::URLSuffix}"
+                    kms:EncryptionContext:PARAMETER_ARN:
+                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt LogGroup.Arn
               - Sid: Snapshots
                 Effect: Allow
                 Action:
@@ -1613,10 +1619,17 @@ Resources:
                 Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
               - Sid: StartWork
                 Effect: Allow
-                Action:
-                  - ecs:RunTask
-                  - sns:Publish
-                Resource: "*"
+                Action: ecs:RunTask
+                # Both web revisions use this role until the endpoint switches.
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Name}-import:*"
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Name}-publish:*"
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !GetAtt Cluster.Arn
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref BudgetTopic
               - Sid: DescribeImportTasks
                 Effect: Allow
                 Action: ecs:DescribeTasks
@@ -1626,7 +1639,11 @@ Resources:
                 Action: iam:PassRole
                 Resource:
                   - !GetAtt ParameterExecutionRole.Arn
-                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/${Name}-import"
+                  - !GetAtt ImportTaskRole.Arn
+                  - !GetAtt PublishTaskRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
 
   ParameterExecutionRole:
     Type: AWS::IAM::Role
@@ -1668,142 +1685,180 @@ Resources:
     Properties:
       ClusterName: !Ref Name
 
-  TaskDefinition:
-    Type: AWS::ECS::TaskDefinition
-    DependsOn: WorkerSecrets
+  ConnectorRole:
+    Type: AWS::IAM::Role
     Properties:
-      Family: !Ref Name
-      Cpu: "1024"
-      Memory: "2048"
-      # Go live downloads the snapshot, writes the built files, and may keep
-      # the previous tree. 100 GiB leaves room for a multi-GB snapshot.
-      EphemeralStorage:
-        SizeInGiB: 100
-      NetworkMode: awsvpc
-      RequiresCompatibilities:
-        - FARGATE
-      ExecutionRoleArn: !GetAtt ParameterExecutionRole.Arn
-      TaskRoleArn: !GetAtt WebTaskRole.Arn
-      ContainerDefinitions:
-        - Name: web
-          Image: !Ref ImageUri
-          Essential: true
-          Command:
-            - web
-          PortMappings:
-            - ContainerPort: 3000
-              Protocol: tcp
-          Environment:
-            - Name: APP_URL
-              Value: !Sub "https://${Domain}"
-            - Name: STORAGE_DRIVER
-              Value: s3
-            - Name: S3_BUCKET
-              Value: !Ref SitesBucket
-            - Name: S3_REGION
-              Value: !Ref AWS::Region
-            - Name: HOSTMAP_DRIVER
-              Value: cloudfront-kvs
-            - Name: CLOUDFRONT_KVS_ARN
-              Value: !GetAtt HostMap.Arn
-            - Name: CLOUDFRONT_DISTRIBUTION_ID
-              Value: !Ref SitesDistribution
-            - Name: DOMAINS_DRIVER
-              Value: none
-            - Name: AI_PROVIDER
-              Value: bedrock
-            - Name: AI_MODEL_SMALL
-              Value: !Ref BedrockModelId
-            - Name: AGENT_MODEL
-              Value: !Ref BedrockModelId
-            - Name: MAIL_FROM
-              Value: !Ref SesFrom
-            - Name: EMAIL_PASSWORD_ENABLED
-              Value: "1"
-            - Name: NODE_ENV
-              Value: production
-            - Name: LAMBDA_FUNCTION_NAME
-              Value: !Ref ChatFunction
-            - Name: ECS_CLUSTER
-              Value: !Ref Cluster
-            - Name: IMPORT_TASK_DEFINITION
-              Value: !Ref ImportTaskDefinition
-            - Name: IMPORT_SUBNETS
-              Value: !Join [",", [!Ref PublicSubnetA, !Ref PublicSubnetB]]
-            - Name: IMPORT_SECURITY_GROUPS
-              Value: !Ref TaskSecurityGroup
-            - Name: BUDGET_TOPIC_ARN
-              Value: !Ref BudgetTopic
-            - Name: SCHEDULE_GROUP
-              Value: !Sub "${Name}-schedules"
-            - Name: SCHEDULE_TARGET_ARN
-              Value: !GetAtt ChatFunction.Arn
-            - Name: SCHEDULE_ROLE_ARN
-              Value: !GetAtt SchedulerRole.Arn
-          Secrets:
-            - Name: DATABASE_URL
-              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
-            - Name: BETTER_AUTH_SECRET
-              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
-          LogConfiguration:
-            LogDriver: awslogs
-            Options:
-              awslogs-group: !Ref LogGroup
-              awslogs-region: !Ref AWS::Region
-              awslogs-stream-prefix: web
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: connector
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ec2:CreateNetworkInterface
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${PublicSubnetA}"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/${PublicSubnetB}"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/${LambdaSecurityGroup}"
+              - Effect: Allow
+                Action: [ec2:CreateTags, ec2:AllocateAddress, ec2:AssociateAddress]
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+                Condition:
+                  StringEquals:
+                    ec2:ManagedResourceOperator: network-connectors.lambda.amazonaws.com
+              - Effect: Allow
+                Action: ec2:AllocateAddress
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:elastic-ip/*"
+              - Effect: Allow
+                Action: ec2:AssociateAddress
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:elastic-ip/*"
+                Condition:
+                  StringLike:
+                    aws:ResourceTag/aws:lambda:networkConnectorId: "nc-*"
 
-  LoadBalancer:
-    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+  WebConnector:
+    Type: AWS::Lambda::NetworkConnector
+    DependsOn: [PublicRoute, PublicRouteAssociationA, PublicRouteAssociationB]
     Properties:
-      Type: application
-      Scheme: internet-facing
-      Subnets:
-        - !Ref PublicSubnetA
-        - !Ref PublicSubnetB
-      SecurityGroups:
-        - !Ref AlbSecurityGroup
-      LoadBalancerAttributes:
-        # Defense in depth. Publishing runs in the background, so no request
-        # should be held open this long. A slow response still gets room instead
-        # of a 504 at the 60 second default.
-        - Key: idle_timeout.timeout_seconds
-          Value: "120"
+      OperatorRole: !GetAtt ConnectorRole.Arn
+      Configuration:
+        VpcEgressConfiguration:
+          AssociatedComputeResourceTypes: [WebFunction]
+          NetworkProtocol: IPv4
+          SubnetIds: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+          SecurityGroupIds: [!Ref LambdaSecurityGroup]
+          ElasticIpConfiguration:
+            Type: ServiceManaged
 
-  TargetGroup:
-    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+  WebFunction:
+    Type: AWS::Lambda::WebFunction
     Properties:
-      Port: 3000
-      Protocol: HTTP
-      TargetType: ip
-      VpcId: !Ref Vpc
-      HealthCheckPath: /api/health
-      Matcher:
-        HttpCode: "200"
+      FunctionName: !Sub "${Name}-web"
 
-  HttpsListener:
-    Type: AWS::ElasticLoadBalancingV2::Listener
+  WebRevision:
+    Type: AWS::Lambda::WebFunctionRevision
+    DependsOn:
+      - WorkerSecrets
+      - ViewerResponseFunction
     Properties:
-      LoadBalancerArn: !Ref LoadBalancer
-      Port: 443
-      Protocol: HTTPS
-      Certificates:
-        - CertificateArn: !If [CreateCertificate, !Ref Certificate, !Ref CertificateArn]
-      DefaultActions:
-        - Type: forward
-          TargetGroupArn: !Ref TargetGroup
+      FunctionName: !GetAtt WebFunction.FunctionArn
+      BuildConfig:
+        RuntimeConfig:
+          Runtime: nodejs24.x
+        CodeConfig:
+          S3Object:
+            Bucket: !Ref WebBucket
+            Key: !Ref WebKey
+            VersionId: !Ref WebVersion
+      ServiceConfig:
+        ExecutionRoleArn: !GetAtt WebRole.Arn
+        EgressNetworkConnectorArn: !GetAtt WebConnector.LatestVersionArn
+        TimeoutSeconds: 900
+        MaxConcurrencyPerEnvironment: 8
+        TelemetryConfig:
+          LoggingConfig:
+            LogGroup: !Ref LogGroup
+        EnvironmentVariables:
+          PARAMETER_PREFIX: !Sub "/flagstage/${Name}"
+          APP_URL: !Sub "https://${Domain}"
+          PUBLISH_TASK_DEFINITION: !Ref PublishTaskDefinition
+          FS_STORAGE_DIR: /tmp/flagstage
+          STORAGE_DRIVER: s3
+          S3_BUCKET: !Ref SitesBucket
+          S3_REGION: !Ref AWS::Region
+          HOSTMAP_DRIVER: cloudfront-kvs
+          CLOUDFRONT_KVS_ARN: !GetAtt HostMap.Arn
+          CLOUDFRONT_DISTRIBUTION_ID: !Ref SitesDistribution
+          DOMAINS_DRIVER: none
+          AI_PROVIDER: bedrock
+          AI_MODEL_SMALL: !Ref BedrockModelId
+          AGENT_MODEL: !Ref BedrockModelId
+          MAIL_FROM: !Ref SesFrom
+          EMAIL_PASSWORD_ENABLED: "1"
+          NODE_ENV: production
+          LAMBDA_FUNCTION_NAME: !Ref ChatFunction
+          ECS_CLUSTER: !Ref Cluster
+          IMPORT_TASK_DEFINITION: !Ref ImportTaskDefinition
+          IMPORT_SUBNETS: !Join [",", [!Ref PublicSubnetA, !Ref PublicSubnetB]]
+          IMPORT_SECURITY_GROUPS: !Ref TaskSecurityGroup
+          BUDGET_TOPIC_ARN: !Ref BudgetTopic
+          SCHEDULE_GROUP: !Sub "${Name}-schedules"
+          SCHEDULE_TARGET_ARN: !GetAtt ChatFunction.Arn
+          SCHEDULE_ROLE_ARN: !GetAtt SchedulerRole.Arn
 
-  HttpListener:
-    Type: AWS::ElasticLoadBalancingV2::Listener
+  WebEndpoint:
+    Type: AWS::Lambda::WebFunctionEndpoint
     Properties:
-      LoadBalancerArn: !Ref LoadBalancer
-      Port: 80
-      Protocol: HTTP
-      DefaultActions:
-        - Type: redirect
-          RedirectConfig:
-            Protocol: HTTPS
-            Port: "443"
-            StatusCode: HTTP_301
+      FunctionName: !GetAtt WebFunction.FunctionArn
+      EndpointName: production
+      EndpointType: HomeRegion
+      AuthType: IamAuth
+      ScalingConfig:
+        MaxEnvironments: 4
+      RevisionWeights:
+        - RevisionId: !GetAtt WebRevision.RevisionId
+          Weight: 100
+
+  WebOriginAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig:
+        Name: !Sub "${Name}-web"
+        OriginAccessControlOriginType: lambda
+        SigningBehavior: always-amz-auth
+        SigningProtocol: sigv4
+
+  WebDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Aliases: [!Ref Domain]
+        ViewerCertificate:
+          AcmCertificateArn: !If [CreateCertificate, !Ref Certificate, !Ref CertificateArn]
+          SslSupportMethod: sni-only
+          MinimumProtocolVersion: TLSv1.2_2021
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebEndpoint.DomainName
+            OriginAccessControlId: !GetAtt WebOriginAccess.Id
+            OriginCustomHeaders:
+              - HeaderName: X-Forwarded-Host
+                HeaderValue: !Ref Domain
+              - HeaderName: X-Forwarded-Proto
+                HeaderValue: https
+            CustomOriginConfig:
+              OriginProtocolPolicy: https-only
+              OriginSSLProtocols: [TLSv1.2]
+              OriginReadTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, POST, PATCH, DELETE]
+          # CachingDisabled and AllViewerExceptHostHeader
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac
+
+  WebPolicy:
+    Type: AWS::Lambda::ResourcePolicy
+    Properties:
+      ResourceArn: !GetAtt WebFunction.FunctionArn
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: lambda:InvokeWebFunctionEndpoint
+            Resource: !GetAtt WebEndpoint.EndpointArn
+            Condition:
+              StringEquals:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}"
 
   DatabaseSubnetGroup:
     Type: AWS::RDS::DBSubnetGroup
@@ -1824,7 +1879,8 @@ Resources:
     Properties:
       DBInstanceIdentifier: !Sub "${Name}-db"
       Engine: postgres
-      EngineVersion: "17.6"
+      # Let RDS select a supported minor release for new instances.
+      EngineVersion: "17"
       DBInstanceClass: db.t4g.micro
       AllocatedStorage: 20
       StorageEncrypted: true
@@ -1838,54 +1894,77 @@ Resources:
       PubliclyAccessible: false
       DeletionProtection: !If [ProtectDatabase, true, false]
 
-  Service:
-    Type: AWS::ECS::Service
-    # New tasks publish to live/. The viewer-response function has to know that
-    # prefix first, so a stack update publishes it before rolling the tasks.
-    DependsOn:
-      - HttpsListener
-      - Database
-      - ViewerResponseFunction
+  # A revision can be Active even if its server never listens. Exercise the
+  # signed distribution before DNS cutover and before stack update cleanup.
+  WebProbeRole:
+    Type: AWS::IAM::Role
     Properties:
-      ServiceName: !Ref Name
-      Cluster: !Ref Cluster
-      DesiredCount: 1
-      LaunchType: FARGATE
-      TaskDefinition: !Ref TaskDefinition
-      # A first boot runs migrations and the admin bootstrap before the web
-      # server listens. Load balancer health checks that fail in that window
-      # would stop the task and count against the circuit breaker below.
-      HealthCheckGracePeriodSeconds: 120
-      # Without this a task that crashes at start is replaced forever, and the
-      # stack waits hours before it gives up. With it ECS fails the deployment
-      # after repeated failed starts and CloudFormation rolls the stack back.
-      DeploymentConfiguration:
-        DeploymentCircuitBreaker:
-          Enable: true
-          Rollback: true
-      NetworkConfiguration:
-        AwsvpcConfiguration:
-          AssignPublicIp: ENABLED
-          Subnets:
-            - !Ref PublicSubnetA
-            - !Ref PublicSubnetB
-          SecurityGroups:
-            - !Ref TaskSecurityGroup
-      LoadBalancers:
-        - ContainerName: web
-          ContainerPort: 3000
-          TargetGroupArn: !Ref TargetGroup
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: logs
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt LogGroup.Arn
+
+  WebProbe:
+    Type: AWS::Lambda::Function
+    Properties:
+      Runtime: python3.13
+      Handler: index.handler
+      Timeout: 240
+      Role: !GetAtt WebProbeRole.Arn
+      LoggingConfig:
+        LogGroup: !Ref LogGroup
+      Code:
+        ZipFile: |
+          import cfnresponse
+          import json, time, urllib.request
+
+          def handler(event, context):
+              status = cfnresponse.SUCCESS
+              if event["RequestType"] != "Delete":
+                  status = cfnresponse.FAILED
+                  url = "https://" + event["ResourceProperties"]["Domain"] + "/api/ready"
+                  while context.get_remaining_time_in_millis() > 45000:
+                      try:
+                          with urllib.request.urlopen(url, timeout=30) as response:
+                              if json.load(response)["ok"] is True:
+                                  status = cfnresponse.SUCCESS
+                                  break
+                      except Exception:
+                          print("Waiting for web readiness")
+                      time.sleep(5)
+              cfnresponse.send(event, context, status, {}, "web-readiness")
+
+  WebReady:
+    Type: Custom::WebReady
+    DependsOn: WebPolicy
+    Properties:
+      ServiceToken: !GetAtt WebProbe.Arn
+      ServiceTimeout: 260
+      Domain: !GetAtt WebDistribution.DomainName
+      Revision: !GetAtt WebRevision.RevisionId
+      Endpoint: !GetAtt WebEndpoint.EndpointArn
 
   AppAlias:
     Type: AWS::Route53::RecordSet
+    DependsOn: WebReady
     Properties:
       HostedZoneId: !If [CreateHostedZone, !Ref HostedZone, !Ref HostedZoneId]
       Name: !Ref Domain
       Type: A
       AliasTarget:
-        DNSName: !GetAtt LoadBalancer.DNSName
-        HostedZoneId: !GetAtt LoadBalancer.CanonicalHostedZoneID
-        EvaluateTargetHealth: true
+        DNSName: !GetAtt WebDistribution.DomainName
+        HostedZoneId: Z2FDTNDATAQYW2
+        EvaluateTargetHealth: false
 
   SitesAlias:
     Type: AWS::Route53::RecordSet
@@ -2033,7 +2112,7 @@ Resources:
 
   ChatFunction:
     Type: AWS::Lambda::Function
-    # Scheduled publishes run here and write to live/, like the web service.
+    # Scheduled publishes run here and write to live/, like the web function.
     DependsOn:
       - ViewerResponseFunction
     Properties:
@@ -2057,6 +2136,8 @@ Resources:
       Environment:
         Variables:
           APP_URL: !Sub "https://${Domain}"
+          PUBLISH_TASK_DEFINITION: !Ref PublishTaskDefinition
+          FS_STORAGE_DIR: /tmp/flagstage
           STORAGE_DRIVER: s3
           S3_BUCKET: !Ref SitesBucket
           S3_REGION: !Ref AWS::Region
@@ -2174,6 +2255,169 @@ Resources:
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: import
 
+  PublishTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Name}-publish"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: publish
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Snapshots
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:AbortMultipartUpload
+                  - s3:DeleteObject
+                  - s3:ListBucket
+                Resource:
+                  - !GetAtt SitesBucket.Arn
+                  - !Sub "${SitesBucket.Arn}/*"
+              - Sid: HostMap
+                Effect: Allow
+                Action:
+                  - cloudfront-keyvaluestore:DescribeKeyValueStore
+                  - cloudfront-keyvaluestore:ListKeys
+                  - cloudfront-keyvaluestore:UpdateKeys
+                Resource: !GetAtt HostMap.Arn
+              - Sid: Invalidate
+                Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${SitesDistribution}"
+              - Sid: Bedrock
+                Effect: Allow
+                # InvokeModel authorizes the Converse API. The task role has no model API key.
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource:
+                  - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/*"
+                  - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
+
+  PublishTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    DependsOn:
+      - WorkerSecrets
+      - ViewerResponseFunction
+    Properties:
+      Family: !Sub "${Name}-publish"
+      Cpu: "2048"
+      Memory: "4096"
+      NetworkMode: awsvpc
+      RequiresCompatibilities:
+        - FARGATE
+      ExecutionRoleArn: !GetAtt ParameterExecutionRole.Arn
+      TaskRoleArn: !GetAtt PublishTaskRole.Arn
+      ContainerDefinitions:
+        - Name: publish
+          Image: !Ref ImageUri
+          Essential: true
+          Command:
+            - publish
+          Environment:
+            - Name: APP_URL
+              Value: !Sub "https://${Domain}"
+            - Name: STORAGE_DRIVER
+              Value: s3
+            - Name: S3_BUCKET
+              Value: !Ref SitesBucket
+            - Name: S3_REGION
+              Value: !Ref AWS::Region
+            - Name: NODE_ENV
+              Value: production
+            - Name: FS_STORAGE_DIR
+              Value: /tmp/flagstage
+            - Name: MAINTENANCE_TASK
+              Value: "1"
+            - Name: HOSTMAP_DRIVER
+              Value: cloudfront-kvs
+            - Name: CLOUDFRONT_KVS_ARN
+              Value: !GetAtt HostMap.Arn
+            - Name: CLOUDFRONT_DISTRIBUTION_ID
+              Value: !Ref SitesDistribution
+            - Name: DOMAINS_DRIVER
+              Value: none
+            - Name: AI_PROVIDER
+              Value: bedrock
+            - Name: AI_MODEL_SMALL
+              Value: !Ref BedrockModelId
+            - Name: AGENT_MODEL
+              Value: !Ref BedrockModelId
+          Secrets:
+            - Name: DATABASE_URL
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+            - Name: BETTER_AUTH_SECRET
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref LogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: publish
+
+  MaintenanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+                aws:SourceArn: !GetAtt ScheduleGroup.Arn
+      Policies:
+        - PolicyName: maintenance
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                # The schedule still targets the previous revision until WebReady.
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Name}-publish:*"
+                Condition:
+                  ArnEquals:
+                    ecs:cluster: !GetAtt Cluster.Arn
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource:
+                  - !GetAtt ParameterExecutionRole.Arn
+                  - !GetAtt PublishTaskRole.Arn
+                Condition:
+                  StringEquals:
+                    iam:PassedToService: ecs-tasks.amazonaws.com
+
+  Maintenance:
+    Type: AWS::Scheduler::Schedule
+    DependsOn: WebReady
+    Properties:
+      GroupName: !Ref ScheduleGroup
+      FlexibleTimeWindow: { Mode: "OFF" }
+      ScheduleExpression: rate(10 minutes)
+      Target:
+        Arn: !GetAtt Cluster.Arn
+        RoleArn: !GetAtt MaintenanceRole.Arn
+        EcsParameters:
+          TaskDefinitionArn: !Ref PublishTaskDefinition
+          LaunchType: FARGATE
+          NetworkConfiguration:
+            AwsvpcConfiguration:
+              AssignPublicIp: ENABLED
+              Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+              SecurityGroups: [!Ref TaskSecurityGroup]
+
   AlarmTopic:
     Type: AWS::SNS::Topic
     Properties:
@@ -2272,32 +2516,15 @@ Resources:
       AlarmActions:
         - !Ref AlarmTopic
 
-  WebHealthAlarm:
-    Type: AWS::CloudWatch::Alarm
-    Properties:
-      AlarmName: !Sub "${Name}-web-unhealthy"
-      AlarmDescription: >
-        The web task is failing the load balancer check on /api/health.
-        UnHealthyHostCount is that existing check. A Route 53 health check
-        or a Synthetics canary would add a second probe.
-      Namespace: AWS/ApplicationELB
-      MetricName: UnHealthyHostCount
-      Dimensions:
-        - Name: LoadBalancer
-          Value: !GetAtt LoadBalancer.LoadBalancerFullName
-        - Name: TargetGroup
-          Value: !GetAtt TargetGroup.TargetGroupFullName
-      Statistic: Maximum
-      Period: 60
-      EvaluationPeriods: 3
-      DatapointsToAlarm: 3
-      Threshold: 1
-      ComparisonOperator: GreaterThanOrEqualToThreshold
-      TreatMissingData: notBreaching
-      AlarmActions:
-        - !Ref AlarmTopic
-
 Outputs:
+  WebRevisionId:
+    Value: !GetAtt WebRevision.RevisionId
+  WebPackageKey:
+    Value: !Ref WebKey
+  WebPackageVersion:
+    Value: !Ref WebVersion
+  WebOrigin:
+    Value: !GetAtt WebEndpoint.DomainName
   NameServers:
     Condition: CreateHostedZone
     Description: Delegate the domain to these name servers.

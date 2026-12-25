@@ -31,6 +31,37 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: pnpm test
 
+  web-function:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: flagstage
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Validate against the current us-east-1 resource schemas
+        run: |
+          pipx install cfn-lint
+          curl -fsS https://schema.cloudformation.us-east-1.amazonaws.com/CloudformationSchema.zip -o "$RUNNER_TEMP/spec.zip"
+          unzip -q "$RUNNER_TEMP/spec.zip" 'aws-lambda-*.json' 'aws-cloudfront-originaccesscontrol.json' -d "$RUNNER_TEMP/schemas"
+          cfn-lint -s "$RUNNER_TEMP/schemas" -r us-east-1 -t infra/cloudformation/template.yaml
+          bash -n deploy.sh
+      - run: pnpm build
+      - run: script/package-web.sh
+        env:
+          WEB_SMOKE_DATABASE_URL: postgres://postgres:flagstage@127.0.0.1/postgres
+
   packages:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -50,12 +81,13 @@ jobs:
         run: |
           node docker/bundle.mjs
           node --check dist/import.mjs
+          node --check dist/publish.mjs
           node --check dist/cli.mjs
           node --check dist/lambda.js
           node dist/cli.mjs --help
           # Publish signs key value store requests with SigV4a. The JavaScript signer
           # registers itself when its module loads, so each bundle must contain it.
-          for bundle in dist/import.mjs dist/cli.mjs dist/lambda.js; do
+          for bundle in dist/import.mjs dist/publish.mjs dist/cli.mjs dist/lambda.js; do
             grep -q 'signatureV4aContainer.SignatureV4a = ' "$bundle"
           done
       - name: Publish dry run

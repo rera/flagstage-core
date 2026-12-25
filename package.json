@@ -40,6 +40,7 @@
     "packages:consumer": "node script/check-consumer.mjs"
   },
   "devDependencies": {
+    "@aws-sdk/client-ssm": "3.940.0",
     "@axe-core/playwright": "^4.14.0",
     "@changesets/cli": "^3.1.0",
     "@eslint/js": "^9.39.1",

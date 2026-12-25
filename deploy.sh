@@ -95,8 +95,43 @@ if [[ -n "${ORIGIN_ROUTE_PATHS:-}" ]]; then
   done
 fi
 
+# The template bucket exists before the stack, including on first deploy.
+bucket_args=(--region "$REGION" --bucket "$CFN_TEMPLATE_BUCKET")
+if [[ "$(aws s3api get-bucket-versioning "${bucket_args[@]}" --query Status --output text)" != Enabled ]]; then
+  echo "Enable versioning on CFN_TEMPLATE_BUCKET before deployment." >&2
+  exit 1
+fi
+if [[ "$(aws s3api get-public-access-block "${bucket_args[@]}" \
+  --query 'PublicAccessBlockConfiguration.[BlockPublicAcls,IgnorePublicAcls,BlockPublicPolicy,RestrictPublicBuckets]' \
+  --output text)" != $'True\tTrue\tTrue\tTrue' ]]; then
+  echo "Enable all S3 Block Public Access settings on CFN_TEMPLATE_BUCKET." >&2
+  exit 1
+fi
+
+account="$(aws sts get-caller-identity --query Account --output text --region "$REGION")"
+python3 "$root/script/web-bucket.py" "$CFN_TEMPLATE_BUCKET" "$REGION" "$account"
+
+if [[ -n "${WEB_KEY:-}" || -n "${WEB_VERSION:-}" ]]; then
+  if [[ ! "${WEB_KEY:-}" =~ ^flagstage-core/web/[a-f0-9]{64}\.zip$ || -z "${WEB_VERSION:-}" ]]; then
+    echo "Supply both WEB_KEY and WEB_VERSION from a successful deployment." >&2
+    exit 1
+  fi
+  aws s3api head-object "${bucket_args[@]}" --key "$WEB_KEY" --version-id "$WEB_VERSION" >/dev/null
+else
+  "$root/script/package-web.sh"
+  archive="$root/dist/web.zip"
+  digest=$(sha256sum "$archive")
+  WEB_KEY="flagstage-core/web/${digest%% *}.zip"
+  WEB_VERSION=$(aws s3api put-object "${bucket_args[@]}" --key "$WEB_KEY" --body "$archive" \
+    --server-side-encryption AES256 --checksum-algorithm SHA256 --query VersionId --output text)
+fi
+if [[ -z "$WEB_VERSION" || "$WEB_VERSION" == None || "$WEB_VERSION" == null ]]; then
+  echo "Deployment requires a versioned web package." >&2
+  exit 1
+fi
+overrides+=("WebBucket=$CFN_TEMPLATE_BUCKET" "WebKey=$WEB_KEY" "WebVersion=$WEB_VERSION")
+
 if [[ "$build" == "1" ]]; then
-  account="$(aws sts get-caller-identity --query Account --output text --region "$REGION")"
   repo="flagstage"
   registry="${account}.dkr.ecr.${REGION}.amazonaws.com"
   tag="$(git -C "$root" rev-parse --short HEAD)"
@@ -105,9 +140,9 @@ if [[ "$build" == "1" ]]; then
     || aws ecr create-repository --repository-name "$repo" --region "$REGION" >/dev/null
   aws ecr get-login-password --region "$REGION" \
     | docker login --username AWS --password-stdin "$registry"
-  docker build -f "$root/docker/Dockerfile" -t "$image" "$root"
+  docker build --platform linux/amd64 -f "$root/docker/Dockerfile" -t "$image" "$root"
   docker push "$image"
-  docker build -f "$root/docker/Dockerfile" --target lambda -t "${image}-lambda" "$root"
+  docker build --platform linux/amd64 -f "$root/docker/Dockerfile" --target lambda -t "${image}-lambda" "$root"
   docker push "${image}-lambda"
   overrides+=("ImageUri=${image}" "LambdaImageUri=${image}-lambda")
 else

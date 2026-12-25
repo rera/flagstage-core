@@ -4,7 +4,7 @@ import {
   type PublishStepName,
   type StepTiming
 } from "@flagstage/publish";
-import { t, type MessageKey } from "@flagstage/ui";
+import { t, type MessageKey } from "@flagstage/ui/messages";
 
 const KNOWN = new Set<string>(Object.values(PUBLISH_PLAN).flat());
 

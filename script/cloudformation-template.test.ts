@@ -191,10 +191,10 @@ function certificateUses(resources: Record<string, Node>): Node[] {
   const distribution = resources.SitesDistribution as {
     DistributionConfig: { ViewerCertificate: { AcmCertificateArn: Node } };
   };
-  const listener = resources.HttpsListener as { Certificates: Array<{ CertificateArn: Node }> };
+  const web = resources.WebDistribution as typeof distribution;
   return [
     distribution.DistributionConfig.ViewerCertificate.AcmCertificateArn,
-    listener.Certificates[0].CertificateArn
+    web.DistributionConfig.ViewerCertificate.AcmCertificateArn
   ];
 }
 
@@ -315,27 +315,56 @@ describe("CloudFormation template certificate validation", () => {
   });
 });
 
-describe("CloudFormation template ECS services", () => {
-  const services = Object.entries(template.Resources).filter(
-    ([, resource]) => resource.Type === "AWS::ECS::Service"
-  );
-
-  it("has a service to check", () => {
-    expect(services.length).toBeGreaterThan(0);
+describe("Web Function delivery", () => {
+  const r = template.Resources;
+  it("keeps only one-off workers on ECS and uses a versioned private web origin", () => {
+    const types = Object.values(r).map((resource) => resource.Type);
+    expect(types.join()).not.toMatch(/ElasticLoadBalancing|AWS::ECS::Service/);
+    expect(types.filter((type) => type === "AWS::ECS::TaskDefinition")).toHaveLength(2);
+    expect(r.WebFunction.Type).toBe("AWS::Lambda::WebFunction");
+    expect(r.WebRevision).toMatchObject({
+      Type: "AWS::Lambda::WebFunctionRevision",
+      DependsOn: ["WorkerSecrets", "ViewerResponseFunction"],
+      Properties: {
+        BuildConfig: {
+          RuntimeConfig: { Runtime: "nodejs24.x" },
+          CodeConfig: { S3Object: { VersionId: { Ref: "WebVersion" } } }
+        },
+        ServiceConfig: {
+          EgressNetworkConnectorArn: { "Fn::GetAtt": ["WebConnector", "LatestVersionArn"] },
+          EnvironmentVariables: { IMPORT_TASK_DEFINITION: { Ref: "ImportTaskDefinition" } }
+        }
+      }
+    });
+    expect(r.WebEndpoint.Properties).toMatchObject({
+      AuthType: "IamAuth",
+      EndpointType: "HomeRegion",
+      RevisionWeights: [
+        { RevisionId: { "Fn::GetAtt": ["WebRevision", "RevisionId"] }, Weight: 100 }
+      ]
+    });
+    expect(r.AppAlias.DependsOn).toBe("WebReady");
+    expect(r.WebReady.DependsOn).toBe("WebPolicy");
   });
 
-  it("fails a deployment whose tasks keep crashing, and rolls it back, instead of waiting hours", () => {
-    for (const [name, resource] of services) {
-      const properties = resource.Properties as {
-        DeploymentConfiguration?: {
-          DeploymentCircuitBreaker?: { Enable?: boolean; Rollback?: boolean };
-        };
-      };
-      expect(
-        properties.DeploymentConfiguration?.DeploymentCircuitBreaker,
-        `${name} DeploymentCircuitBreaker`
-      ).toEqual({ Enable: true, Rollback: true });
-    }
+  it("signs requests without replacing authorization or caching sessions", () => {
+    expect(r.WebOriginAccess.Properties).toMatchObject({
+      OriginAccessControlConfig: {
+        SigningBehavior: "always-amz-auth",
+        OriginAccessControlOriginType: "lambda"
+      }
+    });
+    expect(r.WebDistribution.Properties).toMatchObject({
+      DistributionConfig: {
+        DefaultCacheBehavior: {
+          AllowedMethods: ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"],
+          CachePolicyId: "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+          OriginRequestPolicyId: "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+        }
+      }
+    });
+    expect(JSON.stringify(r.WebPolicy)).toContain("distribution/${WebDistribution}");
+    expect(JSON.stringify(r.WebPolicy)).toContain("lambda:InvokeWebFunctionEndpoint");
   });
 });
 
@@ -352,7 +381,80 @@ describe("CloudFormation template task roles and import sizing", () => {
       Array.isArray(statement.Action) ? statement.Action : [String(statement.Action)]
     );
 
-  it("keeps the old roles intact while replacement tasks start and launch imports", () => {
+  it("runs publishing and maintenance independently of web traffic", () => {
+    const r = template.Resources;
+    expect(r.WebRevision.Properties).toMatchObject({
+      ServiceConfig: {
+        EnvironmentVariables: {
+          PUBLISH_TASK_DEFINITION: { Ref: "PublishTaskDefinition" },
+          FS_STORAGE_DIR: "/tmp/flagstage"
+        }
+      }
+    });
+    expect(r.ChatFunction.Properties).toMatchObject({
+      Environment: { Variables: { FS_STORAGE_DIR: "/tmp/flagstage" } }
+    });
+    expect(r.Maintenance.Properties).toMatchObject({
+      ScheduleExpression: "rate(10 minutes)",
+      Target: { EcsParameters: { TaskDefinitionArn: { Ref: "PublishTaskDefinition" } } }
+    });
+    expect(r.PublishTaskDefinition.Properties).toMatchObject({
+      ContainerDefinitions: [{ Command: ["publish"], Image: { Ref: "ImageUri" } }],
+      TaskRoleArn: { "Fn::GetAtt": ["PublishTaskRole", "Arn"] }
+    });
+    for (const role of ["WebRole", "MaintenanceRole"]) {
+      expect(actions(role)).toEqual(expect.arrayContaining(["ecs:RunTask", "iam:PassRole"]));
+      expect(JSON.stringify(r[role])).toContain("PublishTaskRole");
+    }
+    expect(actions("PublishTaskRole")).toEqual(
+      expect.arrayContaining([
+        "s3:GetObject",
+        "s3:PutObject",
+        "cloudfront-keyvaluestore:UpdateKeys",
+        "cloudfront:CreateInvalidation",
+        "bedrock:InvokeModel"
+      ])
+    );
+  });
+
+  it("keeps current and replacement worker revisions authorized through traffic switching", () => {
+    const r = template.Resources;
+    expect(r.WebRevision.Properties).toMatchObject({
+      ServiceConfig: {
+        EnvironmentVariables: {
+          IMPORT_TASK_DEFINITION: { Ref: "ImportTaskDefinition" },
+          PUBLISH_TASK_DEFINITION: { Ref: "PublishTaskDefinition" }
+        }
+      }
+    });
+
+    // Each release pins its own revision. Shared roles must cover both releases
+    // even when the maintenance schedule and web endpoint switch at different times.
+    const family = (task: string) => {
+      const { Family } = r[task].Properties as { Family: { "Fn::Sub": string } };
+      return {
+        "Fn::Sub":
+          "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/" +
+          Family["Fn::Sub"] +
+          ":*"
+      };
+    };
+    const publish = family("PublishTaskDefinition");
+    for (const [role, resources] of Object.entries({
+      WebRole: [family("ImportTaskDefinition"), publish],
+      MaintenanceRole: [publish]
+    })) {
+      expect(statements(role).filter((s) => s.Action === "ecs:RunTask")).toMatchObject([
+        {
+          Effect: "Allow",
+          Resource: resources,
+          Condition: { ArnEquals: { "ecs:cluster": { "Fn::GetAtt": ["Cluster", "Arn"] } } }
+        }
+      ]);
+    }
+  });
+
+  it("allows the web function to pass the import roles", () => {
     const resources = template.Resources;
     expect(resources).not.toHaveProperty("ExecutionRole");
     expect(resources).not.toHaveProperty("TaskRole");
@@ -360,16 +462,12 @@ describe("CloudFormation template task roles and import sizing", () => {
     expect(resources.ParameterExecutionRole.Properties).toMatchObject({
       RoleName: { "Fn::Sub": "${Name}-ssm-execution" }
     });
-    expect(resources.WebTaskRole.Properties).toMatchObject({
-      RoleName: { "Fn::Sub": "${Name}-web-task" }
+    expect(resources.WebRole.Properties).toMatchObject({
+      RoleName: { "Fn::Sub": "${Name}-web" }
     });
-    const pass = statements("WebTaskRole").find((s) => s.Sid === "PassImportRoles");
+    const pass = statements("WebRole").find((s) => s.Sid === "PassImportRoles");
     expect(pass?.Action).toBe("iam:PassRole");
     expect(pass?.Resource).toContainEqual(execution);
-    expect(resources.TaskDefinition.Properties).toMatchObject({
-      TaskRoleArn: { "Fn::GetAtt": ["WebTaskRole", "Arn"] },
-      ExecutionRoleArn: execution
-    });
     expect(resources.ImportTaskDefinition.Properties).toMatchObject({
       ExecutionRoleArn: execution
     });
@@ -391,7 +489,7 @@ describe("CloudFormation template task roles and import sizing", () => {
         "kms:Decrypt"
       ])
     );
-    const invoke = statements("WebTaskRole").filter((s) =>
+    const invoke = statements("WebRole").filter((s) =>
       [s.Action].flat().includes("lambda:InvokeFunction")
     );
     expect(invoke).toHaveLength(1);
@@ -414,31 +512,15 @@ describe("CloudFormation template task roles and import sizing", () => {
       expect(container, "container-level reservations").not.toHaveProperty("Memory");
       expect(container, "container-level reservations").not.toHaveProperty("MemoryReservation");
     }
-    expect(actions("WebTaskRole")).toContain("ecs:RunTask");
+    expect(actions("WebRole")).toContain("ecs:RunTask");
   });
 
-  it("lets the web task read the state of import tasks in its own cluster only", () => {
-    const lookup = statements("WebTaskRole").find(
+  it("lets the web function read the state of import tasks in its own cluster only", () => {
+    const lookup = statements("WebRole").find(
       (statement) => statement.Sid === "DescribeImportTasks"
     );
     expect(lookup?.Action).toBe("ecs:DescribeTasks");
     expect(JSON.stringify(lookup?.Resource)).toContain("task/${Name}/*");
-  });
-});
-
-describe("CloudFormation template ECS service startup", () => {
-  it("gives a first boot time to migrate before load balancer health checks can stop the task", () => {
-    const services = Object.entries(template.Resources).filter(
-      ([, resource]) => resource.Type === "AWS::ECS::Service"
-    );
-    expect(services.length).toBeGreaterThan(0);
-    for (const [name, resource] of services) {
-      const properties = resource.Properties as { HealthCheckGracePeriodSeconds?: number };
-      expect(
-        properties.HealthCheckGracePeriodSeconds,
-        `${name} HealthCheckGracePeriodSeconds`
-      ).toBe(120);
-    }
   });
 });
 
@@ -474,6 +556,13 @@ describe("CloudFormation template database TLS", () => {
 });
 
 describe("CloudFormation template data retention", () => {
+  it("lets RDS choose an available PostgreSQL 17 minor release on creation", () => {
+    expect(template.Resources.Database.Properties).toMatchObject({
+      Engine: "postgres",
+      EngineVersion: "17"
+    });
+  });
+
   it("snapshots Postgres on delete and replace, and protects it unless opted out", () => {
     const database = template.Resources.Database;
     expect(database.Type).toBe("AWS::RDS::DBInstance");
@@ -729,17 +818,19 @@ describe("encrypted stack parameters", () => {
       expect(writes).toHaveLength(3);
     }
   );
-  it("gives ECS only the two application parameters and keeps chat off SSM", () => {
-    for (const task of ["TaskDefinition", "ImportTaskDefinition"]) {
-      expect(template.Resources[task].DependsOn).toBe("WorkerSecrets");
-      const properties = JSON.stringify(template.Resources[task].Properties);
-      for (const name of ["database-url", "auth-secret"])
-        expect(properties).toContain("parameter/flagstage/${Name}/" + name);
+  it("gives web and import only the two application parameters and keeps chat off SSM", () => {
+    expect(template.Resources.ImportTaskDefinition.DependsOn).toBe("WorkerSecrets");
+    const properties = JSON.stringify(template.Resources.ImportTaskDefinition.Properties);
+    for (const name of ["database-url", "auth-secret"])
+      expect(properties).toContain("parameter/flagstage/${Name}/" + name);
+    for (const name of ["WebRole", "ParameterExecutionRole"]) {
+      const role = JSON.stringify(template.Resources[name]);
+      expect(role).toContain("parameter/flagstage/${Name}/database-url");
+      expect(role).toContain("parameter/flagstage/${Name}/auth-secret");
+      expect(role).toContain("ssm:GetParameters");
+      expect(role).toContain("kms:Decrypt");
+      expect(role).not.toMatch(/database-password|PutParameter/);
     }
-    const role = JSON.stringify(template.Resources.ParameterExecutionRole);
-    expect(role).toContain("ssm:GetParameters");
-    expect(role).toContain("kms:Decrypt");
-    expect(role).not.toMatch(/database-password|PutParameter/);
     expect(JSON.stringify(template.Resources.ChatRole)).not.toContain("ssm:");
     expect(JSON.stringify(template.Resources.ChatFunction)).toContain("WorkerSecrets");
   });

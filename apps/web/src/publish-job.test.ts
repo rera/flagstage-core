@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { eq } from "drizzle-orm";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { changeRequest, publishRun, site, snapshot, thread, type Database } from "@flagstage/db";
 import { retryOf } from "@flagstage/publish";
@@ -12,13 +12,22 @@ import { testDatabase } from "./test-database";
 const state = vi.hoisted(() => ({
   db: undefined as unknown as Database,
   lines: [] as Array<{ level: string; fields: Record<string, unknown>; message?: string }>,
+  send: vi.fn(),
   hostMap: vi.fn(),
   approveImport: vi.fn(),
   approveChange: vi.fn(),
   edgeRedirects: vi.fn()
 }));
 
-vi.mock("./guard", () => ({ database: () => state.db }));
+vi.mock("@aws-sdk/client-ecs", () => ({
+  ECSClient: class {
+    send = state.send;
+  },
+  RunTaskCommand: class {
+    constructor(public input: unknown) {}
+  }
+}));
+vi.mock("./database", () => ({ database: () => state.db }));
 vi.mock("./dispatch", () => ({ editor: () => undefined }));
 vi.mock("./site-host", () => ({ liveHost: (slug: string) => `${slug}.sites.example.com` }));
 vi.mock("./publish-edge", () => ({
@@ -455,5 +464,57 @@ describe("a run that is not queued", () => {
     await runPublishJob("missing-run");
 
     expect(await db.select().from(publishRun).where(eq(publishRun.siteId, siteId))).toHaveLength(0);
+  });
+});
+
+describe("publishing from the Web Function", () => {
+  beforeEach(() => {
+    vi.stubEnv("PUBLISH_TASK_DEFINITION", "task");
+    state.send.mockReset();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("hands off once and leaves execution to the task", async () => {
+    const { db, siteId } = await testDatabase({ status: "preview" });
+    state.db = db;
+    state.send.mockResolvedValue({ tasks: [{}] });
+    const input = {
+      siteId,
+      kind: "go-live" as const,
+      input: { snapshotId: await importSnapshot(siteId) },
+      actorUserId: "u"
+    };
+    const queued = await requestPublish(input);
+    if (!queued.ok) throw Error("not queued");
+    expect(await requestPublish(input)).toMatchObject({ coalesced: true });
+    expect(state.send).toHaveBeenCalledTimes(1);
+    expect(state.send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        input: expect.objectContaining({
+          taskDefinition: "task",
+          clientToken: queued.runId,
+          overrides: {
+            containerOverrides: [{ name: "publish", command: ["publish", queued.runId] }]
+          }
+        })
+      })
+    );
+    expect(state.approveImport).not.toHaveBeenCalled();
+    await runPublishJob(queued.runId);
+    expect((await settled(siteId))[0]?.status).toBe("succeeded");
+  });
+
+  it("restores the preview when ECS refuses the task", async () => {
+    const { db, siteId } = await testDatabase({ status: "preview" });
+    state.db = db;
+    state.send.mockResolvedValue({ failures: [{ reason: "capacity" }] });
+    await requestPublish({
+      siteId,
+      kind: "go-live",
+      input: { snapshotId: await importSnapshot(siteId) },
+      actorUserId: "u"
+    });
+    expect((await settled(siteId))[0]?.status).toBe("failed");
+    expect(await siteStatus(siteId)).toBe("preview");
   });
 });

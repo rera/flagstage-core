@@ -9,6 +9,7 @@ import {
   enqueuePublish,
   ensureOutput,
   executePublishRun,
+  finishPublishRun,
   notePublishChecks,
   recordPublish,
   reviewStoredPublish,
@@ -24,10 +25,10 @@ import {
   type StepRunner
 } from "@flagstage/publish";
 import { createBlobStore, livePrefix } from "@flagstage/storage";
-import { t } from "@flagstage/ui";
+import { t } from "@flagstage/ui/messages";
 
 import { editor } from "./dispatch";
-import { database } from "./guard";
+import { database } from "./database";
 import {
   edgeRulesCheck,
   invalidateLive,
@@ -297,6 +298,44 @@ export async function requestPublish(input: {
   actorUserId: string;
 }): Promise<EnqueueOutcome> {
   const queued = await enqueuePublish({ db: database(), ...input });
-  if (queued.ok && !queued.coalesced) startPublish(queued.runId);
+  if (!queued.ok || queued.coalesced) return queued;
+  const taskDefinition = process.env.PUBLISH_TASK_DEFINITION;
+  if (!taskDefinition) {
+    startPublish(queued.runId);
+    return queued;
+  }
+  try {
+    const { ECSClient, RunTaskCommand } = await import("@aws-sdk/client-ecs");
+    const result = await new ECSClient({}).send(
+      new RunTaskCommand({
+        cluster: process.env.ECS_CLUSTER,
+        taskDefinition,
+        launchType: "FARGATE",
+        clientToken: queued.runId,
+        networkConfiguration: {
+          awsvpcConfiguration: {
+            subnets: (process.env.IMPORT_SUBNETS ?? "").split(","),
+            securityGroups: (process.env.IMPORT_SECURITY_GROUPS ?? "").split(","),
+            assignPublicIp: "ENABLED"
+          }
+        },
+        overrides: {
+          containerOverrides: [{ name: "publish", command: ["publish", queued.runId] }]
+        }
+      })
+    );
+    if (!result.tasks?.length) throw new Error(result.failures?.[0]?.reason ?? "No task started");
+  } catch (error) {
+    emitFailure(
+      failureLogger("web"),
+      "publish",
+      { err: error, runId: queued.runId },
+      "publish dispatch failed"
+    );
+    await finishPublishRun(database(), queued.runId, {
+      status: "failed",
+      error: t("publish.failed")
+    });
+  }
   return queued;
 }

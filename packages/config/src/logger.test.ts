@@ -86,6 +86,6 @@ describe("failure metrics", () => {
       expect(template).toContain(`MetricName: ${name}`);
     }
     expect(template).toContain("Namespace: Flagstage");
-    expect(template.match(/TreatMissingData: notBreaching/g)).toHaveLength(5);
+    expect(template.match(/TreatMissingData: notBreaching/g)).toHaveLength(4);
   });
 });
