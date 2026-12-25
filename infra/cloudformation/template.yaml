@@ -344,30 +344,188 @@ Resources:
           ToPort: 5432
           SourceSecurityGroupId: !Ref LambdaSecurityGroup
 
-  DatabasePassword:
-    Type: AWS::SecretsManager::Secret
+  ParameterRole:
+    Type: AWS::IAM::Role
     Properties:
-      Name: !Sub "${Name}/database-password"
-      GenerateSecretString:
-        PasswordLength: 32
-        ExcludePunctuation: true
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: provision
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: cloudformation:DescribeStacks
+                Resource: !Ref AWS::StackId
+              - Effect: Allow
+                Action: lambda:GetFunctionConfiguration
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
+              - Effect: Allow
+                Action: [ssm:GetParameter, ssm:PutParameter]
+                Condition:
+                  BoolIfExists:
+                    ssm:Overwrite: "false"
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-password"
+              - Effect: Allow
+                Action: [kms:Encrypt, kms:Decrypt]
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  ForAnyValue:StringEquals:
+                    kms:ResourceAliases: alias/aws/ssm
+                  StringEquals:
+                    kms:ViaService: !Sub "ssm.${AWS::Region}.${AWS::URLSuffix}"
+                    kms:EncryptionContext:PARAMETER_ARN:
+                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
+                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-password"
 
-  DatabaseUrl:
-    Type: AWS::SecretsManager::Secret
+  ParameterProvider:
+    Type: AWS::Lambda::Function
     Properties:
-      Name: !Sub "${Name}/database-url"
-      SecretString: !Sub
-        - "postgres://flagstage:{{resolve:secretsmanager:${DatabasePassword}:SecretString}}@${Host}:5432/flagstage?sslmode=verify-full&sslrootcert=/app/certs/rds-global-bundle.pem"
-        - Host: !GetAtt Database.Endpoint.Address
+      Runtime: nodejs22.x
+      Handler: index.handler
+      Timeout: 90
+      Role: !GetAtt ParameterRole.Arn
+      Environment:
+        Variables:
+          STACK_NAME: !Ref Name
+          STACK_ID: !Ref AWS::StackId
+      Code:
+        ZipFile: |
+          const { SSM } = require("@aws-sdk/client-ssm");
+          const { Lambda } = require("@aws-sdk/client-lambda");
+          const { CloudFormation } = require("@aws-sdk/client-cloudformation");
+          const { randomInt } = require("node:crypto");
 
-  AuthSecret:
-    Type: AWS::SecretsManager::Secret
+          const ssm = new SSM();
+          const prefix = "/flagstage/" + process.env.STACK_NAME + "/";
+          const password = prefix + "database-password";
+          const auth = prefix + "auth-secret";
+          const url = prefix + "database-url";
+
+          function generate(length) {
+            const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+            return Array.from({ length }, () => alphabet[randomInt(alphabet.length)]).join("");
+          }
+
+          function connection(secret, host) {
+            return "postgres://flagstage:" + secret + "@" + host +
+              ":5432/flagstage?sslmode=verify-full&sslrootcert=/app/certs/rds-global-bundle.pem";
+          }
+
+          async function read(Name) {
+            try {
+              const { Parameter } = await ssm.getParameter({ Name, WithDecryption: true });
+              if (Parameter?.Type !== "SecureString" || !Parameter.Value?.trim()) {
+                throw Error("Invalid encrypted parameter");
+              }
+              if (Name === auth && Parameter.Value.trim().length < 32) throw Error("Invalid auth secret");
+              if (Name === password && !/^[a-zA-Z0-9]{8,128}$/.test(Parameter.Value)) {
+                throw Error("Invalid database password");
+              }
+              return Parameter.Value;
+            } catch (error) {
+              if (error.name === "ParameterNotFound") return undefined;
+              throw error;
+            }
+          }
+
+          async function ensure(Name, expected) {
+            const existing = await read(Name);
+            const Value = expected ?? existing ?? generate(Name === password ? 32 : 48);
+            if (existing === undefined) {
+              await ssm.putParameter({ Name, Value, Type: "SecureString", Tier: "Standard",
+                KeyId: "alias/aws/ssm", Overwrite: false });
+            }
+            if ((await read(Name)) !== Value) throw Error("Parameter verification failed");
+          }
+
+          async function bootstrap(event) {
+            const { Stacks } = await new CloudFormation().describeStacks({ StackName: event.StackId });
+            if (Stacks[0].StackStatus === "CREATE_IN_PROGRESS") {
+              await ensure(password);
+              await ensure(auth);
+              return;
+            }
+
+            // On upgrade the old worker still holds both resolved values. Copy before
+            // RDS or the worker can change. Never invent replacements on an update.
+            const config = await new Lambda().getFunctionConfiguration({
+              FunctionName: process.env.STACK_NAME + "-chat"
+            });
+            const { DATABASE_URL, BETTER_AUTH_SECRET } = config.Environment.Variables;
+            const parsed = new URL(DATABASE_URL);
+            if (!BETTER_AUTH_SECRET || BETTER_AUTH_SECRET.trim().length < 32 ||
+                !/^[a-zA-Z0-9]{8,128}$/.test(parsed.password) ||
+                DATABASE_URL !== connection(parsed.password, parsed.hostname)) {
+              throw Error("Incomplete worker credentials");
+            }
+            await ensure(password, parsed.password);
+            await ensure(auth, BETTER_AUTH_SECRET);
+            await ensure(url, DATABASE_URL);
+          }
+
+          async function provision(event) {
+            if (event.RequestType === "Delete") return {};
+            const host = event.ResourceProperties.Host;
+            if (event.LogicalResourceId === "Credentials") {
+              if (event.RequestType === "Create") await bootstrap(event);
+              return {};
+            }
+            if (!host || event.LogicalResourceId !== "WorkerSecrets") throw Error("Missing endpoint");
+            const secret = await read(password);
+            const token = await read(auth);
+            if (!secret || !token) throw Error("Missing credentials");
+            const address = connection(secret, host);
+            if (event.RequestType === "Create") await ensure(url, address);
+            if ((await read(url)) !== address) throw Error("Missing or inconsistent database URL");
+            return { DatabaseUrl: address, AuthSecret: token };
+          }
+
+          exports.handler = async event => {
+            // The standard response helper logs the entire body, including NoEcho data.
+            const { StackId, LogicalResourceId, RequestId, ResponseURL } = event;
+            if (StackId !== process.env.STACK_ID) throw Error("Unexpected stack");
+            const response = { StackId, LogicalResourceId, RequestId, NoEcho: true,
+              PhysicalResourceId: event.PhysicalResourceId || LogicalResourceId, Status: "SUCCESS" };
+            try {
+              response.Data = await provision(event);
+            } catch {
+              response.Status = "FAILED";
+              response.Reason = "Cannot provision or verify encrypted database and auth parameters";
+            }
+            try {
+              const result = await fetch(ResponseURL, { method: "PUT",
+                headers: { "content-type": "" }, body: JSON.stringify(response) });
+              if (!result.ok) throw Error();
+            } catch {
+              throw Error("Cannot acknowledge parameter provisioning");
+            }
+          };
+
+  Credentials:
+    Type: Custom::Credentials
     Properties:
-      Name: !Sub "${Name}/auth-secret"
-      Description: Better Auth secret. Generated by the stack. Not in flagstage.config.json.
-      GenerateSecretString:
-        PasswordLength: 48
-        ExcludePunctuation: true
+      ServiceToken: !GetAtt ParameterProvider.Arn
+      ServiceTimeout: 120
+
+  WorkerSecrets:
+    Type: Custom::WorkerSecrets
+    Properties:
+      ServiceToken: !GetAtt ParameterProvider.Arn
+      ServiceTimeout: 120
+      Host: !GetAtt Database.Endpoint.Address
+      # Recheck the parameters when either image is deployed.
+      WorkerImage: !Ref LambdaImageUri
+      WebImage: !Ref ImageUri
 
   SitesBucket:
     Type: AWS::S3::Bucket
@@ -1374,10 +1532,12 @@ Resources:
       LogGroupName: !Sub "/flagstage/${Name}"
       RetentionInDays: 14
 
-  TaskRole:
+  # Keep the old roles intact until the service stabilizes. Old web tasks
+  # can still launch imports, and both old revisions can load credentials.
+  WebTaskRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "${Name}-task"
+      RoleName: !Sub "${Name}-web-task"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -1447,10 +1607,12 @@ Resources:
                 Condition:
                   StringEquals:
                     iam:PassedToService: scheduler.amazonaws.com
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
               - Sid: StartWork
                 Effect: Allow
                 Action:
-                  - lambda:InvokeFunction
                   - ecs:RunTask
                   - sns:Publish
                 Resource: "*"
@@ -1462,13 +1624,13 @@ Resources:
                 Effect: Allow
                 Action: iam:PassRole
                 Resource:
-                  - !Sub "arn:aws:iam::${AWS::AccountId}:role/${Name}-execution"
+                  - !GetAtt ParameterExecutionRole.Arn
                   - !Sub "arn:aws:iam::${AWS::AccountId}:role/${Name}-import"
 
-  ExecutionRole:
+  ParameterExecutionRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "${Name}-execution"
+      RoleName: !Sub "${Name}-ssm-execution"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
@@ -1484,10 +1646,21 @@ Resources:
             Version: "2012-10-17"
             Statement:
               - Effect: Allow
-                Action: secretsmanager:GetSecretValue
+                Action: ssm:GetParameters
                 Resource:
-                  - !Ref DatabaseUrl
-                  - !Ref AuthSecret
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  ForAnyValue:StringEquals:
+                    kms:ResourceAliases: alias/aws/ssm
+                  StringEquals:
+                    kms:ViaService: !Sub "ssm.${AWS::Region}.${AWS::URLSuffix}"
+                    kms:EncryptionContext:PARAMETER_ARN:
+                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
 
   Cluster:
     Type: AWS::ECS::Cluster
@@ -1496,6 +1669,7 @@ Resources:
 
   TaskDefinition:
     Type: AWS::ECS::TaskDefinition
+    DependsOn: WorkerSecrets
     Properties:
       Family: !Ref Name
       Cpu: "1024"
@@ -1507,8 +1681,8 @@ Resources:
       NetworkMode: awsvpc
       RequiresCompatibilities:
         - FARGATE
-      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
-      TaskRoleArn: !GetAtt TaskRole.Arn
+      ExecutionRoleArn: !GetAtt ParameterExecutionRole.Arn
+      TaskRoleArn: !GetAtt WebTaskRole.Arn
       ContainerDefinitions:
         - Name: web
           Image: !Ref ImageUri
@@ -1567,9 +1741,9 @@ Resources:
               Value: !GetAtt SchedulerRole.Arn
           Secrets:
             - Name: DATABASE_URL
-              ValueFrom: !Ref DatabaseUrl
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
             - Name: BETTER_AUTH_SECRET
-              ValueFrom: !Ref AuthSecret
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
           LogConfiguration:
             LogDriver: awslogs
             Options:
@@ -1640,6 +1814,7 @@ Resources:
 
   Database:
     Type: AWS::RDS::DBInstance
+    DependsOn: Credentials
     # Snapshot leaves a final snapshot when the instance is deleted or replaced.
     # The replacement is a new empty instance. Deletion protection blocks the
     # delete until DbDeletionProtection is false and the stack is updated.
@@ -1654,7 +1829,7 @@ Resources:
       StorageEncrypted: true
       DBName: flagstage
       MasterUsername: flagstage
-      MasterUserPassword: !Sub "{{resolve:secretsmanager:${DatabasePassword}:SecretString}}"
+      MasterUserPassword: !Sub "{{resolve:ssm-secure:/flagstage/${Name}/database-password}}"
       DBSubnetGroupName: !Ref DatabaseSubnetGroup
       VPCSecurityGroups:
         - !Ref DatabaseSecurityGroup
@@ -1827,11 +2002,6 @@ Resources:
               - Effect: Allow
                 Action: lambda:InvokeFunction
                 Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
-              - Effect: Allow
-                Action: secretsmanager:GetSecretValue
-                Resource:
-                  - !Ref DatabaseUrl
-                  - !Ref AuthSecret
 
   ScheduleGroup:
     Type: AWS::Scheduler::ScheduleGroup
@@ -1895,8 +2065,8 @@ Resources:
           SCHEDULE_GROUP: !Sub "${Name}-schedules"
           SCHEDULE_TARGET_ARN: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
           SCHEDULE_ROLE_ARN: !GetAtt SchedulerRole.Arn
-          DATABASE_URL: !Sub "{{resolve:secretsmanager:${Name}/database-url:SecretString}}"
-          BETTER_AUTH_SECRET: !Sub "{{resolve:secretsmanager:${Name}/auth-secret:SecretString}}"
+          DATABASE_URL: !GetAtt WorkerSecrets.DatabaseUrl
+          BETTER_AUTH_SECRET: !GetAtt WorkerSecrets.AuthSecret
 
   ChatVersion:
     Type: AWS::Lambda::Version
@@ -1956,6 +2126,7 @@ Resources:
 
   ImportTaskDefinition:
     Type: AWS::ECS::TaskDefinition
+    DependsOn: WorkerSecrets
     Properties:
       Family: !Sub "${Name}-import"
       # 2 vCPU and 4 GB. 0.5 vCPU and 1 GB ran out of memory on large sites.
@@ -1967,7 +2138,7 @@ Resources:
       NetworkMode: awsvpc
       RequiresCompatibilities:
         - FARGATE
-      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      ExecutionRoleArn: !GetAtt ParameterExecutionRole.Arn
       TaskRoleArn: !GetAtt ImportTaskRole.Arn
       ContainerDefinitions:
         - Name: import
@@ -1990,9 +2161,9 @@ Resources:
               Value: !Ref ImportRender
           Secrets:
             - Name: DATABASE_URL
-              ValueFrom: !Ref DatabaseUrl
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
             - Name: BETTER_AUTH_SECRET
-              ValueFrom: !Ref AuthSecret
+              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
           LogConfiguration:
             LogDriver: awslogs
             Options:

@@ -11,7 +11,7 @@ Flagstage Core is self-hosted software for a team that runs many accounts and ma
 ## Quickstart
 
 1. Edit `flagstage.config.json`. Set the domain, the organization name, the first admin email, the Bedrock model id, the region, and the SES from-address. Logo and brand live in that file too.
-2. Use a release, or fork and customize. No public image is released yet, and the template has no default `ImageUri` or `LambdaImageUri`. From a checkout, `./deploy.sh --build` builds both images and pushes them to your own ECR, then deploys. To deploy images you already pushed, set `IMAGE_URI` and `LAMBDA_IMAGE_URI`. A deploy without images stops with a message. See [Deploy on AWS](docs/self-hosting/aws.md), which also says which region to deploy in.
+2. Use a release, or fork and customize. No public image is released yet, and the template has no default `ImageUri` or `LambdaImageUri`. Set `CFN_TEMPLATE_BUCKET` to an existing private S3 bucket in the stack region. From a checkout, `./deploy.sh --build` builds both images and pushes them to your own ECR, then deploys. To deploy images you already pushed, set `IMAGE_URI` and `LAMBDA_IMAGE_URI`. A deploy without images stops with a message. See [Deploy on AWS](docs/self-hosting/aws.md), which also says which region to deploy in.
 3. Delegate the domain to the name servers the script prints.
 
 The app is `https://{domain}`. A published site is `https://{slug}.{domain}`, served from S3 through CloudFront. The web log prints a one-time sign-in link for `adminEmail`. A first run has no accounts and no sites.
@@ -59,7 +59,7 @@ The web process is one always-on Next.js container: the UI, auth, previews, form
 
 OpenCode calls Amazon Bedrock with the task role. The subprocess does not receive the database URL or static access keys.
 
-Product settings are `flagstage.config.json`. Secrets stay in the environment locally and in Secrets Manager on AWS.
+Product settings are `flagstage.config.json`. Secrets stay in the environment locally and in encrypted SSM Parameter Store parameters on AWS.
 
 ## Plugins
 
