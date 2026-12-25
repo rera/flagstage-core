@@ -1087,7 +1087,7 @@ it("drains active captures before reporting a failed crawl", async () => {
   await expect(
     crawl({
       sourceUrl: "https://example.org",
-      urls: ["/bad", "/slow"],
+      urls: ["/slow", "/bad"],
       store,
       capturePrefix: "capture/",
       fetchPage: async (url) => {

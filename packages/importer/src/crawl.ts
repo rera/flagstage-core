@@ -174,7 +174,9 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
     input.capturePrefix ?? (external ? `imports/${input.siteId}/crawl/` : "capture/")
   );
   const concurrency = resolveCrawlConcurrency(input.concurrency);
+  const stopped = new AbortController();
   const pace = hostPacer(
+    stopped.signal,
     input.hostIntervalMs == null || !Number.isFinite(input.hostIntervalMs)
       ? DEFAULT_HOST_INTERVAL_MS
       : Math.max(0, input.hostIntervalMs)
@@ -481,8 +483,13 @@ export async function crawlSite(input: CrawlOptions): Promise<ImportResult> {
   }
   try {
     await runJobs(jobs, concurrency, async (job) => {
-      if (job.kind === "page") await processPage(job.path, job.depth);
-      else await processAsset(job.path);
+      try {
+        if (job.kind === "page") await processPage(job.path, job.depth);
+        else await processAsset(job.path);
+      } catch (error) {
+        stopped.abort(error);
+        throw error;
+      }
     });
   } catch (error) {
     // A replaced run's next segment number belongs to the run that replaced it.
@@ -648,16 +655,18 @@ async function assetFiles(
   return files;
 }
 
-function hostPacer(intervalMs: number): () => Promise<void> {
+function hostPacer(signal: AbortSignal, intervalMs: number): () => Promise<void> {
   let chain = Promise.resolve();
   let nextAt = 0;
   return () => {
     const scheduled = chain.then(async () => {
+      signal.throwIfAborted();
       const now = Date.now();
       const start = Math.max(now, nextAt);
       nextAt = start + intervalMs;
       const wait = start - now;
       if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      signal.throwIfAborted();
     });
     chain = scheduled.then(
       () => undefined,
