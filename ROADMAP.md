@@ -12,7 +12,7 @@ Discuss proposals in [GitHub Discussions](https://github.com/rera/flagstage-core
 - Organization, accounts, invites, and email and password.
 - Custom-domain DNS checklist.
 - Lead forms, SES mail, and 7, 30, and 90 day analytics.
-- CloudFormation stack for a single ECS service.
+- CloudFormation stack for Lambda functions and import MicroVMs.
 - `flagstage` commands for an admin, an account, and an import.
 
 ## Next

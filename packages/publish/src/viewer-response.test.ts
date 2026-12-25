@@ -78,7 +78,7 @@ describe("viewer-response on the live prefix", () => {
   });
 
   it("is updated before any worker starts publishing to live/", () => {
-    for (const name of ["WebRevision", "ChatFunction", "PublishTaskDefinition"]) {
+    for (const name of ["WebRevision", "ChatFunction", "PublishFunction"]) {
       const from = template.indexOf(`\n  ${name}:\n`);
       expect(from).toBeGreaterThan(-1);
       const next = template.slice(from + 1).search(/\n {2}[A-Za-z]+:\n/);

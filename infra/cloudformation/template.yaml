@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >
-  Flagstage Core. One VPC, a Lambda Web Function, a chat Lambda, one-off
-  import and publish tasks, RDS Postgres,
+  Flagstage Core. One VPC, a Lambda Web Function, a chat Lambda, a publish Lambda,
+  on-demand import MicroVMs, RDS Postgres,
   a private S3 bucket, and CloudFront in front of published sites. The stack
   creates the hosted zone, the certificate, the auth secret, and the SES
   identity. Deploy this stack in us-east-1 so CloudFront can use the certificate.
@@ -80,26 +80,25 @@ Parameters:
   WebVersion:
     Type: String
     MinLength: 1
-  ImageUri:
+  ImportBaseVersion:
     Type: String
-    AllowedPattern: "^\\S+$"
-    ConstraintDescription: >
-      ImageUri is required. Pass the import container image URI, such as
-      123456789012.dkr.ecr.<region>.amazonaws.com/flagstage:abc1234. There is
-      no published image yet. ./deploy.sh --build pushes one to your ECR.
-    Description: >
-      Import task image. Required. No public image is released yet, so build
-      and push your own. See docs/self-hosting/aws.md.
+    MinLength: 1
+  ImportKey:
+    Type: String
+    AllowedPattern: 'flagstage-core/import/[a-f0-9]{64}\.zip'
+  ImportRepository:
+    Type: String
+    AllowedPattern: "[a-z0-9][a-z0-9/_.-]+"
   LambdaImageUri:
     Type: String
     AllowedPattern: "^\\S+$"
     ConstraintDescription: >
       LambdaImageUri is required. Pass the chat Lambda image URI, which is built
-      from the lambda target and sits beside ImageUri, such as
+      from the lambda target, such as
       123456789012.dkr.ecr.<region>.amazonaws.com/flagstage:abc1234-lambda.
     Description: >
       Chat Lambda image. Required. It must be in an ECR repository in this
-      account and region. Build it beside the import image.
+      account and region. It also runs publishing.
   ProvisionedConcurrency:
     Type: Number
     Default: 0
@@ -311,22 +310,29 @@ Resources:
         - !Ref PublicRouteTable
         - !Ref PrivateRouteTable
 
-  TaskSecurityGroup:
-    Type: AWS::EC2::SecurityGroup
+  # Event functions in private subnets need CloudFront and MicroVM APIs.
+  NatAddress:
+    Type: AWS::EC2::EIP
+    DependsOn: GatewayAttachment
+    Properties: { Domain: vpc }
+  NatGateway:
+    Type: AWS::EC2::NatGateway
     Properties:
-      GroupDescription: Fargate tasks
-      VpcId: !Ref Vpc
+      AllocationId: !GetAtt NatAddress.AllocationId
+      SubnetId: !Ref PublicSubnetA
+  PrivateInternet:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
 
   DatabaseSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Postgres from the tasks only
+      GroupDescription: Postgres from Lambda workers
       VpcId: !Ref Vpc
       SecurityGroupIngress:
-        - IpProtocol: tcp
-          FromPort: 5432
-          ToPort: 5432
-          SourceSecurityGroupId: !Ref TaskSecurityGroup
         - IpProtocol: tcp
           FromPort: 5432
           ToPort: 5432
@@ -513,7 +519,7 @@ Resources:
       Host: !GetAtt Database.Endpoint.Address
       # Recheck parameters for every worker image or web package change.
       WorkerImage: !Ref LambdaImageUri
-      ImportImage: !Ref ImageUri
+      ImportImage: !Ref ImportKey
       WebVersion: !Ref WebVersion
 
   SitesBucket:
@@ -524,6 +530,11 @@ Resources:
     DeletionPolicy: Retain
     UpdateReplacePolicy: Retain
     Properties:
+      LifecycleConfiguration:
+        Rules:
+          - Id: InterruptedImports
+            Status: Enabled
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 1 }
       BucketEncryption:
         ServerSideEncryptionConfiguration:
           - ServerSideEncryptionByDefault:
@@ -1617,73 +1628,29 @@ Resources:
               - Effect: Allow
                 Action: lambda:InvokeFunction
                 Resource: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
-              - Sid: StartWork
-                Effect: Allow
-                Action: ecs:RunTask
-                # Both web revisions use this role until the endpoint switches.
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Name}-import:*"
-                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Name}-publish:*"
-                Condition:
-                  ArnEquals:
-                    ecs:cluster: !GetAtt Cluster.Arn
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt PublishFunction.Arn
               - Effect: Allow
                 Action: sns:Publish
                 Resource: !Ref BudgetTopic
-              - Sid: DescribeImportTasks
-                Effect: Allow
-                Action: ecs:DescribeTasks
-                Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task/${Name}/*"
-              - Sid: PassImportRoles
+              - Effect: Allow
+                Action: [lambda:RunMicrovm, lambda:GetMicrovm, lambda:CreateMicrovmAuthToken, lambda:TerminateMicrovm]
+                Resource: !GetAtt ImportImage.ImageArn
+              - Effect: Allow
+                # PassNetworkConnector has no resource-level IAM support.
+                Action: lambda:PassNetworkConnector
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Sid: PassImportRole
                 Effect: Allow
                 Action: iam:PassRole
-                Resource:
-                  - !GetAtt ParameterExecutionRole.Arn
-                  - !GetAtt ImportTaskRole.Arn
-                  - !GetAtt PublishTaskRole.Arn
+                Resource: !GetAtt ImportRuntimeRole.Arn
                 Condition:
                   StringEquals:
-                    iam:PassedToService: ecs-tasks.amazonaws.com
-
-  ParameterExecutionRole:
-    Type: AWS::IAM::Role
-    Properties:
-      RoleName: !Sub "${Name}-ssm-execution"
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: ecs-tasks.amazonaws.com
-            Action: sts:AssumeRole
-      ManagedPolicyArns:
-        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
-      Policies:
-        - PolicyName: secrets
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action: ssm:GetParameters
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
-                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
-              - Effect: Allow
-                Action: kms:Decrypt
-                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
-                Condition:
-                  ForAnyValue:StringEquals:
-                    kms:ResourceAliases: alias/aws/ssm
-                  StringEquals:
-                    kms:ViaService: !Sub "ssm.${AWS::Region}.${AWS::URLSuffix}"
-                    kms:EncryptionContext:PARAMETER_ARN:
-                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
-                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
-
-  Cluster:
-    Type: AWS::ECS::Cluster
-    Properties:
-      ClusterName: !Ref Name
+                    iam:PassedToService: lambda.amazonaws.com
 
   ConnectorRole:
     Type: AWS::IAM::Role
@@ -1736,6 +1703,77 @@ Resources:
           ElasticIpConfiguration:
             Type: ServiceManaged
 
+  ImportConnector:
+    Type: AWS::Lambda::NetworkConnector
+    DependsOn: [PublicRoute, PublicRouteAssociationA, PublicRouteAssociationB]
+    Properties:
+      OperatorRole: !GetAtt ConnectorRole.Arn
+      Configuration:
+        VpcEgressConfiguration:
+          AssociatedComputeResourceTypes: [MicroVm]
+          NetworkProtocol: IPv4
+          SubnetIds: [!Ref PublicSubnetA, !Ref PublicSubnetB]
+          SecurityGroupIds: [!Ref LambdaSecurityGroup]
+          ElasticIpConfiguration:
+            Type: ServiceManaged
+
+  ImportBuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: build
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::${WebBucket}/${ImportKey}"
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Effect: Allow
+                Action: [ecr:BatchGetImage, ecr:GetDownloadUrlForLayer, ecr:BatchCheckLayerAvailability]
+                Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/${ImportRepository}"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt LogGroup.Arn
+
+  ImportImage:
+    Type: AWS::Lambda::MicrovmImage
+    Properties:
+      Name: !Sub "${Name}-import"
+      BaseImageArn: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:aws:microvm-image:al2023-1"
+      BaseImageVersion: !Ref ImportBaseVersion
+      Description: Chromium site importer
+      AdditionalOsCapabilities: []
+      EgressNetworkConnectors:
+        - !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:aws:network-connector:aws-network-connector:INTERNET_EGRESS"
+      BuildRoleArn: !GetAtt ImportBuildRole.Arn
+      CodeArtifact:
+        Uri: !Sub "s3://${WebBucket}/${ImportKey}"
+      Logging:
+        CloudWatch:
+          LogGroup: !Ref LogGroup
+          LogStream: import-build
+      CpuConfigurations: [{ Architecture: X86_64 }]
+      Resources: [{ MinimumMemoryInMiB: 4096 }]
+      Hooks:
+        Port: 8080
+        MicrovmImageHooks: { Ready: ENABLED, ReadyTimeoutInSeconds: 120 }
+      EnvironmentVariables:
+        - { Key: PARAMETER_PREFIX, Value: !Sub "/flagstage/${Name}" }
+        - { Key: APP_URL, Value: !Sub "https://${Domain}" }
+        - { Key: STORAGE_DRIVER, Value: s3 }
+        - { Key: S3_BUCKET, Value: !Ref SitesBucket }
+        - { Key: S3_REGION, Value: !Ref AWS::Region }
+        - { Key: IMPORT_RENDER, Value: !Ref ImportRender }
+
   WebFunction:
     Type: AWS::Lambda::WebFunction
     Properties:
@@ -1767,7 +1805,7 @@ Resources:
         EnvironmentVariables:
           PARAMETER_PREFIX: !Sub "/flagstage/${Name}"
           APP_URL: !Sub "https://${Domain}"
-          PUBLISH_TASK_DEFINITION: !Ref PublishTaskDefinition
+          PUBLISH_FUNCTION_NAME: !Ref PublishFunction
           FS_STORAGE_DIR: /tmp/flagstage
           STORAGE_DRIVER: s3
           S3_BUCKET: !Ref SitesBucket
@@ -1783,13 +1821,15 @@ Resources:
           EMAIL_PASSWORD_ENABLED: "1"
           NODE_ENV: production
           LAMBDA_FUNCTION_NAME: !Ref ChatFunction
-          ECS_CLUSTER: !Ref Cluster
-          IMPORT_TASK_DEFINITION: !Ref ImportTaskDefinition
-          IMPORT_SUBNETS: !Join [",", [!Ref PublicSubnetA, !Ref PublicSubnetB]]
-          IMPORT_SECURITY_GROUPS: !Ref TaskSecurityGroup
+          IMPORT_IMAGE: !GetAtt ImportImage.ImageArn
+          IMPORT_VERSION: !GetAtt ImportImage.LatestActiveImageVersion
+          IMPORT_ROLE: !GetAtt ImportRuntimeRole.Arn
+          IMPORT_CONNECTOR: !GetAtt ImportConnector.LatestVersionArn
+          IMPORT_INGRESS: !Sub "arn:${AWS::Partition}:lambda:${AWS::Region}:aws:network-connector:aws-network-connector:HTTP_INGRESS"
+          IMPORT_LOG_GROUP: !Ref LogGroup
           BUDGET_TOPIC_ARN: !Ref BudgetTopic
           SCHEDULE_GROUP: !Sub "${Name}-schedules"
-          SCHEDULE_TARGET_ARN: !GetAtt ChatFunction.Arn
+          SCHEDULE_TARGET_ARN: !GetAtt PublishFunction.Arn
           SCHEDULE_ROLE_ARN: !GetAtt SchedulerRole.Arn
 
   WebEndpoint:
@@ -2015,7 +2055,7 @@ Resources:
   LambdaSecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: Chat Lambda
+      GroupDescription: Lambda workers
       VpcId: !Ref Vpc
 
   EndpointSecurityGroup:
@@ -2084,6 +2124,17 @@ Resources:
                 Action: lambda:InvokeFunction
                 Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
 
+              - Sid: HostMap
+                Effect: Allow
+                Action:
+                  - cloudfront-keyvaluestore:DescribeKeyValueStore
+                  - cloudfront-keyvaluestore:ListKeys
+                  - cloudfront-keyvaluestore:UpdateKeys
+                Resource: !GetAtt HostMap.Arn
+              - Sid: Invalidate
+                Effect: Allow
+                Action: cloudfront:CreateInvalidation
+                Resource: !Sub "arn:aws:cloudfront::${AWS::AccountId}:distribution/${SitesDistribution}"
   ScheduleGroup:
     Type: AWS::Scheduler::ScheduleGroup
     Properties:
@@ -2101,7 +2152,7 @@ Resources:
               Service: scheduler.amazonaws.com
             Action: sts:AssumeRole
       Policies:
-        - PolicyName: invoke-chat
+        - PolicyName: invoke-workers
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
@@ -2109,6 +2160,10 @@ Resources:
               - Effect: Allow
                 Action: lambda:InvokeFunction
                 Resource: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
+
+              - Effect: Allow
+                Action: lambda:InvokeFunction
+                Resource: !GetAtt PublishFunction.Arn
 
   ChatFunction:
     Type: AWS::Lambda::Function
@@ -2136,7 +2191,7 @@ Resources:
       Environment:
         Variables:
           APP_URL: !Sub "https://${Domain}"
-          PUBLISH_TASK_DEFINITION: !Ref PublishTaskDefinition
+          PUBLISH_FUNCTION_NAME: !Ref PublishFunction
           FS_STORAGE_DIR: /tmp/flagstage
           STORAGE_DRIVER: s3
           S3_BUCKET: !Ref SitesBucket
@@ -2146,7 +2201,10 @@ Resources:
           AGENT_MODEL: !Ref BedrockModelId
           NODE_ENV: production
           SCHEDULE_GROUP: !Sub "${Name}-schedules"
-          SCHEDULE_TARGET_ARN: !Sub "arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${Name}-chat"
+          HOSTMAP_DRIVER: cloudfront-kvs
+          CLOUDFRONT_KVS_ARN: !GetAtt HostMap.Arn
+          CLOUDFRONT_DISTRIBUTION_ID: !Ref SitesDistribution
+          SCHEDULE_TARGET_ARN: !GetAtt PublishFunction.Arn
           SCHEDULE_ROLE_ARN: !GetAtt SchedulerRole.Arn
           DATABASE_URL: !GetAtt WorkerSecrets.DatabaseUrl
           BETTER_AUTH_SECRET: !GetAtt WorkerSecrets.AuthSecret
@@ -2168,22 +2226,44 @@ Resources:
         - ProvisionedConcurrentExecutions: !Ref ProvisionedConcurrency
         - !Ref AWS::NoValue
 
-  ImportTaskRole:
+  ImportRuntimeRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "${Name}-import"
+      RoleName: !Sub "${Name}-import-runtime"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
           - Effect: Allow
             Principal:
-              Service: ecs-tasks.amazonaws.com
+              Service: lambda.amazonaws.com
             Action: sts:AssumeRole
       Policies:
         - PolicyName: import
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
+              - Effect: Allow
+                Action: kms:Decrypt
+                Resource: !Sub "arn:${AWS::Partition}:kms:${AWS::Region}:${AWS::AccountId}:key/*"
+                Condition:
+                  ForAnyValue:StringEquals:
+                    kms:ResourceAliases: alias/aws/ssm
+                  StringEquals:
+                    kms:ViaService: !Sub "ssm.${AWS::Region}.${AWS::URLSuffix}"
+                    kms:EncryptionContext:PARAMETER_ARN:
+                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
+                      - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt LogGroup.Arn
+              - Effect: Allow
+                Action: lambda:TerminateMicrovm
+                Resource: !GetAtt ImportImage.ImageArn
               - Sid: Snapshots
                 Effect: Allow
                 Action:
@@ -2208,69 +2288,33 @@ Resources:
                   - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ImporterDecisionModelId}"
                   - !Sub "arn:aws:bedrock:*::foundation-model/${ImporterFoundationModelId}"
 
-  ImportTaskDefinition:
-    Type: AWS::ECS::TaskDefinition
-    DependsOn: WorkerSecrets
-    Properties:
-      Family: !Sub "${Name}-import"
-      # 2 vCPU and 4 GB. 0.5 vCPU and 1 GB ran out of memory on large sites.
-      # Admin importer settings can override the task size per run. The
-      # container sets no CPU or memory of its own, so any valid Fargate size
-      # fits and this block needs no change for that.
-      Cpu: "2048"
-      Memory: "4096"
-      NetworkMode: awsvpc
-      RequiresCompatibilities:
-        - FARGATE
-      ExecutionRoleArn: !GetAtt ParameterExecutionRole.Arn
-      TaskRoleArn: !GetAtt ImportTaskRole.Arn
-      ContainerDefinitions:
-        - Name: import
-          Image: !Ref ImageUri
-          Essential: true
-          Command:
-            - import
-          Environment:
-            - Name: APP_URL
-              Value: !Sub "https://${Domain}"
-            - Name: STORAGE_DRIVER
-              Value: s3
-            - Name: S3_BUCKET
-              Value: !Ref SitesBucket
-            - Name: S3_REGION
-              Value: !Ref AWS::Region
-            - Name: NODE_ENV
-              Value: production
-            - Name: IMPORT_RENDER
-              Value: !Ref ImportRender
-          Secrets:
-            - Name: DATABASE_URL
-              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
-            - Name: BETTER_AUTH_SECRET
-              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
-          LogConfiguration:
-            LogDriver: awslogs
-            Options:
-              awslogs-group: !Ref LogGroup
-              awslogs-region: !Ref AWS::Region
-              awslogs-stream-prefix: import
-
-  PublishTaskRole:
+  PublishRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: !Sub "${Name}-publish"
+      RoleName: !Sub "${Name}-publish-runtime"
       AssumeRolePolicyDocument:
         Version: "2012-10-17"
         Statement:
           - Effect: Allow
             Principal:
-              Service: ecs-tasks.amazonaws.com
+              Service: lambda.amazonaws.com
             Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole
       Policies:
         - PolicyName: publish
           PolicyDocument:
             Version: "2012-10-17"
             Statement:
+              - Effect: Allow
+                Action: lambda:ListMicrovms
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestedRegion: !Ref AWS::Region
+              - Effect: Allow
+                Action: [lambda:GetMicrovm, lambda:TerminateMicrovm]
+                Resource: !GetAtt ImportImage.ImageArn
               - Sid: Snapshots
                 Effect: Allow
                 Action:
@@ -2303,101 +2347,43 @@ Resources:
                   - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/*"
                   - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/*"
 
-  PublishTaskDefinition:
-    Type: AWS::ECS::TaskDefinition
+  PublishFunction:
+    Type: AWS::Lambda::Function
     DependsOn:
-      - WorkerSecrets
+      - PrivateInternet
       - ViewerResponseFunction
     Properties:
-      Family: !Sub "${Name}-publish"
-      Cpu: "2048"
-      Memory: "4096"
-      NetworkMode: awsvpc
-      RequiresCompatibilities:
-        - FARGATE
-      ExecutionRoleArn: !GetAtt ParameterExecutionRole.Arn
-      TaskRoleArn: !GetAtt PublishTaskRole.Arn
-      ContainerDefinitions:
-        - Name: publish
-          Image: !Ref ImageUri
-          Essential: true
-          Command:
-            - publish
-          Environment:
-            - Name: APP_URL
-              Value: !Sub "https://${Domain}"
-            - Name: STORAGE_DRIVER
-              Value: s3
-            - Name: S3_BUCKET
-              Value: !Ref SitesBucket
-            - Name: S3_REGION
-              Value: !Ref AWS::Region
-            - Name: NODE_ENV
-              Value: production
-            - Name: FS_STORAGE_DIR
-              Value: /tmp/flagstage
-            - Name: MAINTENANCE_TASK
-              Value: "1"
-            - Name: HOSTMAP_DRIVER
-              Value: cloudfront-kvs
-            - Name: CLOUDFRONT_KVS_ARN
-              Value: !GetAtt HostMap.Arn
-            - Name: CLOUDFRONT_DISTRIBUTION_ID
-              Value: !Ref SitesDistribution
-            - Name: DOMAINS_DRIVER
-              Value: none
-            - Name: AI_PROVIDER
-              Value: bedrock
-            - Name: AI_MODEL_SMALL
-              Value: !Ref BedrockModelId
-            - Name: AGENT_MODEL
-              Value: !Ref BedrockModelId
-          Secrets:
-            - Name: DATABASE_URL
-              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/database-url"
-            - Name: BETTER_AUTH_SECRET
-              ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/flagstage/${Name}/auth-secret"
-          LogConfiguration:
-            LogDriver: awslogs
-            Options:
-              awslogs-group: !Ref LogGroup
-              awslogs-region: !Ref AWS::Region
-              awslogs-stream-prefix: publish
-
-  MaintenanceRole:
-    Type: AWS::IAM::Role
-    Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal: { Service: scheduler.amazonaws.com }
-            Action: sts:AssumeRole
-            Condition:
-              StringEquals:
-                aws:SourceAccount: !Ref AWS::AccountId
-                aws:SourceArn: !GetAtt ScheduleGroup.Arn
-      Policies:
-        - PolicyName: maintenance
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action: ecs:RunTask
-                # The schedule still targets the previous revision until WebReady.
-                Resource:
-                  - !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/${Name}-publish:*"
-                Condition:
-                  ArnEquals:
-                    ecs:cluster: !GetAtt Cluster.Arn
-              - Effect: Allow
-                Action: iam:PassRole
-                Resource:
-                  - !GetAtt ParameterExecutionRole.Arn
-                  - !GetAtt PublishTaskRole.Arn
-                Condition:
-                  StringEquals:
-                    iam:PassedToService: ecs-tasks.amazonaws.com
+      FunctionName: !Sub "${Name}-publish"
+      PackageType: Image
+      Code:
+        ImageUri: !Ref LambdaImageUri
+      Role: !GetAtt PublishRole.Arn
+      Timeout: 900
+      MemorySize: 4096
+      EphemeralStorage: { Size: 10240 }
+      VpcConfig:
+        SubnetIds: [!Ref PrivateSubnetA, !Ref PrivateSubnetB]
+        SecurityGroupIds: [!Ref LambdaSecurityGroup]
+      Environment:
+        Variables:
+          MAINTENANCE_TASK: "1"
+          IMPORT_IMAGE: !GetAtt ImportImage.ImageArn
+          DATABASE_URL: !GetAtt WorkerSecrets.DatabaseUrl
+          BETTER_AUTH_SECRET: !GetAtt WorkerSecrets.AuthSecret
+          APP_URL: !Sub "https://${Domain}"
+          FS_STORAGE_DIR: /tmp/flagstage
+          STORAGE_DRIVER: s3
+          S3_BUCKET: !Ref SitesBucket
+          S3_REGION: !Ref AWS::Region
+          HOSTMAP_DRIVER: cloudfront-kvs
+          CLOUDFRONT_KVS_ARN: !GetAtt HostMap.Arn
+          CLOUDFRONT_DISTRIBUTION_ID: !Ref SitesDistribution
+          DOMAINS_DRIVER: none
+          AI_PROVIDER: bedrock
+          AI_MODEL_SMALL: !Ref BedrockModelId
+          AGENT_MODEL: !Ref BedrockModelId
+          NODE_ENV: production
+          HOME: /tmp
 
   Maintenance:
     Type: AWS::Scheduler::Schedule
@@ -2407,16 +2393,9 @@ Resources:
       FlexibleTimeWindow: { Mode: "OFF" }
       ScheduleExpression: rate(10 minutes)
       Target:
-        Arn: !GetAtt Cluster.Arn
-        RoleArn: !GetAtt MaintenanceRole.Arn
-        EcsParameters:
-          TaskDefinitionArn: !Ref PublishTaskDefinition
-          LaunchType: FARGATE
-          NetworkConfiguration:
-            AwsvpcConfiguration:
-              AssignPublicIp: ENABLED
-              Subnets: [!Ref PublicSubnetA, !Ref PublicSubnetB]
-              SecurityGroups: [!Ref TaskSecurityGroup]
+        Arn: !GetAtt PublishFunction.Arn
+        RoleArn: !GetAtt SchedulerRole.Arn
+        Input: '{"maintenance":true}'
 
   AlarmTopic:
     Type: AWS::SNS::Topic

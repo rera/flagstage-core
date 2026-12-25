@@ -10,7 +10,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-ecs": "3.940.0",
+    "@aws-sdk/client-lambda-microvms": "3.1197.0",
     "@aws-sdk/client-lambda": "3.940.0",
     "@flagstage/agent": "workspace:*",
     "@flagstage/ai": "workspace:*",

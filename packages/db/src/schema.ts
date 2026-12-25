@@ -339,7 +339,7 @@ export const importRun = pgTable("import_run", {
     .default(sql`'{}'::jsonb`),
   fidelityReport: jsonb("fidelity_report"),
   error: text("error"),
-  /** The ECS task running this import. Empty when the import runs inside the web process. */
+  /** MicroVM ID for reconciliation. Local imports leave this empty. */
   taskArn: text("task_arn"),
   createdAt: ts("created_at").notNull().defaultNow(),
   updatedAt: ts("updated_at").notNull().defaultNow()

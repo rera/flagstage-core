@@ -4,10 +4,10 @@ import {
   DEFAULT_IMPORT_HOST_INTERVAL_MS,
   defaultImporterSettings,
   effectiveHostIntervalMs,
-  FARGATE_TASK_SIZES,
+  LEGACY_TASK_SIZES,
   importerSettingsPatchSchema,
   importerSettingsSchema,
-  isFargateTaskSize
+  isLegacyTaskSize
 } from "./importer-settings";
 
 const valid = (patch: Record<string, unknown>) =>
@@ -23,20 +23,20 @@ describe("import task size", () => {
     });
   });
 
-  it("accepts the Fargate pairs up to 8 vCPU and 16 GB, and beyond", () => {
-    expect(isFargateTaskSize(2048, 4096)).toBe(true);
-    expect(isFargateTaskSize(4096, 30720)).toBe(true);
-    expect(isFargateTaskSize(8192, 16384)).toBe(true);
-    expect(isFargateTaskSize(8192, 61440)).toBe(true);
-    expect(isFargateTaskSize(16384, 122880)).toBe(true);
+  it("accepts the legacy worker pairs up to 8 vCPU and 16 GB, and beyond", () => {
+    expect(isLegacyTaskSize(2048, 4096)).toBe(true);
+    expect(isLegacyTaskSize(4096, 30720)).toBe(true);
+    expect(isLegacyTaskSize(8192, 16384)).toBe(true);
+    expect(isLegacyTaskSize(8192, 61440)).toBe(true);
+    expect(isLegacyTaskSize(16384, 122880)).toBe(true);
     expect(valid({ importTaskCpu: 8192, importTaskMemory: 16384 })).toBe(true);
   });
 
-  it("refuses pairs Fargate rejects", () => {
-    expect(isFargateTaskSize(1024, 16384)).toBe(false);
-    expect(isFargateTaskSize(8192, 8192)).toBe(false);
-    expect(isFargateTaskSize(8192, 18432)).toBe(false);
-    expect(isFargateTaskSize(300, 1024)).toBe(false);
+  it("refuses pairs legacy workers rejected", () => {
+    expect(isLegacyTaskSize(1024, 16384)).toBe(false);
+    expect(isLegacyTaskSize(8192, 8192)).toBe(false);
+    expect(isLegacyTaskSize(8192, 18432)).toBe(false);
+    expect(isLegacyTaskSize(300, 1024)).toBe(false);
     expect(valid({ importTaskCpu: 2048, importTaskMemory: 1024 })).toBe(false);
   });
 
@@ -46,7 +46,7 @@ describe("import task size", () => {
   });
 
   it("lists memory in ascending order for every CPU size", () => {
-    for (const size of FARGATE_TASK_SIZES) {
+    for (const size of LEGACY_TASK_SIZES) {
       expect([...size.memory].sort((a, b) => a - b)).toEqual(size.memory);
     }
   });

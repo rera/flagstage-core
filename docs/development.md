@@ -24,7 +24,7 @@ pnpm dev
 
 In another terminal:
 
-Chat and imports run in the web process when `LAMBDA_FUNCTION_NAME` and `ECS_CLUSTER` are unset. Do not start a second process for them.
+Chat and imports run in the web process when `LAMBDA_FUNCTION_NAME` and `IMPORT_IMAGE` are unset. Do not start a second process for them.
 
 ## Checks
 
@@ -58,7 +58,7 @@ pnpm bench:import-scale --pages 2000 --scenarios import,publish
 pnpm bench:import-scale --pages 20000 --cgroups --scenarios import,publish
 ```
 
-`--cgroups` runs the import in a 4 GB cgroup on 2 CPUs and the publish in a 2 GB cgroup on 1 CPU, the sizes of the AWS import and web tasks, so Node sizes its heap from the limit as it does in the container. It needs Linux with cgroup v2 and passwordless `sudo`. Without it the children are only pinned to those CPU counts. A 20,000 page run fits the 4 GB import task. Without `--cgroups` it needs about that much memory, and several minutes. The `pnpm test` run does not include it.
+`--cgroups` runs the import in a 4 GB cgroup on 2 CPUs and the publish in a 2 GB cgroup on 1 CPU, so Node sizes its heap from the limit as it does in the container. It needs Linux with cgroup v2 and passwordless `sudo`. Without it the children are only pinned to those CPU counts. A 20,000 page run fits the 4 GB import task. Without `--cgroups` it needs about that much memory, and several minutes. The `pnpm test` run does not include it.
 
 ## Migrations
 

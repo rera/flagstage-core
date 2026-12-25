@@ -22,13 +22,19 @@ await build({
 
 await build({
   ...shared,
+  entryPoints: ["apps/worker/src/microvm.ts"],
+  outfile: "dist/microvm.mjs"
+});
+
+await build({
+  ...shared,
   format: "cjs",
   // The Lambda runtime interface client loads a CommonJS handler. esbuild leaves
   // import.meta.url undefined in CommonJS output, and modules read it at load time
   // to find files that sit beside the bundle.
   banner: { js: "const import_meta_url = require('node:url').pathToFileURL(__filename).href;" },
   define: { "import.meta.url": "import_meta_url" },
-  entryPoints: ["apps/worker/src/lambda.ts"],
+  entryPoints: ["docker/lambda.mjs"],
   outfile: "dist/lambda.js"
 });
 

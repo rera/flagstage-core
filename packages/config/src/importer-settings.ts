@@ -57,10 +57,10 @@ function range(from: number, to: number, step: number): number[] {
 }
 
 /**
- * The CPU and memory pairs Fargate accepts, in CPU units and MiB (Linux tasks).
+ * The CPU and memory pairs legacy workers accepted, in CPU units and MiB (Linux tasks).
  * `memory` lists every valid size for that CPU.
  */
-export const FARGATE_TASK_SIZES: ReadonlyArray<{ cpu: number; memory: readonly number[] }> = [
+export const LEGACY_TASK_SIZES: ReadonlyArray<{ cpu: number; memory: readonly number[] }> = [
   { cpu: 256, memory: [512, 1024, 2048] },
   { cpu: 512, memory: range(1024, 4096, 1024) },
   { cpu: 1024, memory: range(2048, 8192, 1024) },
@@ -70,9 +70,9 @@ export const FARGATE_TASK_SIZES: ReadonlyArray<{ cpu: number; memory: readonly n
   { cpu: 16384, memory: range(32768, 122880, 8192) }
 ];
 
-/** True when Fargate accepts this CPU (units) and memory (MiB) pair. */
-export function isFargateTaskSize(cpu: number, memory: number): boolean {
-  return FARGATE_TASK_SIZES.some((size) => size.cpu === cpu && size.memory.includes(memory));
+/** True when legacy workers accepted this CPU (units) and memory (MiB) pair. */
+export function isLegacyTaskSize(cpu: number, memory: number): boolean {
+  return LEGACY_TASK_SIZES.some((size) => size.cpu === cpu && size.memory.includes(memory));
 }
 
 export const decisionModelSchema = z
@@ -84,10 +84,8 @@ export const decisionModelSchema = z
 
 /**
  * `null` on `hostIntervalMs` means the code default, `DEFAULT_IMPORT_HOST_INTERVAL_MS`.
- * `null` on the four import task settings means the deployment's own value:
- * the task definition's size, and `IMPORT_RENDER_CONCURRENCY` and
- * `IMPORT_RENDER_TIMEOUT_MS` on the task. They are RunTask overrides, so they
- * change the AWS import task only.
+ * CPU and memory pairs are retained to read previously saved settings.
+ * The MicroVM image determines capacity. Render overrides apply at dispatch.
  */
 const importerSettingsFields = z
   .object({
@@ -118,11 +116,11 @@ export const importerSettingsSchema = importerSettingsFields.superRefine((value,
       path: [cpu === null ? "importTaskCpu" : "importTaskMemory"],
       message: "Set the import task CPU and memory together, or leave both unset."
     });
-  } else if (cpu !== null && memory !== null && !isFargateTaskSize(cpu, memory)) {
+  } else if (cpu !== null && memory !== null && !isLegacyTaskSize(cpu, memory)) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ["importTaskMemory"],
-      message: `${cpu} CPU units with ${memory} MiB is not a Fargate size. Pick a memory size that CPU supports.`
+      message: `${cpu} CPU units with ${memory} MiB is not a legacy task size. Pick a memory size that CPU supports.`
     });
   }
 });

@@ -35,7 +35,7 @@ describe("deploy.sh without an image", () => {
 
 describe("deployment template upload", () => {
   const images = {
-    IMAGE_URI: "registry.example.com/acme:web",
+    IMAGE_URI: "123456789012.dkr.ecr.us-east-1.amazonaws.com/acme:web",
     LAMBDA_IMAGE_URI: "registry.example.com/acme:worker"
   };
 
@@ -73,6 +73,9 @@ describe("deployment template upload", () => {
       stub(
         "aws",
         `case "$2" in
+        describe-images) echo sha256:${"b".repeat(64)} ;;
+        list-managed-microvm-image-versions)
+          echo '{"items":[{"status":"AVAILABLE","createdAt":"2026-01-01","imageVersion":"v1","supportedCpuConfigurations":[{"architecture":"X86_64"}]},{"status":"AVAILABLE","createdAt":"2026-02-01","imageVersion":"v2","supportedCpuConfigurations":[{"architecture":"ARM_64"}]}]}' ;;
         get-caller-identity) echo 123456789012 ;;
         get-bucket-policy)
           if [ -n "$POLICY" ]; then echo "$POLICY"; exit 0; fi
@@ -81,7 +84,11 @@ describe("deployment template upload", () => {
         get-bucket-versioning) echo "\${VERSIONING:-Enabled}" ;;
         get-public-access-block) printf "\${BLOCK:-True}\\tTrue\\tTrue\\tTrue" ;;
         head-object) echo "$@" >&2 ;;
-        put-object) echo "\${VERSION:-v1}" ;;
+        put-object)
+          for field in "$@"; do
+            case "$field" in */import.zip) unzip -p "$field" Dockerfile >&2 || exit 1 ;; esac
+          done
+          echo "\${VERSION:-v1}" ;;
         deploy) echo "$@"; exit "\${FAIL:-0}" ;;
         *) echo "$@" ;;
       esac`
@@ -134,8 +141,15 @@ describe("deployment template upload", () => {
     (build) => {
       const result = staged({}, build);
       expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toContain("@sha256:" + "b".repeat(64));
+      expect(result.stderr).toContain("/app/dist/microvm.mjs");
       expect(result.stdout).toContain(
         "--s3-bucket acme-templates --s3-prefix flagstage-core/templates"
+      );
+      expect(result.stdout).toContain(
+        `ImportRepository=${build ? "flagstage" : "acme"} ImportKey=flagstage-core/import/` +
+          "a".repeat(64) +
+          ".zip ImportBaseVersion=v1"
       );
       expect(result.stdout).toContain(
         "WebBucket=acme-templates WebKey=flagstage-core/web/" +

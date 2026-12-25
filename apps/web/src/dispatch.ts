@@ -1,11 +1,11 @@
 import { buildAgentEnv, postMessage, skillsDirectory, subprocessRunner } from "@flagstage/agent";
 import { emitFailure, failureLogger, loadConfig, type ImporterSettings } from "@flagstage/config";
 import { getImporterSettings } from "@flagstage/core";
-import { getDb, importRun } from "@flagstage/db";
+import { getDb } from "@flagstage/db";
 import { capOverridesFromConfig, renderOptionsFromConfig, runImport } from "@flagstage/importer";
 import { invalidateLive } from "@flagstage/publish";
 import { createBlobStore } from "@flagstage/storage";
-import { eq } from "drizzle-orm";
+import { launchImport } from "./import-task";
 
 export function editor() {
   const config = loadConfig();
@@ -30,10 +30,7 @@ type ImportJob = {
   source?: string;
 };
 
-type ImportTaskSettings = Pick<
-  ImporterSettings,
-  "importTaskCpu" | "importTaskMemory" | "importRenderConcurrency" | "importRenderIdleMs"
->;
+type ImportTaskSettings = Pick<ImporterSettings, "importRenderConcurrency" | "importRenderIdleMs">;
 
 export function importTaskEnvironment(job: ImportJob, settings?: ImportTaskSettings) {
   return [
@@ -50,64 +47,16 @@ export function importTaskEnvironment(job: ImportJob, settings?: ImportTaskSetti
   ];
 }
 
-/**
- * RunTask overrides for the import task. A setting that is unset adds nothing,
- * so the task runs at the task definition's size and environment. The task
- * definition sets no container-level CPU or memory, so the task-level values
- * are not checked against a reservation. Fargate rejects an invalid pair, and
- * the settings only hold valid ones.
- */
-export function importTaskOverrides(job: ImportJob, settings?: ImportTaskSettings) {
-  return {
-    ...(settings?.importTaskCpu != null && settings.importTaskMemory != null
-      ? { cpu: String(settings.importTaskCpu), memory: String(settings.importTaskMemory) }
-      : {}),
-    containerOverrides: [{ name: "import", environment: importTaskEnvironment(job, settings) }]
-  };
-}
-
 export async function startImport(job: ImportJob) {
-  const cluster = process.env.ECS_CLUSTER;
-  const taskDefinition = process.env.IMPORT_TASK_DEFINITION;
-  if (cluster && taskDefinition) {
-    const { ECSClient, RunTaskCommand } = await import("@aws-sdk/client-ecs");
-    const subnets = (process.env.IMPORT_SUBNETS ?? "").split(",").filter(Boolean);
-    const securityGroups = (process.env.IMPORT_SECURITY_GROUPS ?? "").split(",").filter(Boolean);
+  if (process.env.IMPORT_IMAGE) {
     const db = getDb(loadConfig().DATABASE_URL);
     const settings = await getImporterSettings(db);
-    const started = await new ECSClient({}).send(
-      new RunTaskCommand({
-        cluster,
-        taskDefinition,
-        launchType: "FARGATE",
-        networkConfiguration: {
-          awsvpcConfiguration: { subnets, securityGroups, assignPublicIp: "ENABLED" }
-        },
-        overrides: importTaskOverrides(job, settings)
-      })
+    return launchImport(
+      db,
+      process.env.IMPORT_IMAGE,
+      job.runId,
+      importTaskEnvironment(job, settings)
     );
-    if ((started.tasks ?? []).length === 0) {
-      const reasons = (started.failures ?? []).map((failure) => failure.reason).filter(Boolean);
-      throw new Error(
-        `The import task did not start${reasons.length > 0 ? `: ${reasons.join(", ")}` : ""}.`
-      );
-    }
-    const taskArn = started.tasks?.[0]?.taskArn;
-    if (taskArn) {
-      await db
-        .update(importRun)
-        .set({ taskArn })
-        .where(eq(importRun.id, job.runId))
-        .catch((error: unknown) =>
-          emitFailure(
-            failureLogger("web"),
-            "import",
-            { err: error, siteId: job.siteId, importRunId: job.runId },
-            "could not record the import task"
-          )
-        );
-    }
-    return;
   }
   const config = loadConfig();
   const region =

@@ -45,11 +45,9 @@ setting too, in the same place. It is a whole number of milliseconds from 0 to
 turns the pacing off, so use it only on a site you run. There is no
 environment variable or stack parameter for it.
 
-The size of the AWS import task, how many pages it renders at once, and the
-idle wait are platform settings as well, in Admin under Settings, Importer.
-Only a platform admin can change them. They override the task definition and
-\`IMPORT_RENDER_CONCURRENCY\` and \`IMPORT_RENDER_TIMEOUT_MS\` for imports the web
-app starts on AWS. See [Importing](importing.md#sizing-the-import-task-on-aws).
+A platform admin can set render concurrency and the idle wait under Settings,
+Importer. For imports the web app starts on AWS these settings override
+\`IMPORT_RENDER_CONCURRENCY\` and \`IMPORT_RENDER_TIMEOUT_MS\`. See [Importing](importing.md#sizing-the-import-task-on-aws).
 
 The public crawler renders pages in headless Chromium by default
 (\`IMPORT_RENDER=browser\`), so content that a script adds is imported. Set
@@ -86,7 +84,7 @@ Icons are optional sidebar icon names. Unknown names use a fallback icon.
 - \`STORAGE_DRIVER=s3\` talks to AWS or any S3-compatible endpoint (\`S3_ENDPOINT\`, \`S3_FORCE_PATH_STYLE\`).
 - \`HOSTMAP_DRIVER=fs\` writes the live hostname map next to the files. \`cloudfront-kvs\` updates a CloudFront KeyValueStore. Publish writes that site's redirects into the same store.
 - \`DOMAINS_DRIVER=none\` still builds the DNS checklist. \`cloudfront-tenants\` creates or updates a distribution tenant and its managed certificate, then reads that status into the checklist.
-- Chat runs OpenCode in one Lambda. OpenCode uses the amazon-bedrock provider and the task role. There is no model API key.
+- Chat runs OpenCode in one Lambda. OpenCode uses the amazon-bedrock provider and the execution role. There is no model API key.
 
 ## Telemetry
 

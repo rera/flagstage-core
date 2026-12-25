@@ -3,7 +3,6 @@ import { redirect } from "next/navigation";
 import {
   DEFAULT_DECISION_MODEL_ID,
   DEFAULT_IMPORT_HOST_INTERVAL_MS,
-  FARGATE_TASK_SIZES,
   MAX_IMPORT_HOST_INTERVAL_MS,
   MAX_IMPORT_RENDER_CONCURRENCY,
   MAX_IMPORT_RENDER_IDLE_MS,
@@ -38,18 +37,6 @@ function decisionModels(current: string) {
   return models;
 }
 
-function cpuLabel(cpu: number) {
-  return `${cpu / 1024} vCPU`;
-}
-
-function memoryLabel(memory: number) {
-  return `${memory / 1024} GB`;
-}
-
-const MEMORY_SIZES = [...new Set(FARGATE_TASK_SIZES.flatMap((size) => size.memory))].sort(
-  (left, right) => left - right
-);
-
 export default async function ImporterSettingsPage({
   searchParams
 }: {
@@ -70,9 +57,8 @@ export default async function ImporterSettingsPage({
     >
       {query.error ? (
         <p className="text-sm text-destructive">
-          {query.error === "size"
-            ? "Set the import task CPU and memory together, and pick a pair Fargate supports. Leave both on the default to keep the deployed size."
-            : "Enter whole numbers for the caps, the pause between requests, the render concurrency, and the idle wait."}
+          Enter whole numbers for the caps, the pause between requests, the render concurrency, and
+          the idle wait.
         </p>
       ) : null}
       <form action={saveImporterSettingsAction} className="space-y-6">
@@ -121,43 +107,9 @@ export default async function ImporterSettingsPage({
           />
         </SettingsSection>
         <SettingsSection
-          title="Import task"
-          description="For large crawls on AWS. Each import runs as its own Fargate task. Leave a field on its default to keep the value the stack deploys, which is 2 vCPU, 4 GB, 4 pages at a time, and a 10 second idle wait. Local and CLI imports ignore these."
+          title="Import rendering"
+          description="Each AWS import runs in a separate Lambda MicroVM. Defaults are 4 pages at a time and a 10 second idle wait. Local and CLI imports use their own settings."
         >
-          <Field
-            label="CPU"
-            id="importTaskCpu"
-            hint="Set CPU and memory together. Fargate only accepts certain pairs, listed in the importing docs."
-          >
-            <select
-              id="importTaskCpu"
-              name="importTaskCpu"
-              defaultValue={settings.importTaskCpu ?? ""}
-              className={fieldClass}
-            >
-              <option value="">Default</option>
-              {FARGATE_TASK_SIZES.map((size) => (
-                <option key={size.cpu} value={size.cpu}>
-                  {cpuLabel(size.cpu)}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field label="Memory" id="importTaskMemory">
-            <select
-              id="importTaskMemory"
-              name="importTaskMemory"
-              defaultValue={settings.importTaskMemory ?? ""}
-              className={fieldClass}
-            >
-              <option value="">Default</option>
-              {MEMORY_SIZES.map((memory) => (
-                <option key={memory} value={memory}>
-                  {memoryLabel(memory)}
-                </option>
-              ))}
-            </select>
-          </Field>
           <Field
             id="importRenderConcurrency"
             name="importRenderConcurrency"

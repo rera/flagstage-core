@@ -7,13 +7,7 @@ import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
-import {
-  BRAND_IMAGE_MAX_BYTES,
-  emitFailure,
-  failureLogger,
-  isFargateTaskSize,
-  loadConfig
-} from "@flagstage/config";
+import { BRAND_IMAGE_MAX_BYTES, emitFailure, failureLogger, loadConfig } from "@flagstage/config";
 import { createInvitedUser } from "@flagstage/auth";
 import {
   acceptInvitation,
@@ -690,27 +684,14 @@ export async function saveImporterSettingsAction(formData: FormData) {
     const raw = String(formData.get(name) ?? "").trim();
     return raw === "" ? null : Number(raw);
   };
-  const importTaskCpu = optionalNumber("importTaskCpu");
-  const importTaskMemory = optionalNumber("importTaskMemory");
   const idleSeconds = optionalNumber("importRenderIdleSeconds");
   const hostInterval = optionalNumber("hostIntervalMs");
-  const sized = importTaskCpu !== null || importTaskMemory !== null;
-  if (
-    sized &&
-    (importTaskCpu === null ||
-      importTaskMemory === null ||
-      !isFargateTaskSize(importTaskCpu, importTaskMemory))
-  ) {
-    redirect("/admin/settings/importer?error=size");
-  }
   try {
     await updateImporterSettings(database(), principal, {
       decisionModel: { provider: "bedrock", modelId },
       maxPages,
       maxAssets,
       hostIntervalMs: hostInterval,
-      importTaskCpu,
-      importTaskMemory,
       importRenderConcurrency: optionalNumber("importRenderConcurrency"),
       importRenderIdleMs: idleSeconds === null ? null : Math.round(idleSeconds * 1000)
     });

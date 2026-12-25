@@ -196,7 +196,7 @@ export async function failStalePublishRuns(
 ): Promise<number> {
   // Pulling the worker image can take longer than a running job's heartbeat timeout.
   const queueTimeout =
-    process.env.PUBLISH_TASK_DEFINITION || process.env.MAINTENANCE_TASK
+    process.env.PUBLISH_FUNCTION_NAME || process.env.MAINTENANCE_TASK
       ? 10 * 60_000
       : PUBLISH_STALE_MS;
   const result = await db.execute<{ failed: number }>(sql`
@@ -378,7 +378,8 @@ export type PublishOutcome =
 export async function finishPublishRun(
   db: Database,
   runId: string,
-  outcome: PublishOutcome
+  outcome: PublishOutcome,
+  expectedStatus?: "queued" | "running"
 ): Promise<PublishRunRow | undefined> {
   const now = new Date();
   const ended = await db
@@ -391,7 +392,14 @@ export async function finishPublishRun(
       finishedAt: now,
       updatedAt: now
     })
-    .where(and(eq(publishRun.id, runId), inArray(publishRun.status, ["queued", "running"])))
+    .where(
+      and(
+        eq(publishRun.id, runId),
+        expectedStatus
+          ? eq(publishRun.status, expectedStatus)
+          : inArray(publishRun.status, ["queued", "running"])
+      )
+    )
     .returning();
   const run = ended[0];
   if (!run) return undefined;

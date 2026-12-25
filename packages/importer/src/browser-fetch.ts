@@ -46,7 +46,7 @@ export type BrowserFetchOptions = {
   /** How long to wait for the page to start loading. Default 30 seconds. */
   navigationTimeoutMs?: number;
   /**
-   * Start Chromium without its sandbox. Some containers, such as AWS Fargate,
+   * Start Chromium without its sandbox. Some containers
    * cannot create the user namespaces the sandbox needs. Off by default.
    */
   noSandbox?: boolean;
@@ -276,8 +276,8 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
     throw error;
   }
 
-  // page.content() and response.body() take no timeout, and a script that keeps
-  // the main thread busy stalls them for good. Closing the page ends them.
+  // Page evaluation has no timeout. A script that keeps
+  // the main thread busy can stall it until the page closes.
   const renderDeadlineMs = navigationTimeoutMs + 2 * idleTimeoutMs + 5_000;
 
   const renderIn = async (
@@ -305,25 +305,34 @@ export async function openBrowserFetch(options: BrowserFetchOptions = {}): Promi
         // it would repeat a failed request and could change its status.
         if (status >= 400 && request?.stream?.(type, status) === false)
           return { status, contentType: type, body: new Uint8Array() };
-        if (request?.stream)
-          return fallback(url, {
-            ...request,
-            maxBytes: (type) => Math.min(maxBytes, request.maxBytes?.(type) ?? maxBytes)
-          });
-        const body = new Uint8Array(await response.body());
-        return body.byteLength > maxBytes ? null : { status, body, contentType: type };
+        // Playwright buffers response.body() before a size check can run.
+        return fallback(url, {
+          ...request,
+          maxBytes: (type) => Math.min(maxBytes, request?.maxBytes?.(type) ?? maxBytes)
+        });
       }
       await page.waitForLoadState("networkidle", { timeout: idleTimeoutMs }).catch(() => undefined);
-      let html: string;
+      const limit = Math.min(maxBytes, request?.maxBytes?.(type) ?? maxBytes);
+      // Check the same serialization we return, before Playwright copies it to Node.
+      const read = () =>
+        page.evaluate((budget) => {
+          const doctype = document.doctype
+            ? new XMLSerializer().serializeToString(document.doctype)
+            : "";
+          const html = doctype + (document.documentElement?.outerHTML ?? "");
+          if (html.length > budget || new Blob([html]).size > budget) return null;
+          return html;
+        }, limit);
+      let html: string | null;
       try {
-        html = await page.content();
+        html = await read();
       } catch {
         // A script navigated the page while it was being read. Read it again once it has settled.
         await page.waitForLoadState("domcontentloaded", { timeout: idleTimeoutMs });
-        html = await page.content();
+        html = await read();
       }
+      if (html === null || Buffer.byteLength(html) > limit) return null;
       const body = new TextEncoder().encode(html);
-      if (body.byteLength > maxBytes) return null;
       stats.rendered += 1;
       const { requests, omitted } = runtime.result();
       return {

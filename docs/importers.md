@@ -57,7 +57,7 @@ export const acme: Importer = {
 registerImporter(acme);
 ```
 
-Call `registerImporter` in the process that runs the import, and import that module before `runImport`. The built-in importers register when `@flagstage/importer` loads. With no cluster set, the web process runs the import. With `ECS_CLUSTER` and `IMPORT_TASK_DEFINITION` set, the import task is `apps/worker`. Registering an id that is already present replaces that source.
+Call `registerImporter` in the process that runs the import, and import that module before `runImport`. The built-in importers register when `@flagstage/importer` loads. With no `IMPORT_IMAGE` set, the web process runs the import. With `IMPORT_IMAGE` set, the import task is `apps/worker`. Registering an id that is already present replaces that source.
 
 `runImport` takes an optional `source`. Leave it unset and detection chooses the importer. Pass an id to force one. These three call sites start a run today:
 

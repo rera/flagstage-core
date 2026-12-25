@@ -40,7 +40,7 @@ export async function boot(): Promise<void> {
     await bootstrapAdmin(db, { email: config.product?.adminEmail, appUrl: config.APP_URL }, log);
     await pool.end();
   }
-  if (!process.env.PUBLISH_TASK_DEFINITION) {
+  if (!process.env.PUBLISH_FUNCTION_NAME) {
     setInterval(() => void maintenance(), 10 * 60 * 1000);
     setInterval(() => void tickSchedules(), 5_000);
     void tickSchedules();

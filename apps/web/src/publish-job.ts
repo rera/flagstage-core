@@ -299,32 +299,21 @@ export async function requestPublish(input: {
 }): Promise<EnqueueOutcome> {
   const queued = await enqueuePublish({ db: database(), ...input });
   if (!queued.ok || queued.coalesced) return queued;
-  const taskDefinition = process.env.PUBLISH_TASK_DEFINITION;
-  if (!taskDefinition) {
+  const functionName = process.env.PUBLISH_FUNCTION_NAME;
+  if (!functionName) {
     startPublish(queued.runId);
     return queued;
   }
   try {
-    const { ECSClient, RunTaskCommand } = await import("@aws-sdk/client-ecs");
-    const result = await new ECSClient({}).send(
-      new RunTaskCommand({
-        cluster: process.env.ECS_CLUSTER,
-        taskDefinition,
-        launchType: "FARGATE",
-        clientToken: queued.runId,
-        networkConfiguration: {
-          awsvpcConfiguration: {
-            subnets: (process.env.IMPORT_SUBNETS ?? "").split(","),
-            securityGroups: (process.env.IMPORT_SECURITY_GROUPS ?? "").split(","),
-            assignPublicIp: "ENABLED"
-          }
-        },
-        overrides: {
-          containerOverrides: [{ name: "publish", command: ["publish", queued.runId] }]
-        }
+    const { LambdaClient, InvokeCommand } = await import("@aws-sdk/client-lambda");
+    const result = await new LambdaClient({}).send(
+      new InvokeCommand({
+        FunctionName: functionName,
+        InvocationType: "Event",
+        Payload: Buffer.from(JSON.stringify({ publishRunId: queued.runId }))
       })
     );
-    if (!result.tasks?.length) throw new Error(result.failures?.[0]?.reason ?? "No task started");
+    if (result.StatusCode !== 202) throw new Error("Publish invocation rejected");
   } catch (error) {
     emitFailure(
       failureLogger("web"),
@@ -332,10 +321,16 @@ export async function requestPublish(input: {
       { err: error, runId: queued.runId },
       "publish dispatch failed"
     );
-    await finishPublishRun(database(), queued.runId, {
-      status: "failed",
-      error: t("publish.failed")
-    });
+    // Lambda may have claimed the run before its reply was lost.
+    await finishPublishRun(
+      database(),
+      queued.runId,
+      {
+        status: "failed",
+        error: t("publish.failed")
+      },
+      "queued"
+    );
   }
   return queued;
 }
