@@ -1873,7 +1873,8 @@ Resources:
     Properties:
       DBInstanceIdentifier: !Sub "${Name}-db"
       Engine: postgres
-      EngineVersion: "17.6"
+      # Let RDS select a supported minor release for new instances.
+      EngineVersion: "17"
       DBInstanceClass: db.t4g.micro
       AllocatedStorage: 20
       StorageEncrypted: true

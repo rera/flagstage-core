@@ -483,6 +483,13 @@ describe("CloudFormation template database TLS", () => {
 });
 
 describe("CloudFormation template data retention", () => {
+  it("lets RDS choose an available PostgreSQL 17 minor release on creation", () => {
+    expect(template.Resources.Database.Properties).toMatchObject({
+      Engine: "postgres",
+      EngineVersion: "17"
+    });
+  });
+
   it("snapshots Postgres on delete and replace, and protects it unless opted out", () => {
     const database = template.Resources.Database;
     expect(database.Type).toBe("AWS::RDS::DBInstance");
